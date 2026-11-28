@@ -448,4 +448,48 @@ describe("a moved workspace folder (openspec workspace-move)", () => {
     await rename(moved, a.root);
     await a.transport.addWorkspace(WS, a.root);
   }, 90_000);
+
+  it("does not create the path of a folder that moved before awd paused it", async () => {
+    const moved = `${a.root}-moved-2`;
+    await rename(a.root, moved);
+    // A config step of the folders (setPeers, a sweep) with the old, unpaused entry.
+    await a.transport.addWorkspace(WS, a.root);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(await stat(a.root).catch(() => null)).toBeNull();
+    await rename(moved, a.root);
+    await a.transport.addWorkspace(WS, a.root);
+  }, 60_000);
+
+  it("removes the empty folders that the engine makes for a paused folder at its start", async () => {
+    const moved = `${a.root}-moved-3`;
+    await a.transport.addWorkspace(WS, a.root, { paused: true });
+    await rename(a.root, moved);
+    await a.transport.stop();
+    await a.transport.start();
+    // The engine makes the path of each folder at its start, also of a paused one.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(await stat(a.root).catch(() => null)).toBeNull();
+    await rename(moved, a.root);
+    await a.transport.addWorkspace(WS, a.root);
+  }, 60_000);
+
+  it("pauses a folder whose path went away while the engine was down, and makes no marker", async () => {
+    const moved = `${a.root}-moved-4`;
+    await a.transport.stop();
+    await rename(a.root, moved);
+    // As awd: the folder check before the engine start pauses the folders of the workspace.
+    await a.transport.addWorkspace(WS, a.root, { paused: true });
+    await a.transport.start();
+    const config = readConfigText(await readFile(join(a.home, "sync", "config.xml"), "utf8"));
+    const rest = new EngineRest({ socket: config.socket!, apiKey: config.apiKey! });
+    for (const kind of ["tasks", "knowledge", "secure"]) {
+      expect((await rest.folder(`aw-${WS}-${kind}`))!.paused).toBe(true);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    // Nothing at the old path: no marker, and the empty folders of the engine start are gone.
+    expect(await stat(a.root).catch(() => null)).toBeNull();
+    await rename(moved, a.root);
+    await a.transport.addWorkspace(WS, a.root);
+    expect((await rest.folder(`aw-${WS}-tasks`))!.paused).toBe(false);
+  }, 60_000);
 });

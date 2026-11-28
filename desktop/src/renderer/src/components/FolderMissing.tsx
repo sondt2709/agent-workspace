@@ -23,10 +23,6 @@ import { useSetWorkspaceFolder } from "../setup-queries.ts";
 import { useDialogs } from "./dialogs.tsx";
 import { FolderField } from "./ProjectCreate.tsx";
 
-/** The help text of the folder field of "Change folder". */
-export const CHANGE_FOLDER_HELP =
-  "The folder that has the files of this workspace now: its tasks folder has workspace.yaml. AW moves no file.";
-
 export function ChangeFolderDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () => void }) {
   const change = useSetWorkspaceFolder();
   const [path, setPath] = useState("");
@@ -44,7 +40,7 @@ export function ChangeFolderDialog({ ws, onClose }: { ws: WorkspaceSummary; onCl
             onChange={setPath}
             onPick={(folder) => setPath(folder.path)}
             error={bad}
-            helperText={bad ? BAD_LOCATION : CHANGE_FOLDER_HELP}
+            {...(bad ? { helperText: BAD_LOCATION } : {})}
             autoFocus
           />
           {change.isError && <Alert severity="error">{errorText(change.error)}</Alert>}
@@ -77,10 +73,6 @@ export function FolderMissingPage({ ws }: { ws: WorkspaceSummary }) {
             The folder of {workspaceName(ws)} is missing
           </Typography>
         </Stack>
-        <Typography variant="body2">
-          AW does not open this workspace on this device, and writes no file for it. The sessions of
-          the workspace continue. Your other devices keep the workspace.
-        </Typography>
         <Box>
           <Typography variant="caption" color="text.secondary">
             Folder
@@ -93,11 +85,6 @@ export function FolderMissingPage({ ws }: { ws: WorkspaceSummary }) {
           </Typography>
         </Box>
         <Alert severity="warning">{problem.message}</Alert>
-        <Typography variant="body2" color="text.secondary">
-          Did you move the folder? Select "Change folder…" and choose its new place. Did you remove
-          it? Remove the workspace from this device. A disk that is not mounted: mount it, and AW
-          opens the workspace again.
-        </Typography>
         <Stack direction="row" spacing={2}>
           <Button variant="contained" onClick={() => setChanging(true)}>
             Change folder…

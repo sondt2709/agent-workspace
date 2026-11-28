@@ -27,7 +27,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { WorkspaceSummary } from "../../../shared/channels.ts";
 import { errorText } from "../bridge.ts";
-import { ADD_LOCATION_HELP, BAD_LOCATION, LOCATION_HELP } from "../create-model.ts";
+import { ADD_LOCATION_HELP, BAD_LOCATION } from "../create-model.ts";
 import { initial, workspaceName } from "../nav-model.ts";
 import { useStatus, useTasks, useWorkspaces } from "../queries.ts";
 import {
@@ -255,12 +255,11 @@ export function MoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () 
       <DialogTitle id="ws-move-title">Move the folder of {workspaceName(ws)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          <Typography variant="body2">
-            AW moves the files from{" "}
-            <Box component="span" sx={{ fontFamily: "var(--aw-font-mono)" }}>
-              {ws.path}
-            </Box>{" "}
-            to the new location, also to another disk. Your other devices keep their folders.
+          <Typography
+            variant="body2"
+            sx={{ fontFamily: "var(--aw-font-mono)", wordBreak: "break-all" }}
+          >
+            {ws.path}
           </Typography>
           <FolderField
             label="Location"
@@ -270,7 +269,7 @@ export function MoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () 
             onChange={setPath}
             onPick={(folder) => setPath(folder.path)}
             error={bad}
-            helperText={bad ? BAD_LOCATION : LOCATION_HELP}
+            {...(bad ? { helperText: BAD_LOCATION } : {})}
             autoFocus
           />
           {move.isError && <Alert severity="error">{errorText(move.error)}</Alert>}
@@ -283,7 +282,7 @@ export function MoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () 
           disabled={clean.length === 0 || bad || move.isPending}
           onClick={() => move.mutate({ ws: ws.id, parent: clean })}
         >
-          {move.isPending ? "Moving…" : "Move"}
+          Move
         </Button>
       </DialogActions>
     </Dialog>

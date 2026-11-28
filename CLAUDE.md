@@ -14,6 +14,7 @@ Read `docs/principles.md` first and obey it. The rules for all coding agents are
 - The AW plugin in `plugins/agent-claude/plugin/` registers the AW MCP server `aw`. Keep `"name": "aw"` in its `.claude-plugin/plugin.json`, so the tools are `mcp__plugin_aw_aw__*`; a contract test checks it. Do not register the server again in a project `.mcp.json`.
 - Keep each `SKILL.md` of the plugin below 6,000 characters. A test checks it.
 - Never run `git commit` or `git push` unless a maintainer asks for it.
+- Keep the UI clean: the components show what they do. Add explanation text only for a complex item. Each button has a fixed label; do not change it to explain the action.
 
 ## Test the Android UI
 JVM tests do not find all layout bugs. Check each UI change in the app on an emulator.

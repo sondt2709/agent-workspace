@@ -191,7 +191,8 @@ describe("Move folder", () => {
     const to = join(d.userHome, "Disk", "acme");
     const reply = await new SetupClient(d.client).moveWorkspace("-", { path: to });
     expect(reply.workspace).toMatchObject({ path: to, ready: true });
-    expect((await lstat(join(to, "tasks", "workspace.yaml"))).mtimeMs).toBe(before);
+    // fs.cp keeps the time in microseconds (utimes), not in nanoseconds.
+    expect((await lstat(join(to, "tasks", "workspace.yaml"))).mtimeMs).toBeCloseTo(before, 0);
     expect(await exists(d.folder)).toBe(false);
     expect(await exists(`${to}.aw-moving`)).toBe(false);
     await rename(to, d.folder);

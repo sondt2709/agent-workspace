@@ -54,14 +54,23 @@ Evidence of the current behavior is on `main` at `01a8c0b1`: a plain `mv`, then 
    - When `to` is valid and `from` is gone or equal to `to`, awd finishes the move: `config.yaml`, then the engine path.
    - When `from` is still valid, awd rolls back: it removes `<to>.aw-moving` and keeps `from`.
    - The step value decides the case where both folders are valid, after the rename and before the removal of `from`. Then the copy is complete, so awd removes `from`.
-7. **Desktop.** When the current workspace has `folder_problem`, the main area shows one page:
+7. **Engine rules for a folder with no path** (found in the manual check on a real engine, v2.1.7).
+   - The engine makes the path of each configured folder when it starts, also of a paused folder (empty folders, no marker).
+   - The engine makes the path and a `.stfolder` marker when it starts a folder whose path is missing. For a folder with files in its index, it refuses a path with no marker.
+   - Writing the ignores (`setIgnores`) makes the path too.
+
+   So the transport does these steps:
+   1. Before each serve, it sets `<paused>true</paused>` in `config.xml` for each workspace folder whose path is not a folder (`pauseMissingFolders`).
+   2. `#ensureFolder` keeps a folder with no path paused, and writes no ignores for it.
+   3. After each engine start, it removes with `rmdir` the empty folders of each paused folder, and the workspace root when it is empty. `rmdir` never removes a file.
+8. **Desktop.** When the current workspace has `folder_problem`, the main area shows one page:
    - The title is "The folder of <name> is missing".
    - The text gives the path and the cause.
    - "Change folder…" opens the folder picker, then calls the folder route.
    - "Remove from this device…" opens the current `RemoveDialog`.
 
    The switcher shows a warning icon next to the workspace, and has "Move folder…" with a Location field and the picker. The move dialog shows the session error with the session list.
-8. **CLI text.** `aw status` shows `Folder missing: <path> (<cause>)`, then `Run: aw workspace set-folder <new path>, or aw workspace remove`.
+9. **CLI text.** `aw status` shows `Folder missing: <path> (<cause>)`, then `Run: aw workspace set-folder <new path>, or aw workspace remove`.
 
 ## Risks / Trade-offs
 
@@ -69,4 +78,4 @@ Evidence of the current behavior is on `main` at `01a8c0b1`: a plain `mv`, then 
 - [A copy to another disk fails in the middle (disk full)] → awd removes `<to>.aw-moving`, keeps `from`, resumes the folders, and returns the error.
 - [`from` and `to` are both on the disk for a short time] → The engine folders are paused, and only `from` is registered, so the engine never shares both.
 - [One `stat` for each write] → The writes are small files at a low rate (logs, snapshots). The cost is small next to the `fsync` that each atomic write does.
-- [The engine sees the new path with the same files] → Folder config with a new path makes the engine rescan. The size and the time of each file stay the same (`preserveTimestamps`), so the engine finds no change and sends nothing.
+- [The engine sees the new path with the same files] → Folder config with a new path makes the engine rescan. After a rename, the size and the time of each file stay the same, so the engine finds no change. After a copy to another disk, `fs.cp` keeps the times to the microsecond only: the engine can hash a file again and send a metadata update with the same blocks. A peer gets no delete and no conflict copy (e2e test `workspace-move.docker.test.ts`).
