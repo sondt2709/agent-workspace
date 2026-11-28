@@ -42,6 +42,6 @@
 ## 8. Checks and evidence
 
 - [x] 8.1 Break the root guard once, see the tests of 1.1 and 1.2 fail, then restore it.
-- [ ] 8.2 Run `task check` on the last commit and keep the output with the SHA.
+- [x] 8.2 Run `task check` on the last commit and keep the output with the SHA.
 - [x] 8.3 Run the cases of the explore again on the last commit (plain `mv` while awd runs, start with the folder missing, set-folder, move), and keep `aw status` and the file listings.
 - [x] 8.4 Take screenshots on `local-desktop-seed`: the page "folder missing" before and after "Change folder…", and the "Move folder…" dialog before and after a move.
