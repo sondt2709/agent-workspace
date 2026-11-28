@@ -23,6 +23,8 @@ export interface MoveJournal {
 /** The functions of the file system that a test replaces (a rename that gives EXDEV). */
 export interface MoveFs {
   rename: (from: string, to: string) => Promise<void>;
+  /** The copy to another disk (default `fs.cp`): a test makes it fail in the middle. */
+  cp?: typeof cp;
 }
 
 const realFs: MoveFs = { rename };
@@ -114,7 +116,7 @@ export async function moveFolder(
   const copy = copyFolder(to);
   await rm(copy, { recursive: true, force: true });
   try {
-    await cp(from, copy, {
+    await (fs.cp ?? cp)(from, copy, {
       recursive: true,
       preserveTimestamps: true,
       errorOnExist: true,

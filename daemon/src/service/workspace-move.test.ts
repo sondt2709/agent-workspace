@@ -198,6 +198,31 @@ describe("Move folder", () => {
     await rename(to, d.folder);
   });
 
+  it("keeps the old folder and removes the partial copy when the copy fails", async () => {
+    d = await startTestDaemon({
+      workspace: true,
+      moveFs: {
+        rename: () =>
+          Promise.reject(Object.assign(new Error("cross-device link"), { code: "EXDEV" })),
+        // A disk that gets full in the middle of the copy.
+        cp: async (_from, to) => {
+          await mkdir(join(String(to), "tasks"), { recursive: true });
+          throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+        },
+      },
+    });
+    const to = join(d.userHome, "Disk", "acme");
+    const result = await d.aw(["workspace", "move", to]);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("no space left on device");
+    expect(result.stderr).toContain(`The workspace stays in ${d.folder}`);
+    expect(await exists(`${to}.aw-moving`)).toBe(false);
+    expect(await tasksPath(d)).toEqual([d.folder]);
+    const [ws] = await d.client.workspaces();
+    expect(ws).toMatchObject({ path: d.folder, ready: true });
+    expect(await exists(join(d.home, "moves", `${ws!.id}.json`))).toBe(false);
+  });
+
   it("refuses a folder that is not empty, and a folder inside the workspace", async () => {
     d = await startTestDaemon({ workspace: true });
     const full = join(d.userHome, "full");
