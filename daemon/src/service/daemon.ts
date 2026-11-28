@@ -482,6 +482,16 @@ export class Daemon {
         await this.#folderMissing(slot, problem);
         return false;
       }
+      // A valid folder can miss `knowledge` or `secure` (a folder that another device synced,
+      // with only `tasks`; `secure/keys` comes only after the engine folders are added). The
+      // engine keeps a folder with no path paused, so awd makes them before the open
+      // (e2e sync.docker.test.ts, step 3).
+      for (const kind of this.config.device.role === "mobile"
+        ? ["knowledge"]
+        : ["knowledge", "secure"]) {
+        // Not recursive: a root that went away since the check is not made again.
+        await mkdir(join(slot.entry.path, kind)).catch(() => undefined);
+      }
       try {
         await service.open();
         if (this.#watch) await service.watch();
