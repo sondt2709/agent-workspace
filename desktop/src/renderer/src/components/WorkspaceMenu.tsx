@@ -2,6 +2,7 @@
 // and the workspace switcher of the navigation (openspec navigation-prototype).
 import Check from "@mui/icons-material/CheckOutlined";
 import ExpandMore from "@mui/icons-material/ExpandMoreOutlined";
+import FolderOff from "@mui/icons-material/FolderOffOutlined";
 import {
   Alert,
   Box,
@@ -26,10 +27,15 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { WorkspaceSummary } from "../../../shared/channels.ts";
 import { errorText } from "../bridge.ts";
-import { ADD_LOCATION_HELP, BAD_LOCATION } from "../create-model.ts";
+import { ADD_LOCATION_HELP, BAD_LOCATION, LOCATION_HELP } from "../create-model.ts";
 import { initial, workspaceName } from "../nav-model.ts";
 import { useStatus, useTasks, useWorkspaces } from "../queries.ts";
-import { useInitWorkspace, useRemoveWorkspace, useRenameWorkspace } from "../setup-queries.ts";
+import {
+  useInitWorkspace,
+  useMoveWorkspace,
+  useRemoveWorkspace,
+  useRenameWorkspace,
+} from "../setup-queries.ts";
 import { useDialogs } from "./dialogs.tsx";
 import { JoinWorkspaceDialog } from "./Pairing.tsx";
 import { FolderField } from "./ProjectCreate.tsx";
@@ -213,6 +219,77 @@ export function RenameDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: (
   );
 }
 
+/**
+ * "Move folder" (openspec workspace-move): AW moves the files of the workspace into a location,
+ * also on another disk. awd refuses while a session of the workspace runs on this device.
+ */
+export function MoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () => void }) {
+  const move = useMoveWorkspace();
+  const [path, setPath] = useState("");
+  const clean = path.trim();
+  const bad = clean.length > 0 && !clean.startsWith("/");
+  if (move.data) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="ws-move-title">
+        <DialogTitle id="ws-move-title">Folder moved</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Alert severity="success">Moved to {move.data.workspace.path}</Alert>
+            {move.data.folder_note && (
+              <Typography variant="body2" color="text.secondary">
+                {move.data.folder_note}
+              </Typography>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={onClose}>
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="ws-move-title">
+      <DialogTitle id="ws-move-title">Move the folder of {workspaceName(ws)}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          <Typography variant="body2">
+            AW moves the files from{" "}
+            <Box component="span" sx={{ fontFamily: "var(--aw-font-mono)" }}>
+              {ws.path}
+            </Box>{" "}
+            to the new location, also to another disk. Your other devices keep their folders.
+          </Typography>
+          <FolderField
+            label="Location"
+            purpose="workspace"
+            placeholder="/Users/example/Work"
+            value={path}
+            onChange={setPath}
+            onPick={(folder) => setPath(folder.path)}
+            error={bad}
+            helperText={bad ? BAD_LOCATION : LOCATION_HELP}
+            autoFocus
+          />
+          {move.isError && <Alert severity="error">{errorText(move.error)}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button
+          variant="contained"
+          disabled={clean.length === 0 || bad || move.isPending}
+          onClick={() => move.mutate({ ws: ws.id, parent: clean })}
+        >
+          {move.isPending ? "Moving…" : "Move"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export function RemoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () => void }) {
   const remove = useRemoveWorkspace();
   const navigate = useNavigate();
@@ -309,7 +386,7 @@ export function WorkspaceSwitcher({
   const workspaces = useWorkspaces().data ?? [current];
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const name = workspaceName(current);
-  const pick = (next: "rename" | "remove" | "add" | "project") => {
+  const pick = (next: "rename" | "move" | "remove" | "add" | "project") => {
     setAnchor(null);
     if (next === "project") dialogs.addProject(current.id);
     else if (next === "add") dialogs.workspace("add");
@@ -384,6 +461,11 @@ export function WorkspaceSwitcher({
                 secondary: { noWrap: true, sx: { fontFamily: "var(--aw-font-mono)" } },
               }}
             />
+            {w.folder_problem && (
+              <Tooltip title="The folder is missing">
+                <FolderOff fontSize="small" color="warning" aria-label="The folder is missing" />
+              </Tooltip>
+            )}
             {w.id === current.id && <Check fontSize="small" aria-label="Current workspace" />}
           </MenuItem>
         ))}
@@ -392,6 +474,7 @@ export function WorkspaceSwitcher({
         <MenuItem onClick={() => pick("add")}>Add a workspace…</MenuItem>
         <Divider />
         <MenuItem onClick={() => pick("rename")}>Rename…</MenuItem>
+        {!current.folder_problem && <MenuItem onClick={() => pick("move")}>Move folder…</MenuItem>}
         <MenuItem onClick={() => pick("remove")}>Remove from this device…</MenuItem>
       </Menu>
     </>

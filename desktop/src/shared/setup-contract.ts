@@ -87,6 +87,15 @@ export const setupCalls = [
       .strict(),
   ),
   call("removeWorkspace", z.object({ ws: id }).strict()),
+  // Change folder and Move folder (openspec workspace-move): absolute paths only.
+  call(
+    "setWorkspaceFolder",
+    z.object({ ws: id, path: z.string().min(1).max(4096).startsWith("/") }).strict(),
+  ),
+  call(
+    "moveWorkspace",
+    z.object({ ws: id, parent: z.string().min(1).max(4096).startsWith("/") }).strict(),
+  ),
   call(
     "addProject",
     z

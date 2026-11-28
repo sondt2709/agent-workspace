@@ -74,6 +74,7 @@ import {
 } from "../queries.ts";
 import { CommandMenu } from "./CommandMenu.tsx";
 import { DialogsProvider, useDialogs } from "./dialogs.tsx";
+import { FolderMissingPage } from "./FolderMissing.tsx";
 import { RecoveryPhraseGate } from "./Settings.tsx";
 import { FirstWorkspace, LetterTile, WorkspaceSwitcher } from "./WorkspaceMenu.tsx";
 
@@ -678,6 +679,8 @@ export function AppShell() {
   }, [ws]);
   const known = workspaces.data?.some((w) => w.id === last) ? last : undefined;
   const current = ws ?? known ?? workspaces.data?.[0]?.id;
+  // A workspace route of a workspace whose folder is missing shows one page (workspace-move).
+  const missing = ws ? workspaces.data?.find((w) => w.id === ws && w.folder_problem) : undefined;
   useEffect(() => setDrawer(false), [location.pathname]);
   const width = wide ? DRAWER_WIDTH : RAIL_WIDTH;
   return (
@@ -718,7 +721,7 @@ export function AppShell() {
           <TopBar onMenu={phone ? () => setDrawer(true) : undefined} ws={current} />
           <ConnectionBanner />
           <Box component="main" sx={{ flex: 1, minHeight: 0 }}>
-            <Outlet />
+            {missing ? <FolderMissingPage ws={missing} /> : <Outlet />}
           </Box>
         </Box>
       </Box>

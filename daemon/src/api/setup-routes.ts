@@ -7,12 +7,15 @@ import {
   editBindingsBody,
   editProjectBody,
   editWorkspaceBody,
+  moveWorkspaceBody,
   projectParams,
   projectRemovalView,
   removeProjectReply,
   setupWsParams,
+  setWorkspaceFolderBody,
   syncSettingsBody,
   syncSettingsView,
+  workspaceFolderReply,
   workspaceRemoveReply,
 } from "@aw/client/setup";
 import type { Daemon } from "../service/daemon.ts";
@@ -69,6 +72,47 @@ export function registerSetupRoutes(api: ZodApi, daemon: Daemon): void {
     async (request) => {
       const selector = request.params.ws === "-" ? undefined : request.params.ws;
       return reply(await daemon.removeWorkspace(selector ?? ""));
+    },
+  );
+
+  api.put(
+    "/v1/workspaces/:ws/folder",
+    {
+      config: person,
+      schema: {
+        tags: ["workspaces"],
+        operationId: "setWorkspaceFolder",
+        summary:
+          "Change folder: register the folder where the files of the workspace are now, after a plain move. Only when the current folder is not valid (folder_problem). AW moves no file.",
+        params: setupWsParams,
+        body: setWorkspaceFolderBody,
+        response: { 200: workspaceFolderReply, ...errorReplies },
+      },
+    },
+    async (request) => {
+      const selector = request.params.ws === "-" ? "" : request.params.ws;
+      const result = await daemon.setWorkspaceFolder(selector, request.body.path);
+      return reply({ ...result, folder_note: null });
+    },
+  );
+
+  api.post(
+    "/v1/workspaces/:ws/move",
+    {
+      config: person,
+      schema: {
+        tags: ["workspaces"],
+        operationId: "moveWorkspace",
+        summary:
+          "Move folder: move the files of the workspace to a new folder (path) or into a location (parent), also to another disk. 409 while a session of the workspace runs here.",
+        params: setupWsParams,
+        body: moveWorkspaceBody,
+        response: { 200: workspaceFolderReply, ...errorReplies },
+      },
+    },
+    async (request) => {
+      const selector = request.params.ws === "-" ? "" : request.params.ws;
+      return reply(await daemon.moveWorkspace(selector, request.body));
     },
   );
 

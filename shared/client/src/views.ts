@@ -153,6 +153,27 @@ export interface WorkspaceRemoveReply {
   message: string;
 }
 
+/** The reply of "Change folder" and "Move folder" (openspec workspace-move). */
+export interface WorkspaceFolderReply {
+  /** The workspace summary with the new folder (`path`). */
+  workspace: { id: string; name: string | null; path: string; ready: boolean };
+  /** One sentence with the new folder. */
+  message: string;
+  /** One sentence when the folder rule skipped a taken name, else null. */
+  folder_note: string | null;
+}
+
+export interface SetWorkspaceFolderInput {
+  /** The absolute folder that has the files of the workspace. */
+  path: string;
+}
+
+/** The new folder (`path`, missing or empty) or a location that holds it (`parent`). */
+export interface MoveWorkspaceInput {
+  path?: string;
+  parent?: string;
+}
+
 export interface BindingCheckout {
   project: string;
   path: string;

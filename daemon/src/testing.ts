@@ -99,6 +99,8 @@ export interface TestDaemonOptions {
   /** The Inbox: a fake source and a short step (openspec inbox-mattermost). */
   openSource?: DaemonOptions["openSource"];
   inboxTickMs?: number;
+  /** The rename of a folder move (openspec workspace-move). */
+  moveFs?: DaemonOptions["moveFs"];
 }
 
 export async function startTestDaemon(options: TestDaemonOptions = {}): Promise<TestDaemon> {
@@ -135,6 +137,7 @@ export async function startTestDaemon(options: TestDaemonOptions = {}): Promise<
       ...(options.hostNoticeMs === undefined ? {} : { hostNoticeMs: options.hostNoticeMs }),
       ...(options.openSource ? { openSource: options.openSource } : {}),
       ...(options.inboxTickMs === undefined ? {} : { inboxTickMs: options.inboxTickMs }),
+      ...(options.moveFs ? { moveFs: options.moveFs } : {}),
     });
   let server = await start();
   const client = new AwClient({ socketPath: settings.socketPath });

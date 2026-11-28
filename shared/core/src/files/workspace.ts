@@ -24,7 +24,7 @@ import {
   validateDocument,
   type ParsedDocument,
 } from "./documents.ts";
-import { ParseError, SchemaError, WriteRefusedError } from "./errors.ts";
+import { ParseError, RootMissingError, SchemaError, WriteRefusedError } from "./errors.ts";
 import {
   appendLine,
   parseLogText,
@@ -62,6 +62,14 @@ export interface WorkspaceOptions {
    * sync engine and for the write journal (docs/phase-1.md 6.3, 6.6).
    */
   onWrite?: WriteHook;
+  /**
+   * Refuse each write when `<root>/tasks/workspace.yaml` does not exist (`RootMissingError`), so
+   * no write creates a stub workspace at the path of a moved folder (openspec workspace-move).
+   * awd sets it for each open workspace; the first write of an init does not.
+   */
+  requireRoot?: boolean;
+  /** Called when `requireRoot` refuses a write, before the throw: awd checks the folder at once. */
+  onRootMissing?: () => void;
 }
 
 /**
@@ -109,6 +117,8 @@ export class WorkspaceFiles {
   readonly #clock: Clock;
   readonly #context: WriterContext;
   readonly #onWrite: WriteHook | undefined;
+  readonly #requireRoot: boolean;
+  readonly #onRootMissing: (() => void) | undefined;
   #redactor: Redactor;
 
   constructor(options: WorkspaceOptions) {
@@ -118,6 +128,8 @@ export class WorkspaceFiles {
     this.hlc = new HybridLogicalClock(options.clock, options.lastHlc ?? null);
     this.#redactor = createRedactor(options.secrets ?? []);
     this.#onWrite = options.onWrite;
+    this.#requireRoot = options.requireRoot ?? false;
+    this.#onRootMissing = options.onRootMissing;
     const hasMasterKey = options.hasMasterKey ?? false;
     this.#context = {
       device: options.device,
@@ -154,9 +166,23 @@ export class WorkspaceFiles {
 
   async #guard(path: string): Promise<PathInfo> {
     const info = this.info(path);
+    await this.#checkRoot(info.path);
     // A synced link in place of a folder of the layout would move the write out of the workspace.
     await refuseLinkedFolders(this.root, info.path);
     return checkWrite(path, this.#context, { exists: await exists(this.#abs(info)) });
+  }
+
+  /** With `requireRoot`: throws RootMissingError when `tasks/workspace.yaml` does not exist. */
+  async #checkRoot(path: string): Promise<void> {
+    if (!this.#requireRoot) return;
+    if (!(await exists(join(this.root, "tasks", "workspace.yaml")).catch(() => false))) {
+      try {
+        this.#onRootMissing?.();
+      } catch {
+        // A notice only: the write fails with RootMissingError anyway.
+      }
+      throw new RootMissingError(this.root, { path });
+    }
   }
 
   /** Makes a new UUIDv7 from the clock. */
@@ -404,6 +430,7 @@ export class WorkspaceFiles {
    */
   async resolveConflictCopy(path: string, keep: "original" | "copy"): Promise<Uint8Array | null> {
     const copy = this.#copy(path);
+    await this.#checkRoot(copy.copy);
     const original = this.#abs(copy.info);
     const copyFile = join(this.root, ...copy.copy.split("/"));
     checkWrite(copy.info.path, this.#context, {
@@ -432,6 +459,7 @@ export class WorkspaceFiles {
    */
   async mergeLogCopy(path: string): Promise<number> {
     const copy = this.#copy(path);
+    await this.#checkRoot(copy.copy);
     const info = checkWrite(copy.info.path, this.#context, { exists: true });
     if (info.format.type !== "log") {
       throw new WriteRefusedError(

@@ -39,6 +39,16 @@ export function formatStatus(status: StatusReply): string {
       'No workspace. Create one with "aw workspace init --name <name>" (in ~/AW, or --in <folder>).',
     );
   for (const ws of status.workspaces) {
+    const problem = ws.folder_problem ?? null;
+    if (problem !== null) {
+      // The state "folder missing" (openspec workspace-move): the 2 ways out.
+      lines.push(`Workspace ${dash(ws.name)} (${ws.id}): not open`);
+      lines.push(`  Folder missing: ${ws.path} (${problem.message})`);
+      lines.push(
+        `  Run: aw --workspace ${ws.id} workspace set-folder <new path>, or aw --workspace ${ws.id} workspace remove`,
+      );
+      continue;
+    }
     lines.push(
       `Workspace ${dash(ws.name)} (${ws.id}): ${ws.tasks} tasks, ${ws.open_gates} open gates, ${ws.issues} issues${ws.error ? `, error: ${ws.error}` : ""}`,
     );

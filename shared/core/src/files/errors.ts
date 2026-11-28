@@ -9,7 +9,8 @@ export type FileErrorCode =
   | "unsupported_version"
   | "device_mismatch"
   | "line_too_long"
-  | "write_refused";
+  | "write_refused"
+  | "root_missing";
 
 export interface FileErrorDetails {
   /** The path relative to the workspace root, with `/` separators. */
@@ -140,5 +141,18 @@ export class WriteRefusedError extends AwFileError {
   constructor(details: FileErrorDetails, rule: string) {
     super(`${details.path}: write refused: ${rule}`, details);
     this.rule = rule;
+  }
+}
+
+/**
+ * The workspace root has no `tasks/workspace.yaml`: the folder was moved, removed or is on a disk
+ * that is not mounted (openspec workspace-move). The write changed nothing on disk.
+ */
+export class RootMissingError extends AwFileError {
+  readonly code = "root_missing";
+  readonly root: string;
+  constructor(root: string, details: FileErrorDetails) {
+    super(`${details.path}: the workspace folder ${root} has no tasks/workspace.yaml`, details);
+    this.root = root;
   }
 }

@@ -164,6 +164,37 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
       },
     );
   workspace
+    .command("set-folder")
+    .description(
+      "Change folder: register the folder where the files of the workspace are now, after a plain move. AW moves no file.",
+    )
+    .argument("<path>", "the folder that has the files of this workspace, for example ~/Work/acme")
+    .action(async (path: string) => {
+      const reply = await setup.setWorkspaceFolder(wsName(), { path: ctx.resolvePath(path) });
+      print(reply, () => reply.message);
+    });
+  workspace
+    .command("move")
+    .description(
+      "Move folder: move the files of the workspace to a new folder, also to another disk. Stop its sessions first.",
+    )
+    .argument("[path]", "the new workspace folder itself (missing or empty)")
+    .option(
+      "--in <folder>",
+      "the location that holds the new folder: <folder>/<name>, or <name>-aw1 when that name is in use",
+    )
+    .action(async (path: string | undefined, options: { in?: string }) => {
+      if ((path === undefined) === (options.in === undefined)) {
+        throw ctx.inputError("Give a path or --in <folder>, not both and not neither");
+      }
+      const body =
+        path !== undefined
+          ? { path: ctx.resolvePath(path) }
+          : { parent: ctx.resolvePath(options.in!) };
+      const reply = await setup.moveWorkspace(wsName(), body);
+      print(reply, () => [reply.message, reply.folder_note].filter(Boolean).join("\n"));
+    });
+  workspace
     .command("remove")
     .description("Unregister the workspace on this device. The files stay in its folder.")
     .action(async () => {

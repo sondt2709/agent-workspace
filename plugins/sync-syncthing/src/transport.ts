@@ -333,7 +333,7 @@ export class SyncthingTransport implements SyncTransport {
       fsWatcherDelayS: 1,
       rescanIntervalS: 3600,
       maxConflicts: 10,
-      paused: false,
+      paused: folder.paused ?? false,
       versioning: computer
         ? {
             type: "simple",
@@ -377,6 +377,9 @@ export class SyncthingTransport implements SyncTransport {
       await rest.putFolder(current ? { ...current, ...wanted } : wanted);
       this.#o.log.info({ folder: folder.id, created: !current }, "Sync folder config written");
     }
+    // The engine writes `.stignore` into the folder path: a paused folder of a missing workspace
+    // folder must not create that path again (openspec workspace-move). The resume writes them.
+    if (folder.paused) return;
     const ignores = await rest.ignores(folder.id);
     if (JSON.stringify(ignores) !== JSON.stringify(folder.ignore)) {
       await rest.setIgnores(folder.id, folder.ignore);
@@ -395,10 +398,24 @@ export class SyncthingTransport implements SyncTransport {
     if (rest) await this.#ensureFolder(rest, entry);
   }
 
-  /** Adds the 3 folders of a workspace folder `<root>/{tasks,knowledge,secure}`. */
-  async addWorkspace(workspace: string, root: string): Promise<void> {
+  /**
+   * Adds the 3 folders of a workspace folder `<root>/{tasks,knowledge,secure}`. For a known
+   * workspace, a new root changes the path of each folder in place (the same folder id, so the
+   * engine keeps its index), and `paused` pauses or resumes them (openspec workspace-move).
+   */
+  async addWorkspace(
+    workspace: string,
+    root: string,
+    options: { paused?: boolean } = {},
+  ): Promise<void> {
     for (const kind of KINDS) {
-      await this.addFolder({ workspace, kind, path: join(root, kind), ignore: DEFAULT_IGNORES });
+      await this.addFolder({
+        workspace,
+        kind,
+        path: join(root, kind),
+        ignore: DEFAULT_IGNORES,
+        ...(options.paused ? { paused: true } : {}),
+      });
     }
   }
 

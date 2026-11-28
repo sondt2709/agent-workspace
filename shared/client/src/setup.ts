@@ -11,7 +11,10 @@ import type {
   EditBindingsInput,
   EditProjectInput,
   EditWorkspaceInput,
+  MoveWorkspaceInput,
+  SetWorkspaceFolderInput,
   SyncSettingsView,
+  WorkspaceFolderReply,
   WorkspaceRemoveReply,
 } from "./views.ts";
 
@@ -99,6 +102,46 @@ export const syncSettingsBody = z.object({
 });
 
 // ---- Replies ------------------------------------------------------------------------------
+
+/** "Change folder" (openspec workspace-move): the folder where the files are now. */
+export const setWorkspaceFolderBody = z
+  .object({
+    path: z
+      .string()
+      .min(1)
+      .describe(
+        "The absolute folder that has the files of this workspace (its tasks/workspace.yaml)",
+      ),
+  })
+  .meta({ id: "SetWorkspaceFolder" });
+
+/** "Move folder" (openspec workspace-move): the new folder, or a location that holds it. */
+export const moveWorkspaceBody = z
+  .object({
+    path: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("The new workspace folder itself: missing or empty"),
+    parent: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "The location that holds the new folder: <parent>/<name>, or <name>-aw1 when that name is in use",
+      ),
+  })
+  .meta({ id: "MoveWorkspace" });
+
+export const workspaceFolderReply = z
+  .looseObject({
+    workspace: workspaceSummary,
+    /** One sentence with the new folder. */
+    message: z.string(),
+    /** One sentence when the folder rule skipped a taken name, else null. */
+    folder_note: z.string().nullable().default(null),
+  })
+  .meta({ id: "WorkspaceFolder" });
 
 export const workspaceRemoveReply = z
   .looseObject({
@@ -208,6 +251,22 @@ export class SetupClient {
       "PATCH",
       `/v1/workspaces/${encode(ws)}`,
       workspaceSummary,
+      { body },
+    );
+  /** "Change folder" (openspec workspace-move). */
+  setWorkspaceFolder = (ws: string, body: SetWorkspaceFolderInput) =>
+    this.#client.request<WorkspaceFolderReply>(
+      "PUT",
+      `/v1/workspaces/${encode(ws)}/folder`,
+      workspaceFolderReply,
+      { body },
+    );
+  /** "Move folder" (openspec workspace-move). */
+  moveWorkspace = (ws: string, body: MoveWorkspaceInput) =>
+    this.#client.request<WorkspaceFolderReply>(
+      "POST",
+      `/v1/workspaces/${encode(ws)}/move`,
+      workspaceFolderReply,
       { body },
     );
   removeWorkspace = (ws: string) =>

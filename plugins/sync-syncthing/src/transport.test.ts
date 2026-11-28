@@ -416,3 +416,36 @@ describe("engine restart and an offline peer", () => {
     expect(await config()).toContain(`id="aw-${WS}-tasks"`);
   }, 60_000);
 });
+
+describe("a moved workspace folder (openspec workspace-move)", () => {
+  it("pauses the folders, changes the path in place, and the peer loses no file", async () => {
+    const path = "knowledge/shared/move-check.md";
+    await a.files.writeFile(path, "before the move\n");
+    await waitFor(async () => (await text(b, path)) === "before the move\n", 30_000);
+    const config = readConfigText(await readFile(join(a.home, "sync", "config.xml"), "utf8"));
+    const rest = new EngineRest({ socket: config.socket!, apiKey: config.apiKey! });
+    const tasks = `aw-${WS}-tasks`;
+    await a.transport.addWorkspace(WS, a.root, { paused: true });
+    for (const kind of ["tasks", "knowledge", "secure"]) {
+      expect((await rest.folder(`aw-${WS}-${kind}`))!.paused).toBe(true);
+    }
+    const moved = `${a.root}-moved`;
+    await rename(a.root, moved);
+    await a.transport.addWorkspace(WS, moved);
+    const after = (await rest.folder(tasks))!;
+    expect(after).toMatchObject({ id: tasks, path: join(moved, "tasks"), paused: false });
+    await waitFor(
+      async () => (await a.transport.syncNow({ timeoutMs: 20_000 })).pending.length === 0,
+      40_000,
+    );
+    expect(await text(b, path)).toBe("before the move\n");
+    expect(await conflictCopies(b)).toEqual([]);
+    // Back to the old root for the close of the test node.
+    await a.transport.addWorkspace(WS, a.root, { paused: true });
+    // A paused folder writes no `.stignore`, so the engine does not create the missing path.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(await stat(a.root).catch(() => null)).toBeNull();
+    await rename(moved, a.root);
+    await a.transport.addWorkspace(WS, a.root);
+  }, 90_000);
+});

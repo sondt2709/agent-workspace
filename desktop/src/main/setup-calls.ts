@@ -12,6 +12,8 @@ export type SetupCallClient = Pick<
   | "renameWorkspace"
   | "editWorkspace"
   | "removeWorkspace"
+  | "setWorkspaceFolder"
+  | "moveWorkspace"
   | "editProject"
   | "projectRemoval"
   | "removeProject"
@@ -37,6 +39,10 @@ export function runSetupCall(request: SetupCallRequest, setup: SetupCallClient):
       return setup.editWorkspace(request.args.ws, request.args.body);
     case "removeWorkspace":
       return setup.removeWorkspace(request.args.ws);
+    case "setWorkspaceFolder":
+      return setup.setWorkspaceFolder(request.args.ws, { path: request.args.path });
+    case "moveWorkspace":
+      return setup.moveWorkspace(request.args.ws, { parent: request.args.parent });
     case "addProject":
       return setup.addProject(request.args.ws, request.args.body);
     case "editProject":

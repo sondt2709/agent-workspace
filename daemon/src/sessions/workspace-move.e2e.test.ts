@@ -1,0 +1,72 @@
+// A running session and a moved workspace folder (openspec workspace-move): "Move folder" refuses
+// while the session runs, a plain move gives the state "folder missing" with the session still in
+// tmux, and "Change folder" gives the session back to its manager.
+import { SetupClient } from "@aw/client/setup";
+import { mkdir, rename } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { otherDevice } from "../testing.ts";
+import { startSessionDaemon, TEST_TMUX, type SessionTestDaemon } from "./testing.ts";
+
+let awd: SessionTestDaemon | null = null;
+let back: (() => Promise<void>) | null = null;
+
+afterEach(async () => {
+  await back?.();
+  back = null;
+  await awd?.close();
+  awd = null;
+});
+
+const data = (row: { event: unknown }) => (row.event as { data: Record<string, unknown> }).data;
+
+describe.skipIf(!TEST_TMUX)("a moved workspace folder with a running session", () => {
+  it("refuses the move, keeps the session in the state folder missing, and adopts it again", async () => {
+    const d = await startSessionDaemon();
+    awd = d;
+    const task = await d.createTask("ask Which limit per client? | 100/min|1000/min");
+    const opened = await d.waitRow(
+      task.id,
+      (r) => r.type === "gate.opened" && data(r).kind === "question",
+    );
+    const session = d.session(task.id);
+    const setup = new SetupClient(d.client);
+
+    // Move folder refuses while the session runs, and names it.
+    const refused = await setup
+      .moveWorkspace("acme", { parent: join(d.userHome, "Work") })
+      .catch((e: unknown) => e as Error & { details?: { sessions?: string[] } });
+    expect((refused as Error).message).toContain("session(s) of the workspace run");
+    expect((refused as { details?: { sessions?: string[] } }).details?.sessions).toEqual([session]);
+
+    // A plain move: the state folder missing, and the session still runs in tmux.
+    const moved = join(d.userHome, "Work", "acme");
+    await mkdir(join(d.userHome, "Work"), { recursive: true });
+    await rename(d.folder, moved);
+    back = () => rename(moved, d.folder).catch(() => undefined);
+    await d.server.daemon.heartbeatOnce();
+    const [missing] = await d.client.workspaces();
+    expect(missing).toMatchObject({ ready: false, folder_problem: { code: "missing" } });
+    expect(await d.screen(task.id)).toContain("Which limit per client?");
+
+    // Change folder: the manager adopts the session, and the answer reaches the agent.
+    await setup.setWorkspaceFolder("acme", { path: moved });
+    const files = otherDevice(moved, "pixel-9", { role: "mobile" });
+    await files.writeEvent(
+      `tasks/${task.id}/log/pixel-9.jsonl`,
+      "gate.answered",
+      { gate: String(data(opened).gate), version: 1, answer: "1000/min", comment: null },
+      { task: task.id, by: "human@pixel-9" },
+    );
+    await d.server.daemon.workspace("acme").refresh();
+    const reply = await d.waitRow(
+      task.id,
+      (r) => r.type === "message.agent" && String(data(r).text).includes("Got: 1000/min"),
+    );
+    expect(reply.event).toMatchObject({ by: "claude@macbook-pro" });
+    // The same session: no second session.started.
+    expect((await d.rows(task.id)).filter((r) => r.type === "session.started")).toHaveLength(1);
+    // close() removes d.folder: the workspace is in `moved` now.
+    back = () => rename(moved, d.folder).catch(() => undefined);
+  }, 90_000);
+});

@@ -29,6 +29,16 @@ On each device, also a remote server, the person chooses the folder of each work
 - A symbolic link candidate can change its target later, so AW does not use it. A registered link is the choice of the person, so AW uses it for its own workspace.
 - A location behind a link, or a workspace folder whose files did not arrive yet, must not give 2 workspaces one folder: their files would sync into each other.
 
+## Amendment (2026-11-29, openspec workspace-move)
+Accepted by the product owner. It replaces the first item of "Not in scope".
+1. awd checks the folder of each registered workspace before each open, every 30 s, and after a refused write. A valid folder has a readable `tasks/workspace.yaml` with the registered id.
+2. A folder that is not valid gives the state "folder missing" (`folder_problem` in the summary). awd writes no file in it, pauses its 3 engine folders and stops its session manager. The sessions continue in tmux.
+3. The files layer refuses each write of an open workspace when the root has no `tasks/workspace.yaml` (`RootMissingError`). So no writer makes a stub workspace at the old path.
+4. "Change folder" (`aw workspace set-folder <path>`, `PUT /v1/workspaces/{ws}/folder`) registers the folder where the files are now. AW moves no file.
+5. "Move folder" (`aw workspace move <path> | --in <location>`, `POST /v1/workspaces/{ws}/move`) moves the files, also to another disk. It refuses while sessions of the workspace run. The journal `~/.aw/moves/<id>.json` lets the next start finish or roll back a move.
+6. Both change the engine folder paths in place, with the same folder ids, so the engine keeps its index and a peer gets no delete.
+
+Reason: a plain `mv` made awd write a stub workspace at the old path, and at the next start an empty workspace. With a peer, the engine could send a delete for each file.
+
 ## Not in scope
-- A move of a registered workspace to another folder.
-- A folder choice on the phone: its storage is app-private.
+- A folder choice and a move on the phone: its storage is app-private.
