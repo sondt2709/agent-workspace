@@ -92,9 +92,21 @@ class ScreensScreenshotTest {
         )
     }
 
-    private fun inboxList(name: String) {
+    /** The health of the collecting device: the topic session `direct` crashed (openspec agent-session-link). */
+    private val stoppedTopic =
+        Json
+            .parseToJsonElement(
+                """{"inbox":{"source":"mattermost","triage":"stopped","sessions":[""" +
+                    """{"topic":"direct","state":"crashed","cause":"the agent exited"}]}}""",
+            ).jsonObject
+
+    private fun inboxList(
+        name: String,
+        stopped: Boolean = false,
+    ) {
+        val shown = if (stopped) inbox.copy(health = mapOf("ubuntu-01" to stoppedTopic)) else inbox
         compose.setContent {
-            AwTheme { Surface { InboxScreen(inbox, openCard = null, onOpen = {}, onRun = {}) } }
+            AwTheme { Surface { InboxScreen(shown, openCard = null, onOpen = {}, onRun = {}) } }
         }
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
@@ -239,6 +251,10 @@ class ScreensScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
     fun inboxPhone() = inboxList("inbox-412dp")
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
+    fun inboxWithAStoppedTopicSession() = inboxList("inbox-stopped-412dp", stopped = true)
 
     @Test
     @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")

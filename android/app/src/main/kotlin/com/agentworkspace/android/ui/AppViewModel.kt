@@ -365,11 +365,11 @@ class AppViewModel(
 
     fun runInbox(source: String) = act("Run requested", { it.actions.runInbox(source) })
 
-    /** "Start session", "Resume session" or "Stop session" of the triage session of a source. */
-    fun triageSession(
+    /** "Resume session" of a topic session that stopped. */
+    fun resumeTopic(
         source: String,
-        action: String,
-    ) = act("Request sent to the collecting computer", { it.actions.requestTriageSession(source, action) })
+        topic: String,
+    ) = act("Request sent to the collecting computer", { it.actions.requestTopicResume(source, topic) })
 
     fun setCardProject(
         card: String,

@@ -3,6 +3,7 @@ package com.agentworkspace.control
 import com.agentworkspace.shared.merge.SessionOptions
 import com.agentworkspace.shared.merge.SessionView
 import com.agentworkspace.shared.merge.TaskView
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -195,74 +196,55 @@ object AgentSessionView {
             }
 }
 
-/** The state of the triage session of a source (openspec agent-session-link, inbox-triage). */
-data class TriageSessionState(
+/**
+ * A topic session of a source that crashed (openspec agent-session-link, inbox-topics): awd does not
+ * resume it. The Inbox shows "Session stopped: <topic>: <cause>" with "Resume session".
+ */
+data class StoppedTopicSession(
     val source: String,
-    /** The collecting device, or null. */
-    val device: String?,
-    /** `running`, `stopped` or `crashed`; `stopped` when the health has no session yet. */
-    val state: String,
-    val cause: String?,
+    val topic: String,
+    /** The name of the topic in `source.topics`, else the topic id. */
+    val name: String,
+    val cause: String,
 ) {
-    /** The state line: "Running on macbook-pro", "Stopped", "Stopped: the agent exited". */
-    val text: String
-        get() {
-            val on = device?.let { " on $it" }.orEmpty()
-            return when (state) {
-                TriageSession.RUNNING -> "Running$on"
-                TriageSession.CRASHED -> "Stopped$on: ${cause ?: "the agent exited"}"
-                else -> "Stopped$on" + cause?.let { ": $it" }.orEmpty()
-            }
-        }
-
-    /** The action of the button: `stop` for a running session, `resume` after a crash, else `start`. */
-    val action: String
-        get() =
-            when (state) {
-                TriageSession.RUNNING -> TriageSession.STOP
-                TriageSession.CRASHED -> TriageSession.RESUME
-                else -> TriageSession.START
-            }
-
-    /** The fixed label of the button of [action]. */
-    val actionLabel: String
-        get() =
-            when (action) {
-                TriageSession.STOP -> "Stop session"
-                TriageSession.RESUME -> "Resume session"
-                else -> "Start session"
-            }
-
-    /** "Run now" sends a batch only to a running session. */
-    val canRun: Boolean get() = state == TriageSession.RUNNING
+    val text: String get() = "Session stopped: $name: $cause"
 }
 
-object TriageSession {
-    const val START = "start"
-    const val RESUME = "resume"
-    const val STOP = "stop"
-    val ACTIONS = setOf(START, RESUME, STOP)
-
-    const val RUNNING = "running"
+object TopicSessions {
+    /** The state of a topic session that died and waits for a person. */
     const val CRASHED = "crashed"
 
     /** The `source` of a source view. */
     fun sourceId(source: JsonObject): String? = (source["source"] as? JsonPrimitive)?.contentOrNull
 
-    /** The triage session of [source] from the `health.yaml` `inbox.session` of the collecting device. */
-    fun of(
+    /**
+     * The crashed topic sessions of [source], from `health.yaml` `inbox.sessions[]` of the collecting
+     * device, in the order of the health.
+     */
+    fun stopped(
         source: JsonObject,
         snapshot: WorkspaceSnapshot,
-    ): TriageSessionState? {
-        val id = sourceId(source) ?: return null
-        val device = (source["collector"] as? JsonPrimitive)?.contentOrNull
-        val inbox = device?.let { snapshot.health[it]?.get("inbox") as? JsonObject }
-        val session =
-            inbox?.takeIf { (it["source"] as? JsonPrimitive)?.contentOrNull == id }?.get(
-                "session",
-            ) as? JsonObject
-        val state = (session?.get("state") as? JsonPrimitive)?.contentOrNull ?: "stopped"
-        val cause = (session?.get("cause") as? JsonPrimitive)?.contentOrNull
-        return TriageSessionState(id, device, state, cause)
+    ): List<StoppedTopicSession> {
+        val id = sourceId(source) ?: return emptyList()
+        val device = (source["collector"] as? JsonPrimitive)?.contentOrNull ?: return emptyList()
+        val inbox = snapshot.health[device]?.get("inbox") as? JsonObject ?: return emptyList()
+        if ((inbox["source"] as? JsonPrimitive)?.contentOrNull != id) return emptyList()
+        val sessions = inbox["sessions"] as? JsonArray ?: return emptyList()
+        val names =
+            (source["topics"] as? JsonArray)
+                .orEmpty()
+                .mapNotNull { it as? JsonObject }
+                .mapNotNull { t ->
+                    val topic = t.text("id") ?: return@mapNotNull null
+                    topic to (t.text("name") ?: topic)
+                }.toMap()
+        return sessions.mapNotNull { item ->
+            val session = item as? JsonObject ?: return@mapNotNull null
+            val topic = session.text("topic") ?: return@mapNotNull null
+            if (session.text("state") != CRASHED) return@mapNotNull null
+            StoppedTopicSession(id, topic, names[topic] ?: topic, session.text("cause") ?: "the agent exited")
+        }
     }
+
+    private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 }

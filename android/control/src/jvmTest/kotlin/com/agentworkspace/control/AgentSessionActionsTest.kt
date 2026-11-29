@@ -15,7 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The agent session on the phone (openspec agent-session-link): "Resume session", the triage session
+ * The agent session on the phone (openspec agent-session-link): "Resume session", the topic resume
  * request, the agents and hosts of the device health, the group "Agent session", the Activity card and
  * the last choices of a project from the phone index.
  */
@@ -76,6 +76,12 @@ class AgentSessionActionsTest {
             "\"source\":\"mattermost\",\"kind\":\"mattermost\",\"name\":\"Mattermost\"," +
             "\"server_url\":\"https://chat.example.com\",\"credential\":\"mattermost-alex\"," +
             "\"collector\":\"ubuntu-01\"}}"
+
+    /** The source with the topics `direct` (Direct messages) and `release` (Release). */
+    private val topicsSourceLine =
+        sourceLine.removeSuffix("}}") +
+            ",\"topics\":[{\"id\":\"direct\",\"name\":\"Direct messages\",\"direct\":true,\"session\":{}}," +
+            "{\"id\":\"release\",\"name\":\"Release\",\"session\":{}}]}}"
 
     @Test
     fun resumeWritesAPersonResumeRequestOfTheStoppedSession() =
@@ -141,65 +147,81 @@ class AgentSessionActionsTest {
         }
 
     @Test
-    fun theTriageSessionRequestIsAPersonEventOfTheWorkspaceLog() =
+    fun theTopicResumeIsAPersonEventOfTheWorkspaceLog() =
         runTest {
             TestWorkspace().use { ws ->
                 ws.appendRaw("tasks/log/macbook-pro.jsonl", sourceLine)
                 ws.refresh()
                 val model = ws.model(backgroundScope)
                 val snapshot = model.reload()
-                val source = snapshot.sources.single()
-                // No inbox session in the health of ubuntu-01 yet: stopped, with "Start session".
-                val state = TriageSession.of(source, snapshot)!!
-                assertEquals("Stopped on ubuntu-01", state.text)
-                assertEquals("Start session", state.actionLabel)
-                assertEquals(false, state.canRun)
+                // No inbox sessions in the health of ubuntu-01 yet: no stopped row.
+                assertEquals(emptyList(), TopicSessions.stopped(snapshot.sources.single(), snapshot))
                 val actions = ws.actions(model)
                 assertEquals(
-                    ActionResult.Refused("Select start, resume or stop."),
-                    actions.requestTriageSession("mattermost", "restart"),
-                )
-                assertEquals(
                     ActionResult.Refused("The source is not on this phone."),
-                    actions.requestTriageSession("slack", "start"),
+                    actions.requestTopicResume("slack", "direct"),
                 )
                 ws.clock.time += 1_000
-                assertIs<ActionResult.Done>(actions.requestTriageSession("mattermost", "start"))
+                assertIs<ActionResult.Done>(actions.requestTopicResume("mattermost", "direct"))
                 assertEquals(listOf("tasks/log/pixel-9.jsonl"), ws.written)
                 ws.refresh()
                 val row = ws.index.workspaceEvents("inbox.session_requested").single()
                 assertTrue(row.applied)
                 val data = row.event.getValue("data").jsonObject
-                assertEquals("start", data.getValue("action").jsonPrimitive.content)
+                assertEquals("mattermost", data.getValue("source").jsonPrimitive.content)
+                assertEquals("direct", data.getValue("topic").jsonPrimitive.content)
+                assertEquals("resume", data.getValue("action").jsonPrimitive.content)
+                assertTrue(
+                    data
+                        .getValue("request")
+                        .jsonPrimitive.content
+                        .isNotEmpty(),
+                )
                 assertEquals(
                     "human@pixel-9",
                     row.event
                         .getValue("by")
                         .jsonPrimitive.content,
                 )
+                // The source view keeps the newest request of each topic.
+                val requests =
+                    model
+                        .reload()
+                        .sources
+                        .single()
+                        .getValue("session_requests")
+                        .jsonObject
+                assertEquals(setOf("direct"), requests.keys)
             }
         }
 
     @Test
-    fun theTriageStateComesFromTheHealthOfTheCollectingDevice() =
+    fun theStoppedTopicSessionsComeFromTheHealthOfTheCollectingDevice() =
         runTest {
             TestWorkspace().use { ws ->
-                ws.appendRaw("tasks/log/macbook-pro.jsonl", sourceLine)
+                ws.appendRaw("tasks/log/macbook-pro.jsonl", topicsSourceLine)
                 ws.root
                     .resolve("tasks/devices/ubuntu-01/health.yaml")
                     .appendText(
-                        "inbox:\n  source: mattermost\n  triage: stopped\n  session:\n" +
-                            "    state: crashed\n    cause: the agent exited\n",
+                        "inbox:\n  source: mattermost\n  triage: stopped\n  sessions:\n" +
+                            "    - topic: direct\n      state: crashed\n      cause: the agent exited\n" +
+                            "    - topic: release\n      state: running\n" +
+                            "    - topic: support\n      state: crashed\n" +
+                            "    - topic: other\n      state: paused\n",
                     )
                 ws.refresh()
                 val snapshot = ws.model(backgroundScope).reload()
-                val state = TriageSession.of(snapshot.sources.single(), snapshot)!!
-                assertEquals("Stopped on ubuntu-01: the agent exited", state.text)
-                assertEquals("resume", state.action)
-                assertEquals("Resume session", state.actionLabel)
-                assertEquals("Running on ubuntu-01", state.copy(state = "running").text)
-                assertEquals("Stop session", state.copy(state = "running").actionLabel)
-                assertTrue(state.copy(state = "running").canRun)
+                val stopped = TopicSessions.stopped(snapshot.sources.single(), snapshot)
+                assertEquals(
+                    listOf(
+                        "Session stopped: Direct messages: the agent exited",
+                        // A topic that the source does not name shows its id.
+                        "Session stopped: support: the agent exited",
+                    ),
+                    stopped.map { it.text },
+                )
+                assertEquals(listOf("direct", "support"), stopped.map { it.topic })
+                assertEquals(setOf("mattermost"), stopped.map { it.source }.toSet())
             }
         }
 

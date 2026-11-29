@@ -1,17 +1,22 @@
 package com.agentworkspace.android.ui
 
 import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.control.InboxCards
 import com.agentworkspace.control.WorkspaceSnapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +66,42 @@ class InboxLayoutTest {
     fun runNowIsInTheTitleRowAndInView() {
         compose.setContent { AwTheme { Surface { InboxScreen(snapshot, openCard = null, onOpen = {}, onRun = {}) } } }
         compose.onNodeWithText("Run now").assertIsDisplayed().assertHeightIsEqualTo(36.dp)
+    }
+
+    /** A topic session that crashed on the collecting device: one row with "Resume session" (agent-session-link). */
+    @Test
+    fun aStoppedTopicSessionHasOneRowWithResumeSession() {
+        val health =
+            Json
+                .parseToJsonElement(
+                    """{"inbox":{"source":"mattermost","triage":"stopped","sessions":[""" +
+                        """{"topic":"direct","state":"crashed","cause":"the agent exited"},""" +
+                        """{"topic":"release","state":"running"}]}}""",
+                ).jsonObject
+        var resumed: Pair<String, String>? = null
+        compose.setContent {
+            AwTheme {
+                Surface {
+                    InboxScreen(
+                        snapshot.copy(health = mapOf("ubuntu-01" to health)),
+                        openCard = null,
+                        onOpen = {},
+                        onRun = {},
+                        onResumeTopic = { source, topic -> resumed = source to topic },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Session stopped: direct: the agent exited").assertIsDisplayed()
+        compose.onAllNodesWithText("Resume session").assertCountEquals(1)
+        compose
+            .onNodeWithText("Resume session")
+            .assertIsDisplayed()
+            .assertHeightIsEqualTo(36.dp)
+            .performClick()
+        assertEquals("mattermost" to "direct", resumed)
+        // "Run now" does not depend on the topic sessions.
+        compose.onNodeWithText("Run now").assertIsEnabled()
     }
 
     @Test

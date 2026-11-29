@@ -78,7 +78,7 @@ class InboxAccumulator {
         val view = data.toMutableMap()
         view["configured"] = refJson(e)
         view["run_requested"] = sources[id]?.get("run_requested") ?: JsonNull
-        view["session_requested"] = sources[id]?.get("session_requested") ?: JsonNull
+        view["session_requests"] = sources[id]?.get("session_requests") ?: JsonObject(emptyMap())
         sources[id] = view
         return Decision.OK
     }
@@ -92,17 +92,22 @@ class InboxAccumulator {
         return Decision.OK
     }
 
-    /** A person starts, resumes or stops the triage session (openspec agent-session-link). */
+    /**
+     * A person resumes the session of a topic (openspec agent-session-link): the newest request of
+     * each topic wins in `session_requests`.
+     */
     private fun sessionRequest(
         e: AwEvent,
         data: JsonObject,
     ): Decision {
         val source = sources[data.str("source")] ?: return Decision.reject("unknown_source")
-        source["session_requested"] =
+        val request =
             JsonObject(
                 refJson(e) +
                     mapOf("request" to data.getValue("request"), "action" to data.getValue("action")),
             )
+        val before = source["session_requests"] as? JsonObject ?: JsonObject(emptyMap())
+        source["session_requests"] = JsonObject(before + (data.str("topic") to request))
         return Decision.OK
     }
 

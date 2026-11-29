@@ -53,8 +53,8 @@ import com.agentworkspace.control.NO_PROJECT
 import com.agentworkspace.control.NewTaskDraft
 import com.agentworkspace.control.ProjectFilter
 import com.agentworkspace.control.SessionChoices
-import com.agentworkspace.control.TriageSession
-import com.agentworkspace.control.TriageSessionState
+import com.agentworkspace.control.StoppedTopicSession
+import com.agentworkspace.control.TopicSessions
 import com.agentworkspace.control.WorkspaceSnapshot
 import com.agentworkspace.shared.merge.ProjectView
 import kotlinx.serialization.json.JsonPrimitive
@@ -94,8 +94,8 @@ fun CategoryBox(category: String) {
 
 /**
  * The Inbox of the phone (spec inbox-cards "Phone Inbox"): the rows, the filter and the sort of the
- * desktop, and the triage session of the source with Start, Resume or Stop (openspec agent-session-link).
- * "Run now" is off while no triage session runs.
+ * desktop, and one row for each topic session that stopped, with "Resume session" (openspec
+ * agent-session-link).
  */
 @Composable
 fun InboxScreen(
@@ -103,7 +103,7 @@ fun InboxScreen(
     openCard: String?,
     onOpen: (String) -> Unit,
     onRun: (String) -> Unit,
-    onTriage: (source: String, action: String) -> Unit = { _, _ -> },
+    onResumeTopic: (source: String, topic: String) -> Unit = { _, _ -> },
 ) {
     var category by rememberSaveable { mutableStateOf("all") }
     var unread by rememberSaveable { mutableStateOf(false) }
@@ -118,7 +118,7 @@ fun InboxScreen(
         )
     val source = snapshot.sources.firstOrNull()
     val sourceId = source?.let { (it["source"] as? JsonPrimitive)?.contentOrNull }
-    val triage = source?.let { TriageSession.of(it, snapshot) }
+    val stopped = source?.let { TopicSessions.stopped(it, snapshot) }.orEmpty()
     Column(Modifier.fillMaxSize()) {
         // "Inbox" and "Run now" on one line, as the title row of Tasks: Run now is never out of view.
         Row(
@@ -137,12 +137,12 @@ fun InboxScreen(
                 modifier = Modifier.weight(1f),
             )
             if (sourceId != null) {
-                OutlinedButton(enabled = triage?.canRun == true, onClick = { onRun(sourceId) }) {
-                    Text("Run now", maxLines = 1, softWrap = false)
-                }
+                OutlinedButton(onClick = { onRun(sourceId) }) { Text("Run now", maxLines = 1, softWrap = false) }
             }
         }
-        if (triage != null) TriageSessionRow(triage) { onTriage(triage.source, triage.action) }
+        for (session in stopped) {
+            StoppedTopicRow(session) { onResumeTopic(session.source, session.topic) }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -179,22 +179,19 @@ fun InboxScreen(
     }
 }
 
-/** The triage session of the source: "Agent session", its state, and Start, Resume or Stop session. */
+/** A topic session that stopped: "Session stopped: <topic>: <cause>" and "Resume session". */
 @Composable
-private fun TriageSessionRow(
-    state: TriageSessionState,
-    onAction: () -> Unit,
+private fun StoppedTopicRow(
+    session: StoppedTopicSession,
+    onResume: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Agent session", style = MaterialTheme.typography.labelMedium, color = muted())
-            Text(state.text, style = MaterialTheme.typography.bodyMedium)
-        }
-        OutlinedButton(onClick = onAction) { Text(state.actionLabel, maxLines = 1, softWrap = false) }
+        Text(session.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        OutlinedButton(onClick = onResume) { Text("Resume session", maxLines = 1, softWrap = false) }
     }
 }
 

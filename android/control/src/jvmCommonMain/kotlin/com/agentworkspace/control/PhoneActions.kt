@@ -192,19 +192,23 @@ class PhoneActions(
     }
 
     /**
-     * "Start session", "Resume session" or "Stop session" of the triage session of a source (openspec
-     * agent-session-link, inbox-triage): the person event `inbox.session_requested {source, request,
-     * action}` in the workspace log. The collecting computer acts once on each request id.
+     * "Resume session" of a topic session that stopped (openspec agent-session-link, inbox-topics): the
+     * person event `inbox.session_requested {source, topic, request, action: resume}` in the workspace
+     * log. The collecting computer acts once on each request id.
      */
-    suspend fun requestTriageSession(
+    suspend fun requestTopicResume(
         source: String,
-        action: String,
+        topic: String,
     ): ActionResult {
-        if (action !in TriageSession.ACTIONS) return ActionResult.Refused("Select start, resume or stop.")
-        if (snapshot().sources.none { TriageSession.sourceId(it) == source }) {
+        if (snapshot().sources.none { TopicSessions.sourceId(it) == source }) {
             return ActionResult.Refused("The source is not on this phone.")
         }
-        val data = InboxSessionRequestedV1(source, newId(time.now()), action)
+        val data =
+            try {
+                InboxSessionRequestedV1(source, topic, newId(time.now()), "resume")
+            } catch (e: SchemaViolation) {
+                return ActionResult.Refused("Check the field ${e.field}: ${e.message}")
+            }
         return writeWorkspace { path ->
             writer.write(path, "inbox.session_requested", InboxSessionRequestedV1.serializer(), data)
         }

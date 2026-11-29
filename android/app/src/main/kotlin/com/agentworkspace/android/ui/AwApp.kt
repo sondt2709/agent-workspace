@@ -284,7 +284,7 @@ private fun Panes(
                             openCard = (vm.backStack.lastOrNull() as? Route.Card)?.card,
                             onOpen = { vm.navigator.open(Route.Card(it)) },
                             onRun = vm::runInbox,
-                            onTriage = vm::triageSession,
+                            onResumeTopic = vm::resumeTopic,
                         )
                     }
                     // A card of the Inbox, next to the list from medium width (openspec inbox-mattermost).
