@@ -361,9 +361,18 @@
         "path": "tasks/log/ubuntu-01.jsonl",
         "reason": "not_human",
         "task": null
+      },
+      {
+        "code": "ignored",
+        "event": "01a20400-0000-7000-8000-000000000202",
+        "line": 13,
+        "message": "inbox.session_requested of ubuntu-01 not applied: not_human",
+        "path": "tasks/log/ubuntu-01.jsonl",
+        "reason": "not_human",
+        "task": null
       }
     ],
-    "last_hlc": "2026-11-27T11:00:20.000Z#0000",
+    "last_hlc": "2026-11-27T11:10:30.000Z#0000",
     "projects": [
       {
         "added_at": null,
@@ -424,6 +433,15 @@
           "hlc": "2026-11-27T10:00:30.000Z#0000"
         },
         "server_url": "https://chat.example.com",
+        "session_requests": {
+          "direct": {
+            "action": "resume",
+            "dev": "pixel-9",
+            "event": "01a20400-0000-7000-8000-000000000201",
+            "hlc": "2026-11-27T11:10:00.000Z#0000",
+            "request": "01a20400-0000-7000-8000-000000000301"
+          }
+        },
         "source": "mattermost",
         "triage": {
           "days": [1, 2, 3, 4, 5],
@@ -565,11 +583,13 @@
         "released_epoch": null,
         "result": null,
         "session": {
+          "agent_ref": null,
           "agent_teams": null,
           "branch": "aw/AW-7",
           "cwd": "~/code/billing-api/.worktrees/aw-01a2038e-7f00-70eb-b429-fa86d481c263",
           "device": "ubuntu-01",
           "host": "tmux",
+          "host_ref": null,
           "name": null,
           "permission_mode": null,
           "pid": 41250,

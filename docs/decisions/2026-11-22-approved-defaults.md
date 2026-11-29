@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Date | 2026-11-22 |
-| Status | Accepted by the product owner. Updated on 2026-11-23 by `2026-11-23-manual-move.md` (no automatic move). |
+| Status | Accepted by the product owner. Updated on 2026-11-23 by `2026-11-23-manual-move.md` (no automatic move). Changed by `2026-11-29-agent-session-link.md`: the reminder of "Assign task" is now the reminder of "Start session". |
 | Related | `2026-11-22-task-model.md` §5, `2026-11-22-device-sync.md`, `../engineering-rules.md`, `../tech-stack.md` |
 
 ## Decision

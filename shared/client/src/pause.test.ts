@@ -43,7 +43,7 @@ describe("withPresencePause", () => {
       since: "2026-11-23T23:01:30.000Z",
       resumes_at: null,
       next_step:
-        "It continues when MacBook Pro is back. Assign it to another device to continue now.",
+        "It continues when MacBook Pro is back. Start a new session on another device to continue now.",
       needs_human: false,
       device: "macbook-pro",
       device_name: "MacBook Pro",
@@ -84,7 +84,7 @@ describe("withPresencePause for a revoked device (openspec revoke-device)", () =
       cause: "device_revoked",
       since: "2026-11-23T23:00:00.000Z",
       resumes_at: null,
-      next_step: "Change the assignee to continue on another device.",
+      next_step: "Start a new session on another device.",
       needs_human: true,
       device: "ubuntu-01",
       device_name: "ubuntu-01",

@@ -19,6 +19,8 @@ import {
   sourceParams,
   sourceStatus,
   sourceView,
+  topicParams,
+  topicResumeReply,
 } from "@aw/client/inbox-api";
 import { errorReplies } from "@aw/client/schemas";
 import { MattermostSource } from "@aw/source-mattermost";
@@ -32,8 +34,10 @@ import {
   listSources,
   replyCard,
   requestRun,
+  requestTopicResume,
   setCardState,
   showCard,
+  triageHealth,
 } from "../inbox/service.ts";
 import type { Daemon } from "../service/daemon.ts";
 import { ServiceError } from "../service/errors.ts";
@@ -177,6 +181,27 @@ export function registerInboxRoutes(api: ZodApi, daemon: Daemon): void {
     },
   );
 
+  api.post(
+    "/v1/workspaces/:ws/inbox/sources/:source/topics/:topic/resume",
+    {
+      config: person,
+      schema: {
+        tags: ["inbox"],
+        operationId: "resumeTopicSession",
+        summary:
+          "Resume the Inbox session of a topic that stopped by itself (person event inbox.session_requested). The collecting device acts once on the request.",
+        params: topicParams,
+        response: { 200: topicResumeReply, ...errorReplies },
+      },
+    },
+    async (request) =>
+      (await requestTopicResume(
+        ws(request.params.ws),
+        request.params.source,
+        request.params.topic,
+      )) as never,
+  );
+
   api.get(
     "/v1/workspaces/:ws/sources",
     {
@@ -271,13 +296,7 @@ export function registerInboxRoutes(api: ZodApi, daemon: Daemon): void {
     async (request) => {
       const service = ws(request.params.ws);
       const source = getSource(service, request.params.source);
-      const health =
-        source.collector === null
-          ? null
-          : ((
-              service.lastValidDocument(`tasks/devices/${source.collector}/health.yaml`)?.value as
-                { inbox?: unknown } | undefined
-            )?.inbox ?? null);
+      const health = triageHealth(service, source, daemon.inbox.health(service.id));
       let user: { id: string; username: string } | null = null;
       let error: string | null = null;
       if (service.device.role !== "mobile") {
@@ -287,7 +306,7 @@ export function registerInboxRoutes(api: ZodApi, daemon: Daemon): void {
           error = (e as Error).message;
         }
       }
-      return { source: source.source, collector: source.collector, health, user, error } as never;
+      return { source: source.source, collector: source.collector, health, user, error };
     },
   );
 }

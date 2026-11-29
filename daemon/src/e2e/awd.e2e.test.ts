@@ -100,7 +100,8 @@ describe("awd and aw as real processes", { timeout: 60_000 }, () => {
       "Rate limit",
       "--first-message-file",
       "first.md",
-      "--assignee",
+      "--start",
+      "--agent",
       "claude@ubuntu-01",
     ]);
     expect(created.code).toBe(0);

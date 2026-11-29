@@ -9,6 +9,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 private val PATTERN_0 = Regex("^[A-Z][A-Z0-9]{0,9}-[1-9]\\d*\\z")
 private val PATTERN_1 = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*\\z")
@@ -19,35 +20,37 @@ private val VALUES_5 = setOf("tmux", "orca")
 private val VALUES_6 = setOf("default", "accept_edits", "skip")
 private val VALUES_7 = setOf("worktree", "checkout", "folder")
 private val PATTERN_8 = Regex("^\\/")
-private val VALUES_9 = setOf("title", "first_message", "priority")
-private val VALUES_10 = setOf("backlog", "discuss", "ready", "implement", "review", "done")
-private val VALUES_11 = setOf("usage_limit", "usage_limit_weekly", "continue_cap", "device_offline", "device_restart", "device_revoked", "network_lost", "waiting_for_sync", "task_moving", "agent_error", "login_expired")
-private val PATTERN_12 = Regex("^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))\\z")
-private val VALUES_13 = setOf("first", "typed", "answer", "phone", "notice")
-private val VALUES_14 = setOf("turn", "tool")
-private val VALUES_15 = setOf("nudge")
-private val VALUES_16 = setOf("start_failed")
-private val VALUES_17 = setOf("question", "reply", "approve_proposal", "assign", "approve_command", "approve_result", "approve_knowledge", "approve_device", "continue_after_limit", "take_over_terminal", "fix_file", "custom")
-private val PATTERN_18 = Regex("^p-[0-9a-f-]{36}\\z")
-private val PATTERN_19 = Regex("^[0-9a-f]{64}\\z")
-private val VALUES_20 = setOf("tmux", "orca", "pty")
-private val VALUES_21 = setOf("done", "moved", "stopped", "crashed", "replaced")
-private val VALUES_22 = setOf("expired", "reboot", "human")
-private val PATTERN_23 = Regex("^[a-z][a-z0-9-]*\\z")
-private val PATTERN_24 = Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z#\\d{4}\\z")
-private val VALUES_25 = setOf("learned", "edit", "undo", "replaced", "delete")
-private val VALUES_26 = setOf("learned", "edit", "undo", "delete")
-private val VALUES_27 = setOf("rule", "locked", "shared", "other_person")
-private val VALUES_28 = setOf("accepted", "rejected")
-private val VALUES_29 = setOf("mattermost")
-private val VALUES_30 = setOf("selected", "all")
-private val VALUES_31 = setOf("direct", "group", "channel")
-private val VALUES_32 = setOf("all", "tagged", "off")
-private val PATTERN_33 = Regex("^([01]\\d|2[0-3]):[0-5]\\d\\z")
-private val VALUES_34 = setOf("all", "tagged")
-private val VALUES_35 = setOf("action", "question", "info")
-private val VALUES_36 = setOf("high", "normal", "low")
-private val VALUES_37 = setOf("sent", "failed")
+private val PATTERN_9 = Regex("^[a-z][a-z0-9_]*\\z")
+private val VALUES_10 = setOf("title", "first_message", "priority")
+private val VALUES_11 = setOf("backlog", "discuss", "ready", "implement", "review", "done")
+private val VALUES_12 = setOf("usage_limit", "usage_limit_weekly", "continue_cap", "device_offline", "device_restart", "device_revoked", "network_lost", "waiting_for_sync", "task_moving", "agent_error", "login_expired")
+private val PATTERN_13 = Regex("^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))\\z")
+private val VALUES_14 = setOf("first", "typed", "answer", "phone", "notice")
+private val VALUES_15 = setOf("turn", "tool")
+private val VALUES_16 = setOf("nudge")
+private val VALUES_17 = setOf("start_failed")
+private val VALUES_18 = setOf("question", "reply", "approve_proposal", "assign", "approve_command", "approve_result", "approve_knowledge", "approve_device", "continue_after_limit", "take_over_terminal", "fix_file", "custom")
+private val PATTERN_19 = Regex("^p-[0-9a-f-]{36}\\z")
+private val PATTERN_20 = Regex("^[0-9a-f]{64}\\z")
+private val VALUES_21 = setOf("tmux", "orca", "pty")
+private val VALUES_22 = setOf("done", "moved", "stopped", "crashed", "replaced")
+private val VALUES_23 = setOf("expired", "reboot", "human")
+private val PATTERN_24 = Regex("^[a-z][a-z0-9-]*\\z")
+private val PATTERN_25 = Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z#\\d{4}\\z")
+private val VALUES_26 = setOf("learned", "edit", "undo", "replaced", "delete")
+private val VALUES_27 = setOf("learned", "edit", "undo", "delete")
+private val VALUES_28 = setOf("rule", "locked", "shared", "other_person")
+private val VALUES_29 = setOf("accepted", "rejected")
+private val VALUES_30 = setOf("mattermost")
+private val VALUES_31 = setOf("selected", "all")
+private val VALUES_32 = setOf("direct", "group", "channel")
+private val VALUES_33 = setOf("all", "tagged", "off")
+private val PATTERN_34 = Regex("^([01]\\d|2[0-3]):[0-5]\\d\\z")
+private val VALUES_35 = setOf("all", "tagged")
+private val VALUES_36 = setOf("resume")
+private val VALUES_37 = setOf("action", "question", "info")
+private val VALUES_38 = setOf("high", "normal", "low")
+private val VALUES_39 = setOf("sent", "failed")
 
 /** The data of an event of a known type: AW event (one JSON Lines line). */
 sealed interface EventDataV1
@@ -107,6 +110,7 @@ data class TaskCreatedV1(
         @SerialName("work_in") val workIn: String = "worktree",
         @SerialName("folder") val folder: String? = null,
         @SerialName("switch_branch") val switchBranch: Boolean = true,
+        @SerialName("agent_options") val agentOptions: Map<String, JsonElement> = emptyMap(),
     ) {
         init {
             if (permissionMode != null) {
@@ -116,6 +120,10 @@ data class TaskCreatedV1(
             if (folder != null) {
                 AwChecks.pattern(folder, PATTERN_8, "folder")
                 AwChecks.maxLength(folder, 4096, "folder")
+            }
+            agentOptions.forEach { (key, value) ->
+                AwChecks.pattern(key, PATTERN_9, "agent_options" + "." + key)
+                AwChecks.maxLength(key, 64, "agent_options" + "." + key)
             }
         }
     }
@@ -143,6 +151,7 @@ data class TaskAssignedV1(
         @SerialName("work_in") val workIn: String = "worktree",
         @SerialName("folder") val folder: String? = null,
         @SerialName("switch_branch") val switchBranch: Boolean = true,
+        @SerialName("agent_options") val agentOptions: Map<String, JsonElement> = emptyMap(),
     ) {
         init {
             if (permissionMode != null) {
@@ -152,6 +161,10 @@ data class TaskAssignedV1(
             if (folder != null) {
                 AwChecks.pattern(folder, PATTERN_8, "folder")
                 AwChecks.maxLength(folder, 4096, "folder")
+            }
+            agentOptions.forEach { (key, value) ->
+                AwChecks.pattern(key, PATTERN_9, "agent_options" + "." + key)
+                AwChecks.maxLength(key, 64, "agent_options" + "." + key)
             }
         }
     }
@@ -207,7 +220,7 @@ data class TaskEditedV1(
     @SerialName("value") val value: String,
 ) : EventDataV1 {
     init {
-        AwChecks.oneOf(field, VALUES_9, "field")
+        AwChecks.oneOf(field, VALUES_10, "field")
     }
 }
 
@@ -218,8 +231,8 @@ data class TaskStageChangedV1(
     @SerialName("to") val to: String,
 ) : EventDataV1 {
     init {
-        AwChecks.oneOf(from, VALUES_10, "from")
-        AwChecks.oneOf(to, VALUES_10, "to")
+        AwChecks.oneOf(from, VALUES_11, "from")
+        AwChecks.oneOf(to, VALUES_11, "to")
     }
 }
 
@@ -232,9 +245,9 @@ data class TaskPausedV1(
     @SerialName("needs_human") val needsHuman: Boolean,
 ) : EventDataV1 {
     init {
-        AwChecks.oneOf(cause, VALUES_11, "cause")
+        AwChecks.oneOf(cause, VALUES_12, "cause")
         if (resumesAt != null) {
-            AwChecks.pattern(resumesAt, PATTERN_12, "resumes_at")
+            AwChecks.pattern(resumesAt, PATTERN_13, "resumes_at")
         }
         AwChecks.minLength(nextStep, 1, "next_step")
     }
@@ -330,7 +343,7 @@ data class MessageHumanV1(
     @SerialName("delivery_id") val deliveryId: String? = null,
 ) : EventDataV1 {
     init {
-        AwChecks.oneOf(source, VALUES_13, "source")
+        AwChecks.oneOf(source, VALUES_14, "source")
         AwChecks.pattern(session, PATTERN_3, "session")
         if (deliveryId != null) {
             AwChecks.minLength(deliveryId, 1, "delivery_id")
@@ -350,7 +363,7 @@ data class MessageAgentV1(
             AwChecks.pattern(session, PATTERN_3, "session")
         }
         if (source != null) {
-            AwChecks.oneOf(source, VALUES_14, "source")
+            AwChecks.oneOf(source, VALUES_15, "source")
         }
     }
 }
@@ -367,7 +380,7 @@ data class MessageSentV1(
         AwChecks.pattern(id, PATTERN_3, "id")
         AwChecks.pattern(toSession, PATTERN_3, "to_session")
         if (kind != null) {
-            AwChecks.oneOf(kind, VALUES_15, "kind")
+            AwChecks.oneOf(kind, VALUES_16, "kind")
         }
     }
 }
@@ -380,7 +393,7 @@ data class CommentAddedV1(
 ) : EventDataV1 {
     init {
         if (kind != null) {
-            AwChecks.oneOf(kind, VALUES_16, "kind")
+            AwChecks.oneOf(kind, VALUES_17, "kind")
         }
     }
 }
@@ -401,14 +414,14 @@ data class GateOpenedV1(
 ) : EventDataV1 {
     init {
         AwChecks.pattern(gate, PATTERN_3, "gate")
-        AwChecks.oneOf(kind, VALUES_17, "kind")
+        AwChecks.oneOf(kind, VALUES_18, "kind")
         AwChecks.atLeast(version, 1L, "version")
         AwChecks.atMost(version, 9007199254740991L, "version")
         options.forEachIndexed { index, item ->
             AwChecks.minLength(item, 1, "options" + "." + index)
         }
         if (requestId != null) {
-            AwChecks.pattern(requestId, PATTERN_18, "request_id")
+            AwChecks.pattern(requestId, PATTERN_19, "request_id")
         }
         if (file != null) {
             AwChecks.minLength(file, 1, "file")
@@ -529,7 +542,7 @@ data class ArtifactAddedV1(
         AwChecks.relativePath(path, "path")
         AwChecks.atLeast(size, 0L, "size")
         AwChecks.atMost(size, 9007199254740991L, "size")
-        AwChecks.pattern(sha256, PATTERN_19, "sha256")
+        AwChecks.pattern(sha256, PATTERN_20, "sha256")
     }
 }
 
@@ -578,10 +591,12 @@ data class SessionStartedV1(
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("permission_mode") val permissionMode: String? = null,
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agent_teams") val agentTeams: Boolean? = null,
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("work_in") val workIn: String? = null,
+    @SerialName("agent_ref") val agentRef: Map<String, String>? = null,
+    @SerialName("host_ref") val hostRef: Map<String, String>? = null,
 ) : EventDataV1 {
     init {
         AwChecks.pattern(session, PATTERN_3, "session")
-        AwChecks.oneOf(host, VALUES_20, "host")
+        AwChecks.oneOf(host, VALUES_21, "host")
         AwChecks.minLength(cwd, 1, "cwd")
         if (pluginDir != null) {
             AwChecks.minLength(pluginDir, 1, "plugin_dir")
@@ -601,6 +616,22 @@ data class SessionStartedV1(
         }
         if (workIn != null) {
             AwChecks.oneOf(workIn, VALUES_7, "work_in")
+        }
+        if (agentRef != null) {
+            agentRef.forEach { (key, value) ->
+                AwChecks.pattern(key, PATTERN_9, "agent_ref" + "." + key)
+                AwChecks.maxLength(key, 64, "agent_ref" + "." + key)
+                AwChecks.minLength(value, 1, "agent_ref" + "." + key)
+                AwChecks.maxLength(value, 500, "agent_ref" + "." + key)
+            }
+        }
+        if (hostRef != null) {
+            hostRef.forEach { (key, value) ->
+                AwChecks.pattern(key, PATTERN_9, "host_ref" + "." + key)
+                AwChecks.maxLength(key, 64, "host_ref" + "." + key)
+                AwChecks.minLength(value, 1, "host_ref" + "." + key)
+                AwChecks.maxLength(value, 500, "host_ref" + "." + key)
+            }
         }
     }
 
@@ -639,6 +670,44 @@ data class SessionStartedV1(
                 AwChecks.minLength(pane, 1, "pane")
             }
         }
+    }
+}
+
+/** The data of `session.linked`. */
+@Serializable
+data class SessionLinkedV1(
+    @SerialName("session") val session: String,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agent_ref") val agentRef: Map<String, String>? = null,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("host_ref") val hostRef: Map<String, String>? = null,
+) : EventDataV1 {
+    init {
+        AwChecks.pattern(session, PATTERN_3, "session")
+        if (agentRef != null) {
+            agentRef.forEach { (key, value) ->
+                AwChecks.pattern(key, PATTERN_9, "agent_ref" + "." + key)
+                AwChecks.maxLength(key, 64, "agent_ref" + "." + key)
+                AwChecks.minLength(value, 1, "agent_ref" + "." + key)
+                AwChecks.maxLength(value, 500, "agent_ref" + "." + key)
+            }
+        }
+        if (hostRef != null) {
+            hostRef.forEach { (key, value) ->
+                AwChecks.pattern(key, PATTERN_9, "host_ref" + "." + key)
+                AwChecks.maxLength(key, 64, "host_ref" + "." + key)
+                AwChecks.minLength(value, 1, "host_ref" + "." + key)
+                AwChecks.maxLength(value, 500, "host_ref" + "." + key)
+            }
+        }
+    }
+}
+
+/** The data of `session.resume_requested`. */
+@Serializable
+data class SessionResumeRequestedV1(
+    @SerialName("session") val session: String,
+) : EventDataV1 {
+    init {
+        AwChecks.pattern(session, PATTERN_3, "session")
     }
 }
 
@@ -710,7 +779,7 @@ data class SessionEndedV1(
 ) : EventDataV1 {
     init {
         AwChecks.pattern(session, PATTERN_3, "session")
-        AwChecks.oneOf(reason, VALUES_21, "reason")
+        AwChecks.oneOf(reason, VALUES_22, "reason")
     }
 }
 
@@ -790,7 +859,7 @@ data class SlotRevokedV1(
         AwChecks.atMost(slot, 9007199254740991L, "slot")
         AwChecks.atLeast(fencingToken, 1L, "fencing_token")
         AwChecks.atMost(fencingToken, 9007199254740991L, "fencing_token")
-        AwChecks.oneOf(reason, VALUES_22, "reason")
+        AwChecks.oneOf(reason, VALUES_23, "reason")
     }
 }
 
@@ -890,7 +959,7 @@ data class ProjectRemovedV1(
                 AwChecks.pattern(item, PATTERN_1, "devices" + "." + index)
                 AwChecks.maxLength(item, 63, "devices" + "." + index)
             }
-            AwChecks.pattern(defaultAgent, PATTERN_23, "default_agent")
+            AwChecks.pattern(defaultAgent, PATTERN_24, "default_agent")
             testServers.forEachIndexed { index, item ->
                 AwChecks.pattern(item, PATTERN_4, "test_servers" + "." + index)
                 AwChecks.maxLength(item, 63, "test_servers" + "." + index)
@@ -902,7 +971,7 @@ data class ProjectRemovedV1(
                 AwChecks.minLength(mainRepo, 1, "main_repo")
             }
             if (addedAt != null) {
-                AwChecks.pattern(addedAt, PATTERN_24, "added_at")
+                AwChecks.pattern(addedAt, PATTERN_25, "added_at")
                 AwChecks.hlc(addedAt, "added_at")
             }
             AwChecks.oneOf(permissionMode, VALUES_6, "permission_mode")
@@ -931,17 +1000,17 @@ data class KnowledgeChangedV1(
         AwChecks.maxLength(path, 1024, "path")
         AwChecks.relativePath(path, "path")
         if (hash != null) {
-            AwChecks.pattern(hash, PATTERN_19, "hash")
+            AwChecks.pattern(hash, PATTERN_20, "hash")
         }
         if (base != null) {
-            AwChecks.pattern(base, PATTERN_19, "base")
+            AwChecks.pattern(base, PATTERN_20, "base")
         }
         AwChecks.pattern(author, PATTERN_2, "author")
         AwChecks.maxLength(author, 127, "author")
         if (task != null) {
             AwChecks.pattern(task, PATTERN_3, "task")
         }
-        AwChecks.oneOf(kind, VALUES_25, "kind")
+        AwChecks.oneOf(kind, VALUES_26, "kind")
         if (suggestion != null) {
             AwChecks.pattern(suggestion, PATTERN_3, "suggestion")
         }
@@ -958,7 +1027,7 @@ data class KnowledgeUndoRequestedV1(
         AwChecks.minLength(path, 1, "path")
         AwChecks.maxLength(path, 1024, "path")
         AwChecks.relativePath(path, "path")
-        AwChecks.pattern(hash, PATTERN_19, "hash")
+        AwChecks.pattern(hash, PATTERN_20, "hash")
     }
 }
 
@@ -981,20 +1050,20 @@ data class KnowledgeSuggestedV1(
         AwChecks.maxLength(path, 1024, "path")
         AwChecks.relativePath(path, "path")
         if (hash != null) {
-            AwChecks.pattern(hash, PATTERN_19, "hash")
+            AwChecks.pattern(hash, PATTERN_20, "hash")
         }
         if (base != null) {
-            AwChecks.pattern(base, PATTERN_19, "base")
+            AwChecks.pattern(base, PATTERN_20, "base")
         }
         AwChecks.pattern(author, PATTERN_2, "author")
         AwChecks.maxLength(author, 127, "author")
         if (task != null) {
             AwChecks.pattern(task, PATTERN_3, "task")
         }
-        AwChecks.oneOf(kind, VALUES_26, "kind")
+        AwChecks.oneOf(kind, VALUES_27, "kind")
         AwChecks.minItems(reasons, 1, "reasons")
         reasons.forEachIndexed { index, item ->
-            AwChecks.oneOf(item, VALUES_27, "reasons" + "." + index)
+            AwChecks.oneOf(item, VALUES_28, "reasons" + "." + index)
         }
     }
 }
@@ -1008,7 +1077,7 @@ data class KnowledgeSuggestionResolvedV1(
 ) : EventDataV1 {
     init {
         AwChecks.pattern(suggestion, PATTERN_3, "suggestion")
-        AwChecks.oneOf(decision, VALUES_28, "decision")
+        AwChecks.oneOf(decision, VALUES_29, "decision")
     }
 }
 
@@ -1034,7 +1103,7 @@ data class SourceConfiguredV1(
     init {
         AwChecks.pattern(source, PATTERN_4, "source")
         AwChecks.maxLength(source, 63, "source")
-        AwChecks.oneOf(kind, VALUES_29, "kind")
+        AwChecks.oneOf(kind, VALUES_30, "kind")
         AwChecks.minLength(name, 1, "name")
         AwChecks.maxLength(name, 200, "name")
         AwChecks.maxLength(serverUrl, 2000, "server_url")
@@ -1050,7 +1119,7 @@ data class SourceConfiguredV1(
         }
         AwChecks.atLeast(readEveryS, 15L, "read_every_s")
         AwChecks.atMost(readEveryS, 3600L, "read_every_s")
-        AwChecks.oneOf(channels, VALUES_30, "channels")
+        AwChecks.oneOf(channels, VALUES_31, "channels")
         AwChecks.maxItems(conversations, 5000, "conversations")
         if (topics != null) {
             AwChecks.maxItems(topics, 200, "topics")
@@ -1073,8 +1142,8 @@ data class SourceConfiguredV1(
             AwChecks.maxLength(id, 200, "id")
             AwChecks.minLength(name, 1, "name")
             AwChecks.maxLength(name, 200, "name")
-            AwChecks.oneOf(kind, VALUES_31, "kind")
-            AwChecks.oneOf(read, VALUES_32, "read")
+            AwChecks.oneOf(kind, VALUES_32, "kind")
+            AwChecks.oneOf(read, VALUES_33, "read")
             AwChecks.maxItems(projects, 20, "projects")
             projects.forEachIndexed { index, item ->
                 AwChecks.pattern(item, PATTERN_1, "projects" + "." + index)
@@ -1104,10 +1173,10 @@ data class SourceConfiguredV1(
                 AwChecks.atMost(item, 7L, "days" + "." + index)
             }
             if (from != null) {
-                AwChecks.pattern(from, PATTERN_33, "from")
+                AwChecks.pattern(from, PATTERN_34, "from")
             }
             if (to != null) {
-                AwChecks.pattern(to, PATTERN_33, "to")
+                AwChecks.pattern(to, PATTERN_34, "to")
             }
             AwChecks.maxLength(instruction, 8000, "instruction")
         }
@@ -1148,8 +1217,8 @@ data class SourceConfiguredV1(
                 AwChecks.maxLength(id, 200, "id")
                 AwChecks.minLength(name, 1, "name")
                 AwChecks.maxLength(name, 200, "name")
-                AwChecks.oneOf(kind, VALUES_31, "kind")
-                AwChecks.oneOf(read, VALUES_34, "read")
+                AwChecks.oneOf(kind, VALUES_32, "kind")
+                AwChecks.oneOf(read, VALUES_35, "read")
             }
         }
 
@@ -1171,10 +1240,10 @@ data class SourceConfiguredV1(
                     AwChecks.atMost(item, 7L, "days" + "." + index)
                 }
                 if (from != null) {
-                    AwChecks.pattern(from, PATTERN_33, "from")
+                    AwChecks.pattern(from, PATTERN_34, "from")
                 }
                 if (to != null) {
-                    AwChecks.pattern(to, PATTERN_33, "to")
+                    AwChecks.pattern(to, PATTERN_34, "to")
                 }
                 AwChecks.maxLength(instruction, 8000, "instruction")
             }
@@ -1205,8 +1274,8 @@ data class SourceConfiguredV1(
                 AwChecks.maxLength(id, 200, "id")
                 AwChecks.minLength(name, 1, "name")
                 AwChecks.maxLength(name, 200, "name")
-                AwChecks.oneOf(kind, VALUES_31, "kind")
-                AwChecks.oneOf(read, VALUES_34, "read")
+                AwChecks.oneOf(kind, VALUES_32, "kind")
+                AwChecks.oneOf(read, VALUES_35, "read")
             }
         }
 
@@ -1231,10 +1300,10 @@ data class SourceConfiguredV1(
                     AwChecks.atMost(item, 7L, "days" + "." + index)
                 }
                 if (from != null) {
-                    AwChecks.pattern(from, PATTERN_33, "from")
+                    AwChecks.pattern(from, PATTERN_34, "from")
                 }
                 if (to != null) {
-                    AwChecks.pattern(to, PATTERN_33, "to")
+                    AwChecks.pattern(to, PATTERN_34, "to")
                 }
                 AwChecks.maxLength(instruction, 8000, "instruction")
             }
@@ -1269,10 +1338,10 @@ data class SourceConfiguredV1(
                     AwChecks.atMost(item, 7L, "days" + "." + index)
                 }
                 if (from != null) {
-                    AwChecks.pattern(from, PATTERN_33, "from")
+                    AwChecks.pattern(from, PATTERN_34, "from")
                 }
                 if (to != null) {
-                    AwChecks.pattern(to, PATTERN_33, "to")
+                    AwChecks.pattern(to, PATTERN_34, "to")
                 }
                 AwChecks.maxLength(instruction, 8000, "instruction")
             }
@@ -1288,6 +1357,24 @@ data class InboxRunRequestedV1(
     init {
         AwChecks.pattern(source, PATTERN_4, "source")
         AwChecks.maxLength(source, 63, "source")
+    }
+}
+
+/** The data of `inbox.session_requested`. */
+@Serializable
+data class InboxSessionRequestedV1(
+    @SerialName("source") val source: String,
+    @SerialName("topic") val topic: String,
+    @SerialName("request") val request: String,
+    @SerialName("action") val action: String,
+) : EventDataV1 {
+    init {
+        AwChecks.pattern(source, PATTERN_4, "source")
+        AwChecks.maxLength(source, 63, "source")
+        AwChecks.pattern(topic, PATTERN_1, "topic")
+        AwChecks.maxLength(topic, 63, "topic")
+        AwChecks.pattern(request, PATTERN_3, "request")
+        AwChecks.oneOf(action, VALUES_36, "action")
     }
 }
 
@@ -1319,8 +1406,8 @@ data class InboxCardAddedV1(
             AwChecks.pattern(project, PATTERN_1, "project")
             AwChecks.maxLength(project, 63, "project")
         }
-        AwChecks.oneOf(category, VALUES_35, "category")
-        AwChecks.oneOf(urgency, VALUES_36, "urgency")
+        AwChecks.oneOf(category, VALUES_37, "category")
+        AwChecks.oneOf(urgency, VALUES_38, "urgency")
         AwChecks.minLength(title, 1, "title")
         AwChecks.maxLength(title, 500, "title")
         AwChecks.maxLength(summary, 4000, "summary")
@@ -1339,7 +1426,7 @@ data class InboxCardAddedV1(
             AwChecks.maxLength(id, 200, "id")
             AwChecks.minLength(name, 1, "name")
             AwChecks.maxLength(name, 200, "name")
-            AwChecks.oneOf(kind, VALUES_31, "kind")
+            AwChecks.oneOf(kind, VALUES_32, "kind")
         }
     }
 
@@ -1389,7 +1476,7 @@ data class InboxCardAddedV1(
             AwChecks.maxLength(id, 200, "id")
             AwChecks.minLength(author, 1, "author")
             AwChecks.maxLength(author, 200, "author")
-            AwChecks.pattern(at, PATTERN_12, "at")
+            AwChecks.pattern(at, PATTERN_13, "at")
             AwChecks.maxLength(text, 8000, "text")
             if (url != null) {
                 AwChecks.maxLength(url, 2000, "url")
@@ -1421,10 +1508,10 @@ data class InboxCardUpdatedV1(
             AwChecks.maxLength(project, 63, "project")
         }
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_35, "category")
+            AwChecks.oneOf(category, VALUES_37, "category")
         }
         if (urgency != null) {
-            AwChecks.oneOf(urgency, VALUES_36, "urgency")
+            AwChecks.oneOf(urgency, VALUES_38, "urgency")
         }
         if (title != null) {
             AwChecks.minLength(title, 1, "title")
@@ -1482,7 +1569,7 @@ data class InboxCardUpdatedV1(
             AwChecks.maxLength(id, 200, "id")
             AwChecks.minLength(author, 1, "author")
             AwChecks.maxLength(author, 200, "author")
-            AwChecks.pattern(at, PATTERN_12, "at")
+            AwChecks.pattern(at, PATTERN_13, "at")
             AwChecks.maxLength(text, 8000, "text")
             if (url != null) {
                 AwChecks.maxLength(url, 2000, "url")
@@ -1505,7 +1592,7 @@ data class InboxCardSetV1(
     init {
         AwChecks.pattern(card, PATTERN_3, "card")
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_35, "category")
+            AwChecks.oneOf(category, VALUES_37, "category")
         }
     }
 }
@@ -1584,7 +1671,7 @@ data class InboxReplyResultV1(
     init {
         AwChecks.pattern(card, PATTERN_3, "card")
         AwChecks.pattern(reply, PATTERN_3, "reply")
-        AwChecks.oneOf(state, VALUES_37, "state")
+        AwChecks.oneOf(state, VALUES_39, "state")
         if (post != null) {
             AwChecks.minLength(post, 1, "post")
             AwChecks.maxLength(post, 200, "post")
@@ -1616,7 +1703,7 @@ data class DeviceHeartbeatV1(
     @SerialName("boot_time") val bootTime: String,
 ) : EventDataV1 {
     init {
-        AwChecks.pattern(bootTime, PATTERN_12, "boot_time")
+        AwChecks.pattern(bootTime, PATTERN_13, "boot_time")
     }
 }
 
@@ -1650,6 +1737,8 @@ object EventTypesV1 {
         "result.posted" to ResultPostedV1.serializer(),
         "handoff.written" to HandoffWrittenV1.serializer(),
         "session.started" to SessionStartedV1.serializer(),
+        "session.linked" to SessionLinkedV1.serializer(),
+        "session.resume_requested" to SessionResumeRequestedV1.serializer(),
         "session.resumed" to SessionResumedV1.serializer(),
         "session.stop_requested" to SessionStopRequestedV1.serializer(),
         "session.ended" to SessionEndedV1.serializer(),
@@ -1668,6 +1757,7 @@ object EventTypesV1 {
         "knowledge.suggestion_resolved" to KnowledgeSuggestionResolvedV1.serializer(),
         "source.configured" to SourceConfiguredV1.serializer(),
         "inbox.run_requested" to InboxRunRequestedV1.serializer(),
+        "inbox.session_requested" to InboxSessionRequestedV1.serializer(),
         "inbox.card_added" to InboxCardAddedV1.serializer(),
         "inbox.card_updated" to InboxCardUpdatedV1.serializer(),
         "inbox.card_set" to InboxCardSetV1.serializer(),

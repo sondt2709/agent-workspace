@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Date | 2026-11-27 |
-| Status | Accepted by the product owner (prototype `inbox-prototype` v6 and the gate of 2026-11-27) |
+| Status | Accepted by the product owner (prototype `inbox-prototype` v6 and the gate of 2026-11-27). Changed by openspec `inbox-topics`: item 7: one Inbox session for each topic, with Start and Stop in Sources. Changed by `2026-11-29-agent-session-link.md`: item 7: a topic session that stops by itself waits for a person "Resume session". |
 | Changes | `prd.md` 6, INB-01, SIG-01 to SIG-11 (Mattermost moves to phase 1); `design.md` 8.2 to 8.4 and 9; `architecture.md` 6.2; openspec `nav-tasks-needs-you` and `inbox-mattermost` |
 
 ## Request

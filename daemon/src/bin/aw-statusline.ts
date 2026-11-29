@@ -6,7 +6,7 @@
 import { systemClock } from "@aw/core";
 import { execa } from "execa";
 import { readFile, rename, writeFile } from "node:fs/promises";
-import { makeAdapter } from "../sessions/plugins.ts";
+import { sessionAdapter } from "../sessions/plugins.ts";
 import { sessionPaths } from "../sessions/records.ts";
 import { loadSettings } from "../settings.ts";
 
@@ -18,7 +18,8 @@ const settings = loadSettings();
 const session = settings.sessions.session;
 if (session && /^[0-9a-f-]{36}$/.test(session.id)) {
   try {
-    const signal = makeAdapter(settings).parseStatusLine?.(JSON.parse(raw)) ?? null;
+    const signal =
+      (await sessionAdapter(settings, session.id)).parseStatusLine?.(JSON.parse(raw)) ?? null;
     if (signal !== null) {
       const path = sessionPaths(settings.home, session.id).usage;
       const body = { five_hour: signal.five_hour, seven_day: signal.seven_day };

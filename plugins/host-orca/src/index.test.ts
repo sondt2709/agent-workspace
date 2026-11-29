@@ -135,6 +135,24 @@ describe("@aw/host-orca", () => {
     );
   });
 
+  it("parses the recorded replies of Orca 1.4.268: terminal show and agent list", () => {
+    const show = parseReply(
+      capturedReply("terminal-show-agent.json", "orca-1.4.268"),
+      "terminal show",
+      orcaReplies.terminalShow,
+    );
+    expect(show.terminal).toMatchObject({ agentIdentity: "claude", connected: true });
+    const list = parseReply(
+      capturedReply("agent-list.json", "orca-1.4.268"),
+      "agent list",
+      orcaReplies.agentList,
+    );
+    expect(list.agents[0]).toMatchObject({
+      agent: "claude",
+      paneKey: `${show.terminal.tabId}:${show.terminal.leafId}`,
+    });
+  });
+
   it("builds the terminal command with exec and no message", () => {
     const command = terminalCommand(["/opt/aw/daemon/bin/aw-launch", "01a2038e-7f00-7000"], {
       AW_NODE: "/usr/bin/node",
@@ -614,6 +632,41 @@ describe.skipIf(!tmux)("the Orca host with the fake Orca CLI", () => {
     expect(await host.alive(ref)).toBe(true);
     await expect(host.paste()).rejects.toThrow(/submit/);
     expect(await host.capture()).toBe("");
+    await host.stop(ref, { graceMs: 1000 });
+  });
+
+  it("describes Orca and links the terminal, then the Orca session id by the pane key", async () => {
+    expect(host.describe()).toEqual({
+      name: "orca",
+      label: "Orca",
+      link: [
+        { key: "worktree", label: "Worktree" },
+        { key: "terminal", label: "Terminal" },
+        { key: "orca_session", label: "Orca session" },
+      ],
+    });
+    const wt = await host.worktree({ name: "aw-task-9", checkout, branch: "aw/AW-9" });
+    // The fake lists an agent for a terminal whose program has "claude" in its arguments.
+    const program = await reader("p9-claude");
+    const ref = await host.open({
+      name: "aw-task-9",
+      cwd: wt.path,
+      command: program.command,
+      env: {},
+    });
+    await waitFor(() => existsSync(program.pids));
+    expect(host.hostRef(ref)).toEqual({ worktree: wt.id, terminal: ref.pane });
+    // Orca does not list the agent yet: no value.
+    await writeFile(join(state, "agents-hidden"), "");
+    expect(await host.laterRef(ref)).toBeNull();
+    await rm(join(state, "agents-hidden"));
+    const first = await host.laterRef(ref);
+    expect(first).toEqual({ orca_session: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown });
+    expect(await host.laterRef(ref)).toEqual(first);
+    // After /clear, Orca has a new session id for the same pane.
+    await writeFile(join(state, "agent-clear"), "");
+    const second = await host.laterRef(ref);
+    expect(second?.orca_session).not.toBe(first?.orca_session);
     await host.stop(ref, { graceMs: 1000 });
   });
 

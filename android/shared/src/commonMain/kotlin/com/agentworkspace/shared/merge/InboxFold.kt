@@ -17,6 +17,7 @@ val INBOX_EVENT_TYPES =
     setOf(
         "source.configured",
         "inbox.run_requested",
+        "inbox.session_requested",
         "inbox.card_added",
         "inbox.card_updated",
         "inbox.card_set",
@@ -62,6 +63,7 @@ class InboxAccumulator {
         return when (e.type) {
             "source.configured" -> configure(e, data)
             "inbox.run_requested" -> run(e, data)
+            "inbox.session_requested" -> sessionRequest(e, data)
             "inbox.card_added" -> add(e, data)
             "inbox.reply_result" -> replyResult(e, data)
             else -> cardEvent(e, data)
@@ -76,6 +78,7 @@ class InboxAccumulator {
         val view = data.toMutableMap()
         view["configured"] = refJson(e)
         view["run_requested"] = sources[id]?.get("run_requested") ?: JsonNull
+        view["session_requests"] = sources[id]?.get("session_requests") ?: JsonObject(emptyMap())
         sources[id] = view
         return Decision.OK
     }
@@ -86,6 +89,25 @@ class InboxAccumulator {
     ): Decision {
         val source = sources[data.str("source")] ?: return Decision.reject("unknown_source")
         source["run_requested"] = refJson(e)
+        return Decision.OK
+    }
+
+    /**
+     * A person resumes the session of a topic (openspec agent-session-link): the newest request of
+     * each topic wins in `session_requests`.
+     */
+    private fun sessionRequest(
+        e: AwEvent,
+        data: JsonObject,
+    ): Decision {
+        val source = sources[data.str("source")] ?: return Decision.reject("unknown_source")
+        val request =
+            JsonObject(
+                refJson(e) +
+                    mapOf("request" to data.getValue("request"), "action" to data.getValue("action")),
+            )
+        val before = source["session_requests"] as? JsonObject ?: JsonObject(emptyMap())
+        source["session_requests"] = JsonObject(before + (data.str("topic") to request))
         return Decision.OK
     }
 

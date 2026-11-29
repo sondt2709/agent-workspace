@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Date | 2026-11-22 |
-| Status | Accepted by the product owner |
+| Status | Accepted by the product owner. Changed by `2026-11-29-agent-session-link.md`: §5.1 has no subtask switch, and a task with no session shows "Needs you: start a session". |
 | Updated | 2026-11-22: test server path `secure/`, credential key on computers only, open item 1 closed by §5.3 |
 | Replaces | The task "description" field and any "start prompt" setting |
 | Related | `2026-11-22-device-sync.md` (credentials, sync before implement) |

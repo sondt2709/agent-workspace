@@ -77,7 +77,7 @@ export function needsYouReason(task: Task): string {
   const reason = task.needs_you_reasons[0];
   if (!reason) return "Needs you";
   if (reason.reason === "gate" && typeof reason.kind === "string") return gateLabel(reason.kind);
-  if (reason.reason === "assign") return "Assign task";
+  if (reason.reason === "assign") return "Start a session";
   if (reason.reason === "paused" && typeof reason.cause === "string") {
     return `Paused: ${pauseText(reason.cause)}`;
   }
@@ -324,7 +324,7 @@ export function crumbs(
 
 // ---- Command menu ----
 
-export type CommandAction = "new-task" | "new-session" | "sync-now" | "add-project";
+export type CommandAction = "new-task" | "sync-now" | "add-project";
 
 export interface CommandOption {
   group: "Actions" | "Screens" | "Projects" | "Tasks";
@@ -377,12 +377,6 @@ export function commandOptions(input: {
         label: "New task",
         shortcut: "⌘N",
         run: { action: "new-task" },
-      },
-      {
-        group: "Actions",
-        id: "a:new-session",
-        label: "New session",
-        run: { action: "new-session" },
       },
       {
         group: "Actions",

@@ -24,7 +24,8 @@ components:
                 - skip
             - type: "null"
         agent_teams:
-          description: Turn on Claude Code agent teams
+          description: "Older field: use agent_options.agent_teams (openspec
+            agent-session-link)"
           type: boolean
         work_in:
           description: worktree (default), checkout or folder
@@ -44,6 +45,45 @@ components:
           description: "With work_in checkout: true (default) checks out aw/<key>; false
             keeps the branch"
           type: boolean
+        agent_options:
+          description: The options of the agent plugin by the keys of its description
+          type: object
+          propertyNames:
+            type: string
+            maxLength: 64
+            pattern: ^[a-z][a-z0-9_]*$
+          additionalProperties:
+            anyOf:
+              - type: string
+                maxLength: 200
+              - type: boolean
+    StartSessionInputInput:
+      type: object
+      properties:
+        assignee:
+          type: string
+          maxLength: 127
+          pattern: ^[a-z][a-z0-9-]*@[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: The agent and the device, for example claude@macbook-pro
+        session_host:
+          type: string
+          enum:
+            - tmux
+            - orca
+        session_options:
+          $ref: "#/components/schemas/SessionOptionsInputInput"
+      required:
+        - assignee
+    ResumeSessionInputInput:
+      type: object
+      properties:
+        session:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+          description: The current session of the task
+      required:
+        - session
     EditWorkspaceInputInput:
       type: object
       properties:
@@ -100,11 +140,6 @@ components:
             type: string
             maxLength: 63
             pattern: ^[a-z0-9]+(?:[-_.][a-z0-9]+)*$
-        switches:
-          type: object
-          properties:
-            assign_new_subtasks_to_default_device:
-              type: boolean
         archived:
           description: An archived project gets no new tasks
           type: boolean
@@ -1228,6 +1263,78 @@ components:
         - api
         - node
       additionalProperties: false
+    SessionChoices:
+      type: object
+      properties:
+        start:
+          type: boolean
+        agent:
+          type:
+            - string
+            - "null"
+        device:
+          type:
+            - string
+            - "null"
+        session_host:
+          type:
+            - string
+            - "null"
+        session_options:
+          type: object
+          properties:
+            permission_mode:
+              anyOf:
+                - type: string
+                  enum:
+                    - default
+                    - accept_edits
+                    - skip
+                - type: "null"
+            work_in:
+              type: string
+              enum:
+                - worktree
+                - checkout
+                - folder
+            folder:
+              type:
+                - string
+                - "null"
+            switch_branch:
+              type: boolean
+            agent_options:
+              type: object
+              propertyNames:
+                type: string
+              additionalProperties:
+                type:
+                  - string
+                  - boolean
+          required:
+            - permission_mode
+            - work_in
+            - folder
+            - switch_branch
+            - agent_options
+          additionalProperties: {}
+        test_server:
+          type:
+            - string
+            - "null"
+        credentials:
+          type: array
+          items:
+            type: string
+      required:
+        - start
+        - agent
+        - device
+        - session_host
+        - session_options
+        - test_server
+        - credentials
+      additionalProperties: {}
     ThreadPage:
       type: object
       properties:
@@ -1871,12 +1978,112 @@ components:
                   - type: "null"
                 description: The Orca detection of this device; null for another device (not
                   known)
+              agents:
+                anyOf:
+                  - type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        label:
+                          type: string
+                        options:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              key:
+                                type: string
+                              label:
+                                type: string
+                              kind:
+                                type: string
+                                enum:
+                                  - boolean
+                                  - choice
+                              choices:
+                                type: array
+                                items:
+                                  type: object
+                                  properties:
+                                    value:
+                                      type: string
+                                    label:
+                                      type: string
+                                  required:
+                                    - value
+                                    - label
+                                  additionalProperties: {}
+                              default:
+                                type:
+                                  - string
+                                  - boolean
+                            required:
+                              - key
+                              - label
+                              - kind
+                              - default
+                            additionalProperties: {}
+                        link:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              key:
+                                type: string
+                              label:
+                                type: string
+                            required:
+                              - key
+                              - label
+                            additionalProperties: {}
+                      required:
+                        - name
+                        - label
+                        - options
+                        - link
+                      additionalProperties: {}
+                  - type: "null"
+                description: "The agent plugins of health.yaml of the device; null: no health"
+              hosts:
+                anyOf:
+                  - type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        label:
+                          type: string
+                        link:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              key:
+                                type: string
+                              label:
+                                type: string
+                            required:
+                              - key
+                              - label
+                            additionalProperties: {}
+                      required:
+                        - name
+                        - label
+                        - link
+                      additionalProperties: {}
+                  - type: "null"
+                description: "The session hosts of health.yaml of the device; null: no health"
             required:
               - device
               - may_run
               - use_orca
               - checkouts
               - orca
+              - agents
+              - hosts
             additionalProperties: {}
       required:
         - device
@@ -2015,6 +2222,15 @@ components:
         - device
         - ok
         - checks
+      additionalProperties: {}
+    TopicResumeReply:
+      type: object
+      properties:
+        request:
+          type: string
+          description: The request id of inbox.session_requested
+      required:
+        - request
       additionalProperties: {}
     InboxCard:
       type: object
@@ -2541,6 +2757,26 @@ components:
                         type:
                           - string
                           - "null"
+                      cause:
+                        type:
+                          - string
+                          - "null"
+                      agent_ref:
+                        anyOf:
+                          - type: object
+                            propertyNames:
+                              type: string
+                            additionalProperties:
+                              type: string
+                          - type: "null"
+                      host_ref:
+                        anyOf:
+                          - type: object
+                            propertyNames:
+                              type: string
+                            additionalProperties:
+                              type: string
+                          - type: "null"
                     required:
                       - topic
                       - state
@@ -4500,10 +4736,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-  /v1/workspaces/{ws}/tasks/{task}/assign:
+  /v1/workspaces/{ws}/tasks/{task}/sessions/start:
     post:
-      operationId: assignTask
-      summary: Assign the task to agent@device (event task.assigned)
+      operationId: startSession
+      summary: Start a session of the task with agent@device (person event
+        task.assigned). A running session of the task stops first (replaced).
       tags:
         - tasks
       requestBody:
@@ -4511,22 +4748,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                assignee:
-                  type: string
-                  maxLength: 127
-                  pattern: ^[a-z][a-z0-9-]*@[a-z0-9]+(?:-[a-z0-9]+)*$
-                session_host:
-                  description: "The session host of the new session: tmux (default) or orca."
-                  type: string
-                  enum:
-                    - tmux
-                    - orca
-                session_options:
-                  $ref: "#/components/schemas/SessionOptionsInputInput"
-              required:
-                - assignee
+              $ref: "#/components/schemas/StartSessionInputInput"
       parameters:
         - schema:
             type: string
@@ -4570,6 +4792,176 @@ paths:
                   - reason
                   - task
                 additionalProperties: {}
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/tasks/{task}/sessions/resume:
+    post:
+      operationId: resumeSession
+      summary: "Ask the owner device to resume the current session of the task (person
+        event session.resume_requested). 404: unknown session; 409: not the
+        current session."
+      tags:
+        - tasks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResumeSessionInputInput"
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: task
+          required: true
+          description: The task id, the key (any letter case) or an id prefix of 8+
+            characters
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/Event"
+                  applied:
+                    type: boolean
+                    description: False when the merge did not apply the event; see `reason`
+                  reason:
+                    type:
+                      - string
+                      - "null"
+                  task:
+                    $ref: "#/components/schemas/Task"
+                required:
+                  - event
+                  - applied
+                  - reason
+                  - task
+                additionalProperties: {}
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/projects/{project}/session-choices:
+    get:
+      operationId: getSessionChoices
+      summary: The last session choices of a person in the project, for New task and
+        Start session
+      tags:
+        - workspaces
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+        - schema:
+            type: string
+            minLength: 1
+          in: path
+          name: project
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionChoices"
         "400":
           description: Default Response
           content:
@@ -10417,7 +10809,8 @@ paths:
     patch:
       operationId: editProject
       summary: "Change fields of tasks/projects/<slug>/project.yaml: name, devices,
-        default agent, links, main repository, test servers, switches, archived"
+        default agent, links, main repository, test servers, archived,
+        permission mode"
       tags:
         - workspaces
       requestBody:
@@ -11489,11 +11882,56 @@ paths:
                   minLength: 1
                   maxLength: 60000
                 assignee:
+                  description: '"Start a session now": the agent and the device, for example
+                    claude@macbook-pro'
                   anyOf:
                     - type: string
-                      minLength: 1
                       maxLength: 127
+                      pattern: ^[a-z][a-z0-9-]*@[a-z0-9]+(?:-[a-z0-9]+)*$
                     - type: "null"
+                session_host:
+                  type: string
+                  enum:
+                    - tmux
+                    - orca
+                session_options:
+                  type: object
+                  properties:
+                    permission_mode:
+                      anyOf:
+                        - type: string
+                          enum:
+                            - default
+                            - accept_edits
+                            - skip
+                        - type: "null"
+                    agent_teams:
+                      type: boolean
+                    work_in:
+                      type: string
+                      enum:
+                        - worktree
+                        - checkout
+                        - folder
+                    folder:
+                      anyOf:
+                        - type: string
+                          maxLength: 4096
+                          pattern: ^\/
+                        - type: "null"
+                    switch_branch:
+                      type: boolean
+                    agent_options:
+                      type: object
+                      propertyNames:
+                        type: string
+                        maxLength: 64
+                        pattern: ^[a-z][a-z0-9_]*$
+                      additionalProperties:
+                        anyOf:
+                          - type: string
+                            maxLength: 200
+                          - type: boolean
               required:
                 - project
                 - title
@@ -11617,6 +12055,86 @@ paths:
                 required:
                   - ok
                 additionalProperties: {}
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/inbox/sources/{source}/topics/{topic}/resume:
+    post:
+      operationId: resumeTopicSession
+      summary: Resume the Inbox session of a topic that stopped by itself (person
+        event inbox.session_requested). The collecting device acts once on the
+        request.
+      tags:
+        - inbox
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+        - schema:
+            type: string
+            maxLength: 63
+            pattern: ^[a-z0-9]+(?:[-_.][a-z0-9]+)*$
+          in: path
+          name: source
+          required: true
+        - schema:
+            type: string
+            maxLength: 63
+            pattern: ^[a-z0-9]+(?:[-_.][a-z0-9]+)*$
+          in: path
+          name: topic
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopicResumeReply"
         "400":
           description: Default Response
           content:
@@ -11839,6 +12357,8 @@ paths:
                       type: string
                       maxLength: 8000
                     paused:
+                      description: "Older field: awd writes false. Use the triage session request to
+                        stop."
                       type: boolean
                 removed:
                   type: boolean

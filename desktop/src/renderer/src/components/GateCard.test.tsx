@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Gate, Task } from "../../../shared/channels.ts";
 import {
+  CHOICES,
   eventRow,
   fixedClock,
   gateOpenedRow,
@@ -10,7 +11,9 @@ import {
   makeGate,
   makeTask,
   renderApp,
+  sessionHosts,
 } from "../testing.tsx";
+import { DialogsProvider } from "./dialogs.tsx";
 import { GateCard } from "./GateCard.tsx";
 
 afterEach(cleanup);
@@ -356,55 +359,21 @@ describe("GateCard", () => {
     expect(screen.queryByRole("button", { name: "1000/min" })).toBeNull();
   });
 
-  it("assigns a task from the Assign card", async () => {
+  it("shows the Assign gate of an older awd as No agent session with Start session…", async () => {
     const task = makeTask({
       assignee: null,
       needs_you_lane: true,
       needs_you_reasons: [{ reason: "assign" }],
     });
-    const call = installBridge({ assignTask: () => ({ applied: true }) });
-    renderApp(<GateCard ws="ws-1" task={task} gate={makeGate({ kind: "assign", options: [] })} />);
-    await userEvent.click(await screen.findByRole("button", { name: "claude@ubuntu-01" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toEqual({
-        ws: "ws-1",
-        task: task.id,
-        assignee: "claude@ubuntu-01",
-      }),
+    installBridge({ sessionChoices: () => CHOICES, sessionHosts: () => sessionHosts() });
+    renderApp(
+      <DialogsProvider ws="ws-1">
+        <GateCard ws="ws-1" task={task} gate={makeGate({ kind: "assign", options: [] })} />
+      </DialogsProvider>,
     );
-  });
-
-  it("assigns the default agent on the first device in one click (review F-38)", async () => {
-    const task = makeTask({ assignee: null, needs_you_lane: true });
-    const call = installBridge({ assignTask: () => ({ applied: true }) });
-    renderApp(<GateCard ws="ws-1" task={task} gate={makeGate({ kind: "assign", options: [] })} />);
-    const main = await screen.findByRole("button", { name: "Assign to claude@macbook-pro" });
-    // The free-text field shows only after "Other agent…".
-    expect(screen.queryByLabelText("Other agent@device")).toBeNull();
-    await userEvent.click(main);
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toEqual({
-        ws: "ws-1",
-        task: task.id,
-        assignee: "claude@macbook-pro",
-      }),
-    );
-  });
-
-  it("keeps Assign off for an agent@device that awd refuses (desktop-shell review 12)", async () => {
-    const task = makeTask({ assignee: null, needs_you_lane: true });
-    installBridge({ assignTask: () => ({ applied: true }) });
-    renderApp(<GateCard ws="ws-1" task={task} gate={makeGate({ kind: "assign", options: [] })} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Other agent…" }));
-    const field = await screen.findByLabelText("Other agent@device");
-    const assign = screen.getByRole("button", { name: "Assign" });
-    for (const bad of ["claude@ubuntu-", "claude@ubuntu--01", "claude@-ubuntu"]) {
-      await userEvent.clear(field);
-      await userEvent.type(field, bad);
-      expect((assign as HTMLButtonElement).disabled, bad).toBe(true);
-    }
-    await userEvent.clear(field);
-    await userEvent.type(field, "claude@mac-mini-lab");
-    expect((assign as HTMLButtonElement).disabled).toBe(false);
+    expect(await screen.findByText("No agent session")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Assign/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Start session…" }));
+    expect(await screen.findByRole("dialog", { name: /Start session/ })).toBeTruthy();
   });
 });

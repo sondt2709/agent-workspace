@@ -1,5 +1,9 @@
 package com.agentworkspace.shared.merge
 
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
 // The effective session options of a task (openspec session-options): what the next session of the
 // task uses. The port of `effectiveSessionOptions` of `shared/core/src/merge/session-options.ts`.
 
@@ -14,6 +18,8 @@ data class EffectiveSessionOptions(
     val folder: String?,
     /** True: a session in the checkout checks out `aw/<key>`; false: it keeps the branch. */
     val switchBranch: Boolean = true,
+    /** The options of the agent plugin (openspec agent-session-link). */
+    val agentOptions: Map<String, JsonElement> = emptyMap(),
 )
 
 object SessionOptions {
@@ -23,6 +29,7 @@ object SessionOptions {
     const val WORKTREE = "worktree"
     const val CHECKOUT = "checkout"
     const val FOLDER = "folder"
+    const val AGENT_TEAMS = "agent_teams"
 
     /**
      * The options of the next session: the options of the task, else the defaults. The mode is the
@@ -39,10 +46,17 @@ object SessionOptions {
         val fallback = if (projectMode == SKIP && !isHuman(task.createdBy)) DEFAULT else projectMode
         return EffectiveSessionOptions(
             permissionMode = own?.permissionMode ?: fallback,
-            agentTeams = own?.agentTeams ?: false,
+            agentTeams =
+                own
+                    ?.agentOptions
+                    ?.get(AGENT_TEAMS)
+                    ?.jsonPrimitive
+                    ?.booleanOrNull == true ||
+                    own?.agentTeams == true,
             workIn = own?.workIn ?: WORKTREE,
             folder = if (own?.workIn == FOLDER) own.folder else null,
             switchBranch = own?.switchBranch ?: true,
+            agentOptions = own?.agentOptions.orEmpty(),
         )
     }
 }

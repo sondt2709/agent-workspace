@@ -127,8 +127,12 @@ describe("move a paused task to another device", () => {
       PROJECT_SLUG,
       "--title",
       "Add rate limit to the billing API",
-      "--assignee",
+      "--start",
+      "--agent",
       `claude@${A}`,
+      // The journey needs the gate "Approve command": new projects skip permissions by default.
+      "--permission-mode",
+      "default",
       "--first-message",
       `bash git ${GIT_USER.join(" ")} commit -q --allow-empty -m work-of-macbook-pro`,
     ]);
@@ -203,7 +207,7 @@ describe("move a paused task to another device", () => {
   }, 240_000);
 
   it("4. the human assigns it to claude@ubuntu-01, which continues from aw/<key>", async () => {
-    expect((await aw(B, ["task", "assign", task.key!, `claude@${B}`])).code).toBe(0);
+    expect((await aw(B, ["session", "start", task.key!, "--agent", `claude@${B}`])).code).toBe(0);
     const claim = await waitFor(
       async () =>
         (await thread(B, task.id)).events.find(

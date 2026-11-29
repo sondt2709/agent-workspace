@@ -39,7 +39,7 @@ describe("aw", () => {
       "m.md",
     ]);
     expect(created).toMatchObject({ code: 0, stderr: "" });
-    expect(created.stdout).toMatch(/^Created AW-1 [0-9a-f-]{36} \(needs you: assign\)\n$/);
+    expect(created.stdout).toMatch(/^Created AW-1 [0-9a-f-]{36} \(needs you: start a session\)\n$/);
     const show = await d.aw(["task", "show", "aw-1", "--json"]);
     expect((JSON.parse(show.stdout) as { first_message: string }).first_message).toBe(
       FIRST_MESSAGE,
@@ -47,7 +47,7 @@ describe("aw", () => {
     await expect(readFile(join(d.folder, "x"))).rejects.toThrow(/ENOENT/);
   });
 
-  it("sends the session host of --host in task.created and task.assigned", async () => {
+  it("starts a session with task create --start and session start, with the host and options", async () => {
     await setUp();
     const created = await d.aw([
       "task",
@@ -58,43 +58,118 @@ describe("aw", () => {
       "T",
       "--first-message",
       "x",
-      "--assignee",
+      "--start",
+      "--agent",
       "claude@macbook-pro",
       "--host",
       "orca",
+      "--model",
+      "sonnet",
+      "--agent-teams",
     ]);
     expect(created.code).toBe(0);
     expect(
-      (await d.aw(["task", "assign", "AW-1", "claude@macbook-pro", "--host", "tmux"])).code,
+      (await d.aw(["session", "start", "AW-1", "--agent", "claude@macbook-pro", "--host", "tmux"]))
+        .code,
     ).toBe(0);
-    expect((await d.aw(["task", "assign", "AW-1", "claude@macbook-pro"])).code).toBe(0);
-    const bad = await d.aw(["task", "assign", "AW-1", "claude@macbook-pro", "--host", "screen"]);
+    expect((await d.aw(["session", "start", "AW-1", "--agent", "claude@macbook-pro"])).code).toBe(
+      0,
+    );
+    const bad = await d.aw([
+      "session",
+      "start",
+      "AW-1",
+      "--agent",
+      "claude@macbook-pro",
+      "--host",
+      "screen",
+    ]);
     expect(bad.code).toBe(2);
     const events = (await d.client.thread("-", "AW-1", { limit: 100 })).events as unknown as {
       type: string;
-      event: { data: Record<string, unknown> };
+      event: { by: string; data: Record<string, unknown> };
     }[];
-    const hosts = events
+    const starts = events
       .filter((e) => e.type === "task.created" || e.type === "task.assigned")
-      .map((e) => [e.type, e.event.data.session_host]);
-    expect(hosts).toEqual([
-      ["task.created", "orca"],
-      ["task.assigned", "tmux"],
-      ["task.assigned", undefined],
+      .map((e) => [e.type, e.event.data.assignee, e.event.data.session_host]);
+    expect(starts).toEqual([
+      ["task.created", "claude@macbook-pro", "orca"],
+      ["task.assigned", "claude@macbook-pro", "tmux"],
+      ["task.assigned", "claude@macbook-pro", undefined],
     ]);
+    expect(events[0]?.event.data.session_options).toMatchObject({
+      agent_teams: true,
+      agent_options: { model: "sonnet", agent_teams: true },
+    });
     // The local API refuses another host with 400 invalid.
     await expect(
-      d.client.assignTask("-", "AW-1", "claude@macbook-pro", "screen" as "orca"),
+      d.client.startSession("-", "AW-1", {
+        assignee: "claude@macbook-pro",
+        session_host: "screen" as "orca",
+      }),
     ).rejects.toMatchObject({ status: 400 });
-    // An agent does not choose the host of a subtask: the CLI refuses --host in a session.
-    const inSession = await d.aw(
-      ["task", "create", "--title", "Sub", "--first-message", "x", "--host", "orca"],
-      {
-        env: { AW_HOME: d.home, HOME: d.home, AW_SESSION: "0198a5c3-0000-7000-8000-000000000001" },
-      },
-    );
-    expect(inSession.code).toBe(1);
-    expect(inSession.stderr).toContain("Leave out --host");
+    // No task assign, and no --assignee: a task starts only with --start --agent.
+    expect((await d.aw(["task", "assign", "AW-1", "claude@macbook-pro"])).code).toBe(2);
+    const old = ["task", "create", "--project", "billing-api", "--title", "U"];
+    expect(
+      (await d.aw([...old, "--first-message", "x", "--assignee", "claude@macbook-pro"])).code,
+    ).toBe(2);
+    const noAgent = await d.aw([...old, "--first-message", "x", "--start"]);
+    expect(noAgent.code).toBe(2);
+    expect(noAgent.stderr).toContain("--agent");
+    const noStart = await d.aw([...old, "--first-message", "x", "--agent", "claude@macbook-pro"]);
+    expect(noStart.code).toBe(2);
+    expect(noStart.stderr).toContain("--start");
+    // An agent never starts a session: the CLI refuses --start, --agent and --host in a session.
+    const env = {
+      AW_HOME: d.home,
+      HOME: d.home,
+      AW_SESSION: "0198a5c3-0000-7000-8000-000000000001",
+    };
+    const sub = ["task", "create", "--title", "Sub", "--first-message", "x"];
+    const host = await d.aw([...sub, "--host", "orca"], { env });
+    expect(host.code).toBe(1);
+    expect(host.stderr).toContain("Leave out --host");
+    const start = await d.aw([...sub, "--start", "--agent", "claude@macbook-pro"], { env });
+    expect(start.code).toBe(1);
+    expect(start.stderr).toContain("Leave out --start");
+    const session = await d.aw(["session", "start", "AW-1", "--agent", "claude@macbook-pro"], {
+      env,
+    });
+    expect(session.code).toBe(1);
+  });
+
+  it("resumes the current session with session resume", async () => {
+    await setUp();
+    await d.aw([
+      "task",
+      "create",
+      "--project",
+      "billing-api",
+      "--title",
+      "T",
+      "--first-message",
+      "x",
+    ]);
+    expect((await d.aw(["session", "resume", "AW-1"])).code).toBe(2);
+    const ws = d.server.daemon.workspace();
+    const task = ws.view.tasks[0]!.id;
+    const session = ws.files.newId();
+    await ws.files.writeEvent(`tasks/${task}/log/macbook-pro.jsonl`, "session.started", {
+      session,
+      host: "tmux",
+      cwd: "/work/billing-api",
+    });
+    await ws.files.writeEvent(`tasks/${task}/log/macbook-pro.jsonl`, "session.ended", {
+      session,
+      reason: "crashed",
+    });
+    await ws.refresh();
+    const resumed = await d.aw(["session", "resume", "AW-1"]);
+    expect(resumed).toMatchObject({ code: 0, stderr: "" });
+    expect(resumed.stdout).toContain("Resume requested");
+    const events = (await d.client.thread("-", "AW-1", { limit: 100 })).events;
+    expect(events.map((e) => e.type)).toContain("session.resume_requested");
   });
 
   it("writes only one JSON document to stdout with --json, before or after the command", async () => {
@@ -138,7 +213,7 @@ describe("aw", () => {
       "--first-message-file",
       "m.md",
     ]);
-    await d.aw(["task", "assign", "AW-1", "claude@macbook-pro"]);
+    await d.aw(["session", "start", "AW-1", "--agent", "claude@macbook-pro"]);
     expect((await d.aw(["task", "list"])).stdout).toMatch(/KEY\s+STAGE\s+ASSIGNEE\s+TITLE/);
     expect((await d.aw(["workspace", "list"])).stdout).toContain("acme");
     expect((await d.aw(["project", "list"])).stdout).toContain("billing-api");
@@ -182,7 +257,8 @@ describe("aw", () => {
       "Rate limit",
       "--first-message",
       "x",
-      "--assignee",
+      "--start",
+      "--agent",
       "claude@ubuntu-01",
       "--json",
     ]);
@@ -242,7 +318,8 @@ async function gateOfUbuntu(clock: Clock = systemClock, versions = 1) {
     "Rate limit",
     "--first-message",
     "x",
-    "--assignee",
+    "--start",
+    "--agent",
     "claude@ubuntu-01",
     "--json",
   ]);
@@ -345,7 +422,7 @@ describe("exit codes", () => {
       "x",
     ]);
     expect((await d.aw(["task", "list", "--nothing"])).code).toBe(2);
-    const bad = await d.aw(["task", "assign", "AW-1", "nobody"]);
+    const bad = await d.aw(["session", "start", "AW-1", "--agent", "nobody"]);
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain("invalid_input");
     expect((await d.aw(["task", "show", "AW-9"])).code).toBe(2);

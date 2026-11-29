@@ -48,14 +48,14 @@ object TaskDetail {
 
     /**
      * The line of each task tab except Activity (as the desktop, tvfc-1): "1 item needs you" when an
-     * open gate or Assign waits for the person, else null. The pause chip is in the header above the tabs.
-     * A gate with a pending answer waits for the owner, not for the person (`waiting_for_owner`).
+     * open gate, a start, a stopped session or a pause waits for the person ([AgentSessionView.card]), else
+     * null. A gate with a pending answer waits for the owner, not for the person (`waiting_for_owner`).
      */
     fun needsYouLine(task: TaskView): String? {
         val open = task.gates.count { gate -> gate.state == "open" && gate.answers.none { it.use == "pending" } }
         val assignGate = task.gates.any { it.state == "open" && it.kind == "assign" }
-        val assign = if (ScreenStates.needsAssign(task) && !assignGate) 1 else 0
-        return when (val n = open + assign) {
+        val session = if (AgentSessionView.card(task) != null && !assignGate) 1 else 0
+        return when (val n = open + session) {
             0 -> null
             1 -> "1 item needs you"
             else -> "$n items need you"

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRestart, startFailureText } from "./start-failure-model.ts";
-import { makeTask } from "./testing.tsx";
+import { startFailureText } from "./start-failure-model.ts";
 
 describe("start failure model (restart-agent)", () => {
   const failure = {
@@ -16,16 +15,5 @@ describe("start failure model (restart-agent)", () => {
       "Did not start on ubuntu-01: Another text",
     );
     expect(startFailureText({ ...failure, retrying: true })).toBe("Starting again on ubuntu-01…");
-  });
-
-  it("offers Restart agent only with an assignee and no running session", () => {
-    expect(canRestart(makeTask({ assignee: "claude@ubuntu-01", session: null }))).toBe(true);
-    expect(
-      canRestart(makeTask({ assignee: "claude@ubuntu-01", session: { state: "ended" } })),
-    ).toBe(true);
-    expect(
-      canRestart(makeTask({ assignee: "claude@ubuntu-01", session: { state: "running" } })),
-    ).toBe(false);
-    expect(canRestart(makeTask({ assignee: null, session: null }))).toBe(false);
   });
 });

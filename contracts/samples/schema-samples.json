@@ -2278,6 +2278,51 @@
       }
     },
     {
+      "type": "session.linked",
+      "valid": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "session.linked",
+        "by": "claude@ubuntu-01",
+        "data": {
+          "session": "01a2038e-7f00-7000-8000-000000000001",
+          "host_ref": { "orca_session": "3540ecf3-47c3-4876-b825-81bf5d6b3595" }
+        }
+      },
+      "data_null": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "session.linked",
+        "by": "claude@ubuntu-01",
+        "data": null
+      }
+    },
+    {
+      "type": "session.resume_requested",
+      "valid": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "session.resume_requested",
+        "by": "claude@ubuntu-01",
+        "data": { "session": "01a2038e-7f00-7000-8000-000000000001" }
+      },
+      "data_null": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "session.resume_requested",
+        "by": "claude@ubuntu-01",
+        "data": null
+      }
+    },
+    {
       "type": "session.resumed",
       "valid": {
         "v": 1,
@@ -2716,6 +2761,32 @@
         "hlc": "2026-11-22T14:20:01.123Z#0000",
         "dev": "ubuntu-01",
         "type": "inbox.run_requested",
+        "by": "claude@ubuntu-01",
+        "data": null
+      }
+    },
+    {
+      "type": "inbox.session_requested",
+      "valid": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "inbox.session_requested",
+        "by": "claude@ubuntu-01",
+        "data": {
+          "source": "mattermost",
+          "topic": "billing",
+          "request": "01a2038e-7f00-7000-8000-000000000002",
+          "action": "resume"
+        }
+      },
+      "data_null": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "inbox.session_requested",
         "by": "claude@ubuntu-01",
         "data": null
       }

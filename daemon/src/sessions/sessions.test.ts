@@ -31,7 +31,7 @@ import {
   PermissionWaits,
   remainingWaitMs,
 } from "./permissions.ts";
-import { startTmuxOutsideAwd } from "./plugins.ts";
+import { agentNames, makeAdapter, startTmuxOutsideAwd } from "./plugins.ts";
 import {
   prepareSessionFolder,
   readRecord,
@@ -127,7 +127,7 @@ describe("session texts", () => {
 
   it("names the interrupted step in the continue message", () => {
     expect(continueMessage("2026-11-22T10:41:40.000Z", { tool: "Bash", summary: "sleep 40" })).toBe(
-      "[AW resume] AW resumed this session after the agent process stopped at 10:41:40 UTC. The interrupted step was Bash: sleep 40. Check its result before you run it again.",
+      "[AW resume] A person resumed this session after the agent process stopped at 10:41:40 UTC. The interrupted step was Bash: sleep 40. Check its result before you run it again.",
     );
     expect(continueMessage("2026-11-22T10:41:40.000Z", null)).toContain("No tool was running.");
     expect(toolSummary("Write", { file_path: "/w/a.txt", content: "x" }, (t) => t)).toBe(
@@ -540,6 +540,15 @@ describe("agent argv", () => {
     const long = launchMessage(`${short}y`, "/s/first-input.md");
     expect(long).toContain("Read the file /s/first-input.md first");
     expect(Buffer.byteLength(long)).toBeLessThan(1000);
+  });
+});
+
+describe("agent plugin registry (agent-plugin-description)", () => {
+  it("gets the adapter of an agent by its name, and refuses an unknown name", () => {
+    const settings = loadSettings({ AW_HOME: "/tmp/aw-registry", HOME: "/tmp" });
+    expect(agentNames()).toEqual(["claude"]);
+    expect(makeAdapter(settings, "claude").describe().label).toBe("Claude Code");
+    expect(() => makeAdapter(settings, "codex")).toThrow("no agent plugin codex");
   });
 });
 

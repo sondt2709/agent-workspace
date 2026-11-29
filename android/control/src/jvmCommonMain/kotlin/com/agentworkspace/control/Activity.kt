@@ -54,6 +54,8 @@ object ActivityRule {
             "session.resumed" to S,
             // The stop shows in Activity as its `session.ended` (openspec session-options).
             "session.stop_requested" to S,
+            "session.resume_requested" to S,
+            "session.linked" to S,
             // Workspace events: they do not belong to the task view.
             "slot.acquired" to S,
             "slot.renewed" to S,
@@ -72,6 +74,7 @@ object ActivityRule {
             // The Inbox events are in the workspace log, never in a task thread (inbox-mattermost).
             "source.configured" to S,
             "inbox.run_requested" to S,
+            "inbox.session_requested" to S,
             "inbox.card_added" to S,
             "inbox.card_updated" to S,
             "inbox.card_set" to S,

@@ -188,7 +188,8 @@ describe("question details and context across 2 devices", () => {
       "Pick a queue library",
       "--first-message",
       'bash aw ask $AW_TASK "Which queue library?" --details-file plan/details.md --option "Library A::Same process" --option "Library B::A separate service"',
-      "--assignee",
+      "--start",
+      "--agent",
       `claude@${B}`,
     ]);
     task = reply.task;

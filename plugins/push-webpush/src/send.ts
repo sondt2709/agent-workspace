@@ -11,7 +11,15 @@ export interface PushSubscription {
 }
 
 /** What a push is about: a gate, a Done task, or the agent login (gate-full-context, M23). */
-export type PushKind = "gate" | "done" | "login_expired" | "login_ends" | "inbox";
+export type PushKind =
+  | "gate"
+  | "done"
+  | "login_expired"
+  | "login_ends"
+  | "inbox"
+  // A session that stopped, and the reset of a usage limit (openspec agent-session-link).
+  | "session_stopped"
+  | "usage_reset";
 
 /** The preview of docs/phase-1.md 8.3. */
 export interface PushPreview {

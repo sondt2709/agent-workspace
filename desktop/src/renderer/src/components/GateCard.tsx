@@ -6,7 +6,6 @@ import { gateHasBody, gateQuestions, questionMode, recommendedOption } from "@aw
 import { mainVar, tint } from "@aw/ui";
 import Check from "@mui/icons-material/CheckOutlined";
 import HelpOutline from "@mui/icons-material/HelpOutlined";
-import PersonAdd from "@mui/icons-material/PersonAddOutlined";
 import Reply from "@mui/icons-material/ReplyOutlined";
 import Security from "@mui/icons-material/SecurityOutlined";
 import Timer from "@mui/icons-material/TimerOutlined";
@@ -22,13 +21,11 @@ import {
   Typography,
 } from "@mui/material";
 import { useState, type ReactNode } from "react";
-import { isAgentRef } from "../../../shared/agent-ref.ts";
 import type { EventRow, Gate, Task } from "../../../shared/channels.ts";
 import { QUESTION_KINDS } from "../activity-model.ts";
 import { errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
 import {
-  agentChoices,
   ago,
   answerNotice,
   commentRule,
@@ -43,13 +40,12 @@ import {
 } from "../model.ts";
 import {
   useAnswerGate,
-  useAssignTask,
   useGateContext,
   useGateNotice,
-  useProjects,
   useStatus,
   useWorkEvents,
 } from "../queries.ts";
+import { AgentSessionCard } from "./AgentSession.tsx";
 import {
   GateBody,
   GateContext,
@@ -64,10 +60,9 @@ const ICONS: Record<string, ReactNode> = {
   question: <HelpOutline fontSize="small" />,
   reply: <Reply fontSize="small" />,
   approve_command: <Security fontSize="small" />,
-  assign: <PersonAdd fontSize="small" />,
 };
 
-function CardFrame(props: {
+export function CardFrame(props: {
   icon: ReactNode;
   title: string;
   meta?: ReactNode;
@@ -160,11 +155,12 @@ export interface GateCardProps {
 
 /**
  * The Activity row of one open gate, from the gate view: the question message, the proposal card,
- * the Assign card, or the gate card of another kind. Activity shows a gate at its place in time;
- * the Inbox detail and a gate older than the thread window use this.
+ * the card "No agent session" for an Assign gate, or the gate card of another kind. Activity shows
+ * a gate at its place in time; the Inbox detail and a gate older than the thread window use this.
  */
 export function GateCard({ ws, task, gate, reply = false }: GateCardProps) {
-  if (gate.kind === "assign") return <AssignCard ws={ws} task={task} />;
+  // The Assign gate of an older awd: the card "No agent session" (openspec agent-session-link).
+  if (gate.kind === "assign") return <AgentSessionCard ws={ws} task={task} />;
   if (QUESTION_KINDS.has(gate.kind)) {
     return <OpenQuestion ws={ws} task={task} gate={gate} reply={reply} />;
   }
@@ -515,78 +511,6 @@ function AnswerCard({ ws, task, gate }: Omit<GateCardProps, "reply">) {
       {answer.isError && refusedNotice(answer.error) === null && (
         <Alert severity="error">{errorText(answer.error)}</Alert>
       )}
-    </CardFrame>
-  );
-}
-
-/**
- * "Assign task": a task with no assignee. AW never assigns a task alone. The default agent of the
- * project on its first device is one click (review F-38); another agent needs "Other agent…".
- */
-export function AssignCard({ ws, task }: { ws: string; task: Task }) {
-  const projects = useProjects(ws);
-  const assign = useAssignTask(ws);
-  const [other, setOther] = useState(false);
-  const [custom, setCustom] = useState("");
-  const [main, ...rest] = agentChoices(projects.data ?? [], task.project);
-  // The same check as the assign route of awd (desktop-shell review 12).
-  const valid = isAgentRef(custom.trim());
-  return (
-    <CardFrame icon={ICONS.assign} title="Assign task">
-      <Typography variant="body2">
-        {task.parent
-          ? "An agent created this subtask. Choose the agent and the device that implement it."
-          : "Choose the agent and the device that implement this task."}
-      </Typography>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-        {main && (
-          <Button
-            variant="contained"
-            disabled={assign.isPending}
-            onClick={() => assign.mutate({ task: task.id, assignee: main })}
-          >
-            Assign to {main}
-          </Button>
-        )}
-        {rest.map((agent) => (
-          <Button
-            key={agent}
-            variant="outlined"
-            disabled={assign.isPending}
-            onClick={() => assign.mutate({ task: task.id, assignee: agent })}
-          >
-            {agent}
-          </Button>
-        ))}
-        {!other && (
-          <Button onClick={() => setOther(true)} disabled={assign.isPending}>
-            Other agent…
-          </Button>
-        )}
-      </Stack>
-      {other && (
-        <Stack direction="row" spacing={1} sx={{ alignItems: "flex-end" }}>
-          <TextField
-            label="Other agent@device"
-            placeholder="claude@ubuntu-01"
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            autoFocus
-            sx={{ flex: 1 }}
-          />
-          <Button
-            variant="outlined"
-            disabled={!valid || assign.isPending}
-            onClick={() => assign.mutate({ task: task.id, assignee: custom.trim() })}
-          >
-            Assign
-          </Button>
-        </Stack>
-      )}
-      <Typography variant="caption" color="text.secondary">
-        The task starts when it has an assignee. The device of the agent claims it.
-      </Typography>
-      {assign.isError && <Alert severity="error">{errorText(assign.error)}</Alert>}
     </CardFrame>
   );
 }

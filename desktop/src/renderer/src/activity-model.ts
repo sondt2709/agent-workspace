@@ -49,6 +49,10 @@ export const ACTIVITY: Readonly<Record<string, ActivityPlace>> = {
   "session.started": "session",
   "session.resumed": "session",
   "session.stop_requested": "session",
+  // A person resume request and a later link value (openspec agent-session-link): the Activity
+  // card and the group "Agent session" show the session state.
+  "session.resume_requested": "session",
+  "session.linked": "session",
   // Workspace events: they do not belong to the task view.
   "slot.acquired": "session",
   "slot.renewed": "session",
@@ -76,6 +80,7 @@ export const ACTIVITY: Readonly<Record<string, ActivityPlace>> = {
   "inbox.reply_requested": "session",
   "inbox.reply_result": "session",
   "inbox.task_created": "session",
+  "inbox.session_requested": "session",
 };
 
 /** The reasons of a session end that show in Activity: the work stopped and waits for a person. */
@@ -278,7 +283,7 @@ function usedAnswer(facts: GateFacts): EventRow | null {
  * decision 6): a message (agent or person, a question with its buttons while open, an answer), the
  * proposal card of the newest version, a task line (a replaced version, an approval, an answer of
  * another gate kind, the task events), and the gate card of an open gate of another kind. The
- * Assign gate is no row: the Assign card stays at the top of Activity. `rows` are in merge order.
+ * Assign gate of an older awd is no row: the card "No agent session" is at the top of Activity. `rows` are in merge order.
  */
 export function activityRows(rows: readonly EventRow[]): ActivityRow[] {
   const gates = gateFacts(rows);

@@ -9,6 +9,7 @@ import type { CardChatItem, CardReplyView, CardView, EventRef, SourceView } from
 export const INBOX_EVENT_TYPES = new Set<string>([
   "source.configured",
   "inbox.run_requested",
+  "inbox.session_requested",
   "inbox.card_added",
   "inbox.card_updated",
   "inbox.card_set",
@@ -75,7 +76,18 @@ export class InboxAccumulator {
           ...structuredClone(e.data),
           configured: ref,
           run_requested: before?.run_requested ?? null,
+          session_requests: before?.session_requests ?? {},
         });
+        return ok;
+      }
+      case "inbox.session_requested": {
+        if (!human) return reject("not_human");
+        const source = this.#sources.get(e.data.source);
+        if (!source) return reject("unknown_source");
+        source.session_requests = {
+          ...source.session_requests,
+          [e.data.topic]: { ...ref, request: e.data.request, action: e.data.action },
+        };
         return ok;
       }
       case "inbox.run_requested": {

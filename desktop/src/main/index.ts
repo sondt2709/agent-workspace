@@ -300,7 +300,6 @@ function buildMenu(): Menu {
       label: "File",
       submenu: [
         { label: "New Task", accelerator: "CmdOrCtrl+N", click: () => command("new-task") },
-        { label: "New Session", click: () => command("new-session") },
         { type: "separator" },
         { label: "Sync now", accelerator: "CmdOrCtrl+R", click: () => command("sync-now", true) },
         { type: "separator" },

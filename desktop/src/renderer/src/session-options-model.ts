@@ -1,36 +1,10 @@
 // The session options of a task (openspec session-options): the permission mode, agent teams and
-// where the session works. The pure rules of the dialogs and of the task Properties.
+// where the session works. The pure rules of the task header and Properties; the rules of the
+// dialogs are in agent-session-model.ts.
 import type { Project, Task } from "../../shared/channels.ts";
 
 export type PermissionMode = "default" | "accept_edits" | "skip";
 export type WorkIn = "worktree" | "checkout" | "folder";
-
-/** The values of the fields. `mode: "project"` keeps the default of the project. */
-export interface OptionsForm {
-  mode: "project" | PermissionMode;
-  teams: boolean;
-  workIn: WorkIn;
-  /** The absolute folder of "Other folder", else "". */
-  folder: string;
-  /** "Project checkout": true checks out the task branch, false keeps the branch. */
-  switchBranch: boolean;
-}
-
-/** The values of a task with no session options. */
-export const DEFAULT_FORM: OptionsForm = {
-  mode: "project",
-  teams: false,
-  workIn: "worktree",
-  folder: "",
-  switchBranch: true,
-};
-
-/**
- * The start values of New task: "Skip permissions", the product default (openspec
- * polish-skip-default), and "Agent teams" (openspec project-checkout-no-worktree). Only a person
- * fills New task, so no agent task gets skip or teams from it.
- */
-export const NEW_TASK_FORM: OptionsForm = { ...DEFAULT_FORM, mode: "skip", teams: true };
 
 export const MODE_LABEL: Record<PermissionMode, string> = {
   default: "Default",
@@ -38,6 +12,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
   skip: "Skip permissions",
 };
 
+/** The help line of each mode in the project Settings and Settings → New projects. */
 export const MODE_HELP: Record<PermissionMode, string> = {
   default: "The agent asks you before each command and each edit that has no rule.",
   accept_edits: "The agent edits files in its folder with no question. Commands still ask you.",
@@ -50,11 +25,10 @@ export const WORK_IN_LABEL: Record<WorkIn, string> = {
   folder: "Other folder…",
 };
 
-export const CHECKOUT_WARNING =
-  "This changes the branch and the files of your checkout. One session at a time works there.";
+export const CHECKOUT_WARNING = "This changes the branch and the files of your checkout.";
 /** "Project checkout" with "Switch to the task branch" off. */
 export const KEEP_BRANCH_WARNING =
-  "The session works on the branch that is checked out, and changes the files of your checkout. AW makes no branch. One session at a time works there.";
+  "The session works on the branch that is checked out, and changes the files of your checkout. AW makes no branch.";
 /** The hint of a disabled "Separate worktree". */
 export const NO_COMMIT_HINT =
   "This checkout has no commit yet. Make a first commit to use a separate worktree.";
@@ -80,10 +54,6 @@ export function worktreeBlocked(
   return entry?.checkouts.find((c) => c.project === project)?.has_commit === false;
 }
 
-/** The form with "Project checkout" in place of a blocked "Separate worktree". */
-export function withWorktreeRule(form: OptionsForm, blocked: boolean): OptionsForm {
-  return blocked && form.workIn === "worktree" ? { ...form, workIn: "checkout" } : form;
-}
 /**
  * The warning of "Skip permissions" (check soc-1): the AW guard blocks the plain person commands,
  * but an agent that hides a command can still act as the person in AW (SECURITY.md).
@@ -95,6 +65,8 @@ export const SKIP_WARNING =
 export interface TaskOptions {
   permission_mode: PermissionMode | null;
   agent_teams: boolean;
+  /** The options of the agent plugin (openspec agent-session-link). */
+  agent_options?: Record<string, string | boolean>;
   work_in: WorkIn;
   folder: string | null;
   switch_branch?: boolean;
@@ -135,6 +107,12 @@ export function projectMode(project: Pick<Project, "permission_mode"> | undefine
   return mode === "accept_edits" || mode === "default" ? mode : "skip";
 }
 
+/** Agent teams: `agent_options.agent_teams`, else the older `agent_teams`. */
+function teamsOf(options: TaskOptions | null): boolean {
+  const own = options?.agent_options?.agent_teams;
+  return typeof own === "boolean" ? own : (options?.agent_teams ?? false);
+}
+
 /**
  * The options of the next session of the task: the task values, else the defaults. A project
  * `skip` counts only for a task that a person created (the rule of `effectiveSessionOptions`).
@@ -144,78 +122,11 @@ export function nextOptions(task: Task, project: PermissionMode) {
   const fallback = project === "skip" && !createdBy?.startsWith("human@") ? "default" : project;
   return {
     permission_mode: options?.permission_mode ?? fallback,
-    agent_teams: options?.agent_teams ?? false,
+    agent_teams: teamsOf(options),
     work_in: options?.work_in ?? "worktree",
     folder: options?.work_in === "folder" ? options.folder : null,
     switch_branch: options?.switch_branch ?? true,
   };
-}
-
-/** The form of New session and Assign: the options of the task now. */
-export function formOf(task: Task | undefined): OptionsForm {
-  const options = task ? fields(task).options : null;
-  if (!options) return DEFAULT_FORM;
-  return {
-    mode: options.permission_mode ?? "project",
-    teams: options.agent_teams,
-    workIn: options.work_in,
-    folder: options.folder ?? "",
-    switchBranch: options.switch_branch ?? true,
-  };
-}
-
-/**
- * The start values of New session: the options of the task, else the defaults with "Agent teams"
- * on (openspec project-checkout-no-worktree). A task with options keeps its own teams value.
- */
-export function newSessionForm(task: Task | undefined): OptionsForm {
-  const options = task ? fields(task).options : null;
-  return options ? formOf(task) : { ...DEFAULT_FORM, teams: true };
-}
-
-/** The problem that blocks the dialog, or null. */
-export function formProblem(form: OptionsForm): string | null {
-  if (form.workIn !== "folder") return null;
-  if (form.folder.trim() === "") return "Choose the folder of the session.";
-  if (!form.folder.startsWith("/")) return "Use an absolute folder, for example /work/billing-api.";
-  return null;
-}
-
-/** The full `session_options` of the form: New session and Assign replace the task options. */
-export function fullOptionsBody(form: OptionsForm) {
-  return {
-    permission_mode: form.mode === "project" ? null : form.mode,
-    agent_teams: form.teams,
-    work_in: form.workIn,
-    folder: form.workIn === "folder" ? form.folder.trim() : null,
-    switch_branch: form.workIn === "checkout" ? form.switchBranch : true,
-  };
-}
-
-/**
- * The `session_options` of New session and Assign: the full options when the person changed the
- * form, else undefined (the task keeps its options).
- */
-export function changedOptionsBody(form: OptionsForm, task: Task | undefined) {
-  const before = formOf(task);
-  const same =
-    form.mode === before.mode &&
-    form.teams === before.teams &&
-    form.workIn === before.workIn &&
-    form.folder.trim() === before.folder &&
-    form.switchBranch === before.switchBranch;
-  return same ? undefined : fullOptionsBody(form);
-}
-
-/** The `session_options` of New task; null when the form has only the defaults. */
-export function optionsBody(form: OptionsForm) {
-  const same =
-    form.mode === "project" &&
-    !form.teams &&
-    form.workIn === "worktree" &&
-    form.folder === "" &&
-    form.switchBranch;
-  return same ? null : fullOptionsBody(form);
 }
 
 /** The values that the task shows: the running session, else the next session. */
@@ -266,9 +177,4 @@ export function worksInText(shown: ShownOptions, key: string | null): string {
       : "The project checkout on its own branch (next session)";
   }
   return `A separate worktree aw-${key ?? "<key>"} (next session)`;
-}
-
-/** `{ session_options }` for a request, or nothing. */
-export function optionsField(body: ReturnType<typeof fullOptionsBody> | undefined) {
-  return body ? { session_options: body } : {};
 }

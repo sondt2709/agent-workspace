@@ -7,11 +7,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** The phone New task has each field of the desktop New task (openspec polish-skip-default). */
+/** The phone New task has each field of the desktop New task (openspec polish-skip-default, agent-session-link). */
 class NewTaskFormTest {
     @Test
     fun newTaskStartsWithSkipPermissionsAndShowsTheProjectDefault() {
-        assertEquals(SessionOptions.SKIP, NewTaskDraft.START_OPTIONS.permissionMode)
+        // With no task of a person in the project: "Start a session now" and "Skip permissions".
+        val none =
+            LastSessionChoices.of(
+                SessionChoicesInput(listOf("ubuntu-01"), emptyMap(), emptyList(), emptyList(), emptyList()),
+            )
+        assertTrue(none.start)
+        assertEquals(SessionOptions.SKIP, none.sessionOptions.permissionMode)
         assertEquals("Project default · Skip permissions", SessionOptionTexts.projectDefaultLabel("skip"))
         assertEquals("Project default · Default", SessionOptionTexts.projectDefaultLabel(null))
     }
@@ -37,10 +43,6 @@ class NewTaskFormTest {
                 assertEquals(listOf("staging-db", "stripe-test"), NewTaskChoices.credentialNames(snapshot))
                 val parent = NewTaskChoices.parentChoices(snapshot, "billing-api").single { it.first == first.task }
                 assertEquals("${snapshot.task(first.task)!!.key} · Add a rate limit", parent.second)
-                assertEquals(
-                    ScreenStates.agentChoices(snapshot, "billing-api").first(),
-                    NewTaskChoices.startAgent(snapshot, "billing-api"),
-                )
 
                 ws.clock.time += 1_000
                 val draft =
@@ -50,7 +52,8 @@ class NewTaskFormTest {
                         title = "  CSV export  ",
                         parent = first.task,
                         credentials = listOf("staging-db", "github-token"),
-                        sessionOptions = NewTaskDraft.START_OPTIONS,
+                        assignee = "claude@ubuntu-01",
+                        sessionOptions = SessionOptionsDraft(SessionOptions.SKIP),
                     )
                 val done = assertIs<ActionResult.Done>(actions.createTask(draft))
                 ws.refresh()
@@ -59,6 +62,7 @@ class NewTaskFormTest {
                 assertEquals(first.task, task.parent)
                 assertEquals(listOf("staging-db", "github-token"), task.credentials)
                 assertEquals(SessionOptions.SKIP, task.sessionOptions?.permissionMode)
+                assertEquals("claude@ubuntu-01", task.assignee)
                 // A blank title: the first line of the first message, as on the desktop.
                 ws.clock.time += 1_000
                 val plain = assertIs<ActionResult.Done>(actions.createTask(draft.copy(title = " ", parent = null)))

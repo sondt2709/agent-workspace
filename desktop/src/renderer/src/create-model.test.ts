@@ -6,7 +6,6 @@ import {
   sessionFolder,
   SLUG,
   slugFrom,
-  startAgent,
 } from "./create-model.ts";
 
 describe("folderName and slugFrom (the common layout ~/dev/<org>/<repo>)", () => {
@@ -45,16 +44,6 @@ describe("checkoutProblem", () => {
       checkoutProblem("/Users/example/dev/example-org/billing-api", "/Users/example/AW/Personal"),
     ).toBeNull();
     expect(checkoutProblem("/Users/example/dev/x", null)).toBeNull();
-  });
-});
-
-describe("startAgent", () => {
-  it("is the default agent on the first device of the project", () => {
-    expect(startAgent({ default_agent: "claude", devices: ["macbook-pro", "ubuntu-01"] })).toBe(
-      "claude@macbook-pro",
-    );
-    expect(startAgent({ default_agent: "claude", devices: [] })).toBeNull();
-    expect(startAgent(undefined)).toBeNull();
   });
 });
 

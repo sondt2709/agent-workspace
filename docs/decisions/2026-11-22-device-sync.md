@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Date | 2026-11-22 (updated the same day with the device roles and the priority rule) |
-| Status | Accepted by the product owner. This file replaces any older text about device roles, conflicts and task keys. |
+| Status | Accepted by the product owner. This file replaces any older text about device roles, conflicts and task keys. Changed by `2026-11-29-agent-session-link.md`: device roles item 4: a person starts the session of each new task; AW does not start it. |
 | Updated | Updated after the verification on 2026-11-22 (conflict copy name, `maxConflicts`, Undo, Syncthing folders), then for the stage names and the editable task fields of the task-model decision. On 2026-11-23, device roles item 3 and Sync item 10 changed by `2026-11-23-manual-move.md` (no automatic move). |
 | Replaces | "The home server is the only writer of the event log" (architecture v0.3, ADR-03) |
 | Principles | 2, 5 in `../principles.md` |

@@ -343,11 +343,13 @@
         "released_epoch": null,
         "result": null,
         "session": {
+          "agent_ref": null,
           "agent_teams": null,
           "branch": "aw/AW-7",
           "cwd": "~/code/billing-api/.worktrees/aw-01a2038e-7f00-70eb-b429-fa86d481c263",
           "device": "ubuntu-01",
           "host": "tmux",
+          "host_ref": null,
           "name": null,
           "permission_mode": null,
           "pid": 41250,

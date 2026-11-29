@@ -96,10 +96,8 @@ describe("menu commands with an open dialog (fc1-d3)", () => {
     const field = await screen.findByLabelText<HTMLTextAreaElement>("First message");
     await userEvent.type(field, "Add a CSV export");
     act(() => send("sync-now"));
-    act(() => send("new-session"));
     act(() => send("new-task"));
     expect(screen.queryByRole("dialog", { name: "Sync" })).toBeNull();
-    expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
     expect(screen.getByLabelText<HTMLTextAreaElement>("First message").value).toBe(
       "Add a CSV export",
     );

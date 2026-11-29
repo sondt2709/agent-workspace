@@ -83,7 +83,7 @@ function permissionModeOption() {
   ).choices(["default", "accept_edits", "skip"] as const);
 }
 
-/** `--work-in` of `aw task create|assign` (openspec session-options). */
+/** `--work-in` of `aw task create|session start` (openspec session-options). */
 function workInOption() {
   return new Option("--work-in <where>", "where the session works (default worktree)").choices([
     "worktree",
@@ -96,6 +96,7 @@ function workInOption() {
 function sessionOptionsOf(options: {
   permissionMode?: "default" | "accept_edits" | "skip";
   agentTeams?: true;
+  model?: string;
   workIn?: "worktree" | "checkout" | "folder";
   folder?: string;
   keepBranch?: true;
@@ -103,6 +104,7 @@ function sessionOptionsOf(options: {
   if (
     options.permissionMode === undefined &&
     options.agentTeams === undefined &&
+    options.model === undefined &&
     options.workIn === undefined &&
     options.folder === undefined &&
     options.keepBranch === undefined
@@ -112,9 +114,15 @@ function sessionOptionsOf(options: {
   // The folder is a path of the session device, maybe another computer: the CLI does not resolve
   // it, and awd refuses a relative path.
   const folder = options.folder;
+  // The options of the agent plugin (openspec agent-session-link): Claude Code has these 2.
+  const agentOptions: Record<string, string | boolean> = {
+    ...(options.model ? { model: options.model } : {}),
+    ...(options.agentTeams ? { agent_teams: true } : {}),
+  };
   return {
     ...(options.permissionMode ? { permission_mode: options.permissionMode } : {}),
     ...(options.agentTeams ? { agent_teams: true } : {}),
+    ...(Object.keys(agentOptions).length > 0 ? { agent_options: agentOptions } : {}),
     ...(options.workIn
       ? { work_in: options.workIn }
       : folder
@@ -348,7 +356,11 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
     .requiredOption("--title <title>", "the title")
     .option("--first-message-file <path>", "a file with the first message; - reads stdin")
     .option("--first-message <text>", "the first message as text")
-    .option("--assignee <agent@device>", "for example claude@ubuntu-01")
+    .option("--start", "start a session now, with --agent")
+    .option(
+      "--agent <agent@device>",
+      "the agent and the device of --start, for example claude@ubuntu-01",
+    )
     .option("--parent <task>", "the parent task (key or id)")
     .option("--depends-on <task>", "a task that must be done first (repeat)", collect)
     .option("--test-server <name>", "a name in secure/test-servers.yaml")
@@ -359,6 +371,7 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
       new Option("--host <host>", "the session host of the session").choices(["tmux", "orca"]),
     )
     .addOption(permissionModeOption())
+    .option("--model <model>", "the Claude Code model, for example sonnet")
     .option("--agent-teams", "turn on Claude Code agent teams")
     .addOption(workInOption())
     .option("--folder <path>", "the folder of --work-in folder (an absolute path on the device)")
@@ -371,10 +384,11 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
       }
       const session = settings.sessions.session?.id;
       if (session) {
-        // An agent creates a subtask of its session task (docs/workflow.md 4.6).
-        if (options.assignee) {
+        // An agent creates a subtask of its session task (docs/workflow.md 4.6). Only a person
+        // starts a session (openspec agent-session-link).
+        if (options.start || options.agent) {
           throw new RefusedError(
-            "An agent does not assign a task: the human assigns it (or the project switch). Leave out --assignee.",
+            "An agent does not start a session: only a person does. Leave out --start and --agent.",
           );
         }
         if (options.host) {
@@ -384,7 +398,7 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
         }
         if (sessionOptionsOf(options) !== null) {
           throw new RefusedError(
-            "An agent does not set the session options: only a person does. Leave out --permission-mode, --agent-teams, --work-in, --folder and --keep-branch.",
+            "An agent does not set the session options: only a person does. Leave out --permission-mode, --model, --agent-teams, --work-in, --folder and --keep-branch.",
           );
         }
         const reply = await client.createSubtask(session, {
@@ -403,11 +417,20 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
       }
       if (!options.project) throw new InputError("Give the project with --project <slug>");
       if (options.fromParent) throw new InputError("--from-parent works only in an AW session");
+      const sessionOptions = sessionOptionsOf(options);
+      if (options.start && !options.agent) {
+        throw new InputError("Give the agent of --start with --agent <agent@device>");
+      }
+      if (!options.start && (options.agent || options.host || sessionOptions !== null)) {
+        throw new InputError(
+          "--agent, --host and the session options need --start. Add --start, or start a session later with aw session start.",
+        );
+      }
       const body: CreateTaskInput = {
         project: options.project,
         title: options.title,
         first_message: options.firstMessage ?? (await readText(options.firstMessageFile!)),
-        ...(options.assignee ? { assignee: options.assignee } : {}),
+        ...(options.start && options.agent ? { assignee: options.agent } : {}),
         ...(options.parent ? { parent: options.parent } : {}),
         ...(options.dependsOn ? { depends_on: options.dependsOn } : {}),
         ...(options.testServer ? { test_server: options.testServer } : {}),
@@ -415,11 +438,10 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
         ...(options.link ? { links: options.link } : {}),
         ...(options.host ? { session_host: options.host } : {}),
       };
-      const sessionOptions = sessionOptionsOf(options);
       if (sessionOptions !== null) body.session_options = sessionOptions;
       const reply = await client.createTask(wsName(), body);
       printWrite(reply, [reply], () => {
-        const lane = reply.task.needs_you_lane ? " (needs you: assign)" : "";
+        const lane = reply.task.needs_you_lane ? " (needs you: start a session)" : "";
         return `Created ${reply.task.key ?? reply.task.id} ${reply.task.id}${lane}`;
       });
     });
@@ -489,33 +511,6 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
       }
       const reply = await client.editTask(wsName(), ref, body);
       printWrite(reply, reply.results, () => `Edited ${reply.task.key ?? reply.task.id}`);
-    });
-  task
-    .command("assign")
-    .description("Assign the task to an agent on a device")
-    .argument("<task>", "the key or the id")
-    .argument("<assignee>", "agent@device, for example claude@ubuntu-01")
-    .addOption(
-      new Option("--host <host>", "the session host of the new session").choices(["tmux", "orca"]),
-    )
-    .addOption(permissionModeOption())
-    .option("--agent-teams", "turn on Claude Code agent teams")
-    .addOption(workInOption())
-    .option("--folder <path>", "the folder of --work-in folder (an absolute path on the device)")
-    .option("--keep-branch", "with --work-in checkout: keep the branch of the checkout")
-    .action(async (ref, assignee, options) => {
-      const reply = await client.assignTask(
-        wsName(),
-        ref,
-        assignee,
-        options.host,
-        sessionOptionsOf(options) ?? undefined,
-      );
-      printWrite(
-        reply,
-        [reply],
-        () => `Assigned ${reply.task.key ?? reply.task.id} to ${assignee}`,
-      );
     });
   task
     .command("archive")
@@ -726,6 +721,60 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
       exitCode = EXIT.refused;
     },
   });
+
+  // Start session and Resume session of a person (openspec agent-session-link). The agent
+  // commands above add `aw session list|stop`.
+  const session = program.commands.find((c) => c.name() === "session")!;
+  session
+    .command("start")
+    .description("Start a session of the task. A running session of the task stops first.")
+    .argument("<task>", "the key or the id")
+    .requiredOption(
+      "--agent <agent@device>",
+      "the agent and the device, for example claude@ubuntu-01",
+    )
+    .addOption(
+      new Option("--host <host>", "the session host of the session").choices(["tmux", "orca"]),
+    )
+    .addOption(permissionModeOption())
+    .option("--model <model>", "the Claude Code model, for example sonnet")
+    .option("--agent-teams", "turn on Claude Code agent teams")
+    .addOption(workInOption())
+    .option("--folder <path>", "the folder of --work-in folder (an absolute path on the device)")
+    .option("--keep-branch", "with --work-in checkout: keep the branch of the checkout")
+    .action(async (ref, options) => {
+      const sessionOptions = sessionOptionsOf(options);
+      const reply = await client.startSession(wsName(), ref, {
+        assignee: options.agent,
+        ...(options.host ? { session_host: options.host } : {}),
+        ...(sessionOptions !== null ? { session_options: sessionOptions } : {}),
+      });
+      printWrite(
+        reply,
+        [reply],
+        () => `Started a session of ${reply.task.key ?? reply.task.id} with ${options.agent}`,
+      );
+    });
+  session
+    .command("resume")
+    .description("Resume the stopped session of the task on its device")
+    .argument("<task>", "the key or the id")
+    .action(async (ref) => {
+      const task = await client.task(wsName(), ref);
+      const current = (task.session as { session?: string } | null | undefined)?.session;
+      if (!current) {
+        throw new InputError(
+          `${task.key ?? task.id} has no session. Start one with "aw session start ${task.key ?? task.id} --agent <agent@device>".`,
+        );
+      }
+      const reply = await client.resumeSession(wsName(), task.id, current);
+      printWrite(
+        reply,
+        [reply],
+        () =>
+          `Resume requested for the session of ${reply.task.key ?? reply.task.id}. Its device resumes it.`,
+      );
+    });
 
   try {
     await program.parseAsync(argv, { from: "user" });

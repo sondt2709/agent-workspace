@@ -38,7 +38,7 @@ object Texts {
             "question" to "Reply to a question",
             "reply" to "Reply to a question",
             "approve_proposal" to "Approve proposal",
-            "assign" to "Assign task",
+            "assign" to "Start a session",
             "approve_command" to "Approve command",
             "approve_result" to "Approve result",
             "approve_knowledge" to "Approve knowledge change",

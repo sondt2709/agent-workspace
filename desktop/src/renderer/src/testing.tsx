@@ -13,9 +13,12 @@ import type {
   EventRow,
   Gate,
   Project,
+  SessionChoices,
+  SessionHostsReply,
   StatusReply,
   Task,
 } from "../../shared/channels.ts";
+import type { AgentDescription, HostDescription } from "./agent-session-model.ts";
 import { ClockContext, type RendererClock } from "./clock.ts";
 import { createQueryClient } from "./queries.ts";
 
@@ -55,6 +58,90 @@ export const PROJECT: Project = {
   links: [],
   tasks: [],
 };
+
+/** The last session choices of a project with no task of a person (openspec agent-session-link). */
+export const CHOICES: SessionChoices = {
+  start: true,
+  agent: "claude",
+  device: "macbook-pro",
+  session_host: "tmux",
+  session_options: {
+    permission_mode: "skip",
+    work_in: "worktree",
+    folder: null,
+    switch_branch: true,
+    agent_options: {},
+  },
+  test_server: null,
+  credentials: [],
+};
+
+/** The description of agent-claude in the health of a device. */
+export const CLAUDE: AgentDescription = {
+  name: "claude",
+  label: "Claude Code",
+  options: [
+    {
+      key: "model",
+      label: "Model",
+      kind: "choice",
+      choices: [
+        { value: "default", label: "Default" },
+        { value: "opus", label: "opus" },
+        { value: "sonnet", label: "sonnet" },
+        { value: "haiku", label: "haiku" },
+      ],
+      default: "default",
+    },
+    { key: "agent_teams", label: "Agent teams", kind: "boolean", default: false },
+  ],
+  link: [
+    { key: "session_id", label: "Claude session" },
+    { key: "name", label: "Name" },
+  ],
+};
+
+export const TMUX: HostDescription = {
+  name: "tmux",
+  label: "tmux",
+  link: [
+    { key: "window", label: "tmux window" },
+    { key: "pane", label: "tmux pane" },
+  ],
+};
+
+export const ORCA: HostDescription = {
+  name: "orca",
+  label: "Orca",
+  link: [
+    { key: "worktree", label: "Orca worktree" },
+    { key: "terminal", label: "Orca terminal" },
+    { key: "orca_session", label: "Orca session" },
+  ],
+};
+
+/**
+ * A session-hosts reply: macbook-pro with tmux and Orca, ubuntu-01 with tmux, both with Claude
+ * Code. `checkouts` gives the `has_commit` of a project on a device.
+ */
+export function sessionHosts(
+  overrides: Record<string, Partial<SessionHostsReply["devices"][number]> & object> = {},
+): SessionHostsReply {
+  const base = (device: string, hosts: HostDescription[]) => ({
+    device,
+    may_run: true,
+    use_orca: hosts.length > 1,
+    checkouts: [],
+    orca: null,
+    agents: [CLAUDE],
+    hosts,
+    ...overrides[device],
+  });
+  return {
+    device: "macbook-pro",
+    devices: [base("macbook-pro", [TMUX, ORCA]), base("ubuntu-01", [TMUX])],
+  };
+}
 
 /** Installs a fake `window.aw`. Each call goes to its handler; a call with no handler fails. */
 export function installBridge(handlers: Handlers = {}) {

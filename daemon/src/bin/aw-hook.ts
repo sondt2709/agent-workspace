@@ -13,7 +13,7 @@ import {
   teammateGateReason,
   type GuardContext,
 } from "../sessions/guard.ts";
-import { makeAdapter } from "../sessions/plugins.ts";
+import { sessionAdapter } from "../sessions/plugins.ts";
 import { launchFile, sessionPaths } from "../sessions/records.ts";
 import { writeSpool } from "../sessions/spool.ts";
 import { loadSettings } from "../settings.ts";
@@ -37,7 +37,8 @@ try {
   payload = { raw };
 }
 
-const adapter = makeAdapter(settings);
+// The agent plugin of the session (launch.json); an unknown agent gets no answer from the hook.
+const adapter = await sessionAdapter(settings, session.id).catch(() => process.exit(0));
 const paths = sessionPaths(settings.home, session.id);
 const parsed = adapter.parseHook(event, payload);
 // A gate tool of a teammate opens no gate: AW follows the lead only (openspec session-options).

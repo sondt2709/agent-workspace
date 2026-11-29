@@ -178,7 +178,8 @@ describe("gate full context across 2 devices", () => {
       "Add rate limits",
       "--first-message",
       `bash aw proposal $AW_TASK --file plan/proposal-v1.md`,
-      "--assignee",
+      "--start",
+      "--agent",
       `claude@${B}`,
     ]);
     task = reply.task;

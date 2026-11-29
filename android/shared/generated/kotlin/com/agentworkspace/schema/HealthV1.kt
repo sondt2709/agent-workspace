@@ -8,6 +8,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 private val PATTERN_0 = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*\\z")
 private val PATTERN_1 = Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z#\\d{4}\\z")
@@ -17,6 +18,10 @@ private val VALUES_4 = setOf("running", "gate", "paused", "ended")
 private val VALUES_5 = setOf("lan", "tailscale", "relay", "unknown")
 private val PATTERN_6 = Regex("^[a-z0-9]+(?:[-_.][a-z0-9]+)*\\z")
 private val VALUES_7 = setOf("running", "waiting", "paused", "stopped")
+private val VALUES_8 = setOf("running", "waiting", "paused", "stopped", "crashed")
+private val PATTERN_9 = Regex("^[a-z][a-z0-9_]*\\z")
+private val PATTERN_10 = Regex("^[a-z][a-z0-9-]*\\z")
+private val VALUES_11 = setOf("boolean", "choice")
 
 /** AW health.yaml. */
 @Serializable
@@ -35,6 +40,8 @@ data class HealthV1(
     @SerialName("sync") val sync: List<SyncItem> = emptyList(),
     @SerialName("repairs") val repairs: List<RepairsItem> = emptyList(),
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("inbox") val inbox: Inbox? = null,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agents") val agents: List<AgentsItem>? = null,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("hosts") val hosts: List<HostsItem>? = null,
 ) {
     init {
         AwChecks.equal(kind, "health", "kind")
@@ -47,6 +54,12 @@ data class HealthV1(
         versions.forEach { (key, value) ->
             AwChecks.minLength(key, 1, "versions" + "." + key)
             AwChecks.minLength(value, 1, "versions" + "." + key)
+        }
+        if (agents != null) {
+            AwChecks.maxItems(agents, 20, "agents")
+        }
+        if (hosts != null) {
+            AwChecks.maxItems(hosts, 20, "hosts")
         }
     }
 
@@ -211,16 +224,133 @@ data class HealthV1(
             @SerialName("state") val state: String,
             @SerialName("waiting") val waiting: Long = 0L,
             @SerialName("last_batch_at") val lastBatchAt: String? = null,
+            @SerialName("cause") val cause: String? = null,
+            @SerialName("request") val request: String? = null,
+            @SerialName("agent_ref") val agentRef: Map<String, String>? = null,
+            @SerialName("host_ref") val hostRef: Map<String, String>? = null,
         ) {
             init {
                 AwChecks.pattern(topic, PATTERN_0, "topic")
                 AwChecks.maxLength(topic, 63, "topic")
-                AwChecks.oneOf(state, VALUES_7, "state")
+                AwChecks.oneOf(state, VALUES_8, "state")
                 AwChecks.atLeast(waiting, 0L, "waiting")
                 AwChecks.atMost(waiting, 9007199254740991L, "waiting")
                 if (lastBatchAt != null) {
                     AwChecks.pattern(lastBatchAt, PATTERN_2, "last_batch_at")
                 }
+                if (cause != null) {
+                    AwChecks.maxLength(cause, 500, "cause")
+                }
+                if (request != null) {
+                    AwChecks.pattern(request, PATTERN_3, "request")
+                }
+                if (agentRef != null) {
+                    agentRef.forEach { (key, value) ->
+                        AwChecks.pattern(key, PATTERN_9, "agent_ref" + "." + key)
+                        AwChecks.maxLength(key, 64, "agent_ref" + "." + key)
+                        AwChecks.minLength(value, 1, "agent_ref" + "." + key)
+                        AwChecks.maxLength(value, 500, "agent_ref" + "." + key)
+                    }
+                }
+                if (hostRef != null) {
+                    hostRef.forEach { (key, value) ->
+                        AwChecks.pattern(key, PATTERN_9, "host_ref" + "." + key)
+                        AwChecks.maxLength(key, 64, "host_ref" + "." + key)
+                        AwChecks.minLength(value, 1, "host_ref" + "." + key)
+                        AwChecks.maxLength(value, 500, "host_ref" + "." + key)
+                    }
+                }
+            }
+        }
+    }
+
+    @Serializable
+    data class AgentsItem(
+        @SerialName("name") val name: String,
+        @SerialName("label") val label: String,
+        @SerialName("options") val options: List<OptionsItem> = emptyList(),
+        @SerialName("link") val link: List<LinkItem> = emptyList(),
+    ) {
+        init {
+            AwChecks.pattern(name, PATTERN_10, "name")
+            AwChecks.maxLength(name, 63, "name")
+            AwChecks.minLength(label, 1, "label")
+            AwChecks.maxLength(label, 100, "label")
+            AwChecks.maxItems(options, 50, "options")
+            AwChecks.maxItems(link, 20, "link")
+        }
+
+        @Serializable
+        data class OptionsItem(
+            @SerialName("key") val key: String,
+            @SerialName("label") val label: String,
+            @SerialName("kind") val kind: String,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("choices") val choices: List<ChoicesItem>? = null,
+            @SerialName("default") val default: JsonElement,
+        ) {
+            init {
+                AwChecks.pattern(key, PATTERN_9, "key")
+                AwChecks.maxLength(key, 64, "key")
+                AwChecks.minLength(label, 1, "label")
+                AwChecks.maxLength(label, 100, "label")
+                AwChecks.oneOf(kind, VALUES_11, "kind")
+                if (choices != null) {
+                    AwChecks.maxItems(choices, 50, "choices")
+                }
+            }
+
+            @Serializable
+            data class ChoicesItem(
+                @SerialName("value") val value: String,
+                @SerialName("label") val label: String,
+            ) {
+                init {
+                    AwChecks.minLength(value, 1, "value")
+                    AwChecks.maxLength(value, 200, "value")
+                    AwChecks.minLength(label, 1, "label")
+                    AwChecks.maxLength(label, 100, "label")
+                }
+            }
+        }
+
+        @Serializable
+        data class LinkItem(
+            @SerialName("key") val key: String,
+            @SerialName("label") val label: String,
+        ) {
+            init {
+                AwChecks.pattern(key, PATTERN_9, "key")
+                AwChecks.maxLength(key, 64, "key")
+                AwChecks.minLength(label, 1, "label")
+                AwChecks.maxLength(label, 100, "label")
+            }
+        }
+    }
+
+    @Serializable
+    data class HostsItem(
+        @SerialName("name") val name: String,
+        @SerialName("label") val label: String,
+        @SerialName("link") val link: List<LinkItem> = emptyList(),
+    ) {
+        init {
+            AwChecks.pattern(name, PATTERN_10, "name")
+            AwChecks.maxLength(name, 63, "name")
+            AwChecks.minLength(label, 1, "label")
+            AwChecks.maxLength(label, 100, "label")
+            AwChecks.maxItems(link, 20, "link")
+        }
+
+        @Serializable
+        data class LinkItem(
+            @SerialName("key") val key: String,
+            @SerialName("label") val label: String,
+        ) {
+            init {
+                AwChecks.pattern(key, PATTERN_9, "key")
+                AwChecks.maxLength(key, 64, "key")
+                AwChecks.minLength(label, 1, "label")
+                AwChecks.maxLength(label, 100, "label")
             }
         }
     }

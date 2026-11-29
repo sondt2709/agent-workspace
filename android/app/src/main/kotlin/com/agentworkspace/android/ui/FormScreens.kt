@@ -27,6 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,52 +43,50 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.android.R
+import com.agentworkspace.control.AgentSessionDraft
+import com.agentworkspace.control.AgentSessionForm
 import com.agentworkspace.control.NewTaskChoices
 import com.agentworkspace.control.NewTaskDraft
 import com.agentworkspace.control.ScreenStates
+import com.agentworkspace.control.SessionChoices
+import com.agentworkspace.control.Texts
 import com.agentworkspace.control.WorkspaceSnapshot
-import com.agentworkspace.control.WorktreeRule
 
 /**
- * New task (docs/workflow.md 4.1) with each field of the desktop New task (openspec
- * polish-skip-default): the first message, the title, the project, the assignee and "Start the
- * agent now", the test server, the parent task, the credential names and the session options
- * ("Skip permissions" and "Agent teams" preselected). "Start the agent now" is on when the project
- * has a device (openspec session-options). With no assignee the task opens "Needs you: Assign task".
+ * New task (docs/workflow.md 4.1, openspec agent-session-link) with the 2 sections of the desktop New
+ * task: "Task" (the first message, the title, the project, the test server, the parent task and the
+ * credential names) and "Agent session" (the radio choice, then the agent fields). Each field starts
+ * with the last choices of the project, and a project change loads them again. The main button is
+ * always "Create task".
  */
 @Composable
 fun NewTaskScreen(
     snapshot: WorkspaceSnapshot,
     creating: Boolean,
+    loadChoices: suspend (String?) -> SessionChoices,
     onCreate: (NewTaskDraft) -> Unit,
     onCancel: () -> Unit,
 ) {
     var project by rememberSaveable { mutableStateOf(snapshot.openProjects.firstOrNull()?.slug) }
     var message by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
-    // The assignee follows "Start the agent now" of the project until the person changes it; it is
-    // never an agent that the project does not show (android-ui M4, openspec session-options).
-    var assigneeChanged by rememberSaveable { mutableStateOf(false) }
-    var assigneePicked by rememberSaveable { mutableStateOf<String?>(null) }
-    val assignee = NewTaskChoices.assignee(snapshot, project, assigneeChanged, assigneePicked)
-
-    fun pick(choice: String?) {
-        assigneeChanged = true
-        assigneePicked = choice
+    // The choices of one project: another project starts with its own last choices, so the form never
+    // sends a test server or a parent that it does not show (android-ui M4).
+    var testServer by remember(project) { mutableStateOf<String?>(null) }
+    var parent by remember(project) { mutableStateOf<String?>(null) }
+    var credentials by remember { mutableStateOf(listOf<String>()) }
+    var session by remember(project) { mutableStateOf<AgentSessionDraft?>(null) }
+    LaunchedEffect(project) {
+        val choices = loadChoices(project)
+        if (session == null) {
+            session = AgentSessionDraft.of(choices)
+            testServer = choices.testServer
+            credentials = choices.credentials
+        }
     }
-    // The choices of one project: another project starts with none, so the form never sends a test
-    // server or a parent that it does not show (android-ui M4).
-    var testServer by rememberSaveable(project) { mutableStateOf<String?>(null) }
-    var parent by rememberSaveable(project) { mutableStateOf<String?>(null) }
-    var credentials by rememberSaveable { mutableStateOf(listOf<String>()) }
-    // The session options (openspec session-options), "Skip permissions" first (polish-skip-default).
-    var options by rememberSessionOptionsDraft(Unit) { NewTaskDraft.START_OPTIONS }
+    val resolved = session?.let { AgentSessionForm.resolve(snapshot, project, it) }
     val projectMode = snapshot.projects.firstOrNull { it.slug == project }?.permissionMode
-    // "Separate worktree" needs a commit in the checkout on the device of the assignee.
-    val worktreeAvailable = WorktreeRule.available(snapshot, assignee, project)
-    val shownOptions = options.fitting(worktreeAvailable)
     val servers = ScreenStates.testServers(snapshot, project)
-    val start = NewTaskChoices.startAgent(snapshot, project)
     // The form scrolls above a pinned action bar, so "Create task" shows with no scroll (prc-16). The
     // root of the app keeps the bar above the keyboard (openspec task-review-layout).
     Column(Modifier.fillMaxSize()) {
@@ -101,21 +100,19 @@ fun NewTaskScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("New task", style = MaterialTheme.typography.titleLarge)
+            FormSection("Task")
             OutlinedTextField(
                 value = message,
                 onValueChange = { message = it },
                 label = { Text("First message") },
-                supportingText = {
-                    Text("Write what you want. You can start with a command of your workflow. AW passes it as is.")
-                },
                 minLines = 4,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title (optional)") },
-                supportingText = { Text("Empty: the first line of the first message.") },
+                label = { Text("Title") },
+                placeholder = { Text(Texts.titleFromFirstMessage(message)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -125,28 +122,12 @@ fun NewTaskScreen(
                     FilterChip(selected = p.slug == project, onClick = { project = p.slug }, label = { Text(p.slug) })
                 }
             }
-            if (snapshot.openProjects.isEmpty()) Text("The workspace has no project yet. Create one on a computer.")
-            Text("Assignee (optional)", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = assignee == null, onClick = { pick(null) }, label = { Text("None") })
-                for (choice in ScreenStates.agentChoices(snapshot, project)) {
-                    FilterChip(selected = assignee == choice, onClick = { pick(choice) }, label = { Text(choice) })
-                }
-            }
-            SwitchRow(
-                label = "Start the agent now",
-                checked = assignee != null,
-                enabled = start != null,
-                onChange = { on -> pick(if (on) start else null) },
-            )
-            Text(
-                when {
-                    start == null -> "The project has no device. Add a device in the project settings on a computer."
-                    assignee != null -> "Assigns $assignee. It starts when its device gets the task."
-                    else -> "Off: the task waits in \u201cNeeds you: Assign task\u201d. AW never assigns a task alone."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = muted(),
+            if (snapshot.openProjects.isEmpty()) Text("Add a project first on a computer.")
+            ChoiceMenu(
+                label = "Parent task",
+                choices = NewTaskChoices.parentChoices(snapshot, project),
+                selected = parent,
+                onSelect = { parent = it },
             )
             Text("Test server", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,64 +140,33 @@ fun NewTaskScreen(
                     )
                 }
             }
-            ChoiceMenu(
-                label = "Parent task",
-                choices = NewTaskChoices.parentChoices(snapshot, project),
-                selected = parent,
-                onSelect = { parent = it },
-            )
             CredentialChips(NewTaskChoices.credentialNames(snapshot), credentials) { credentials = it }
-            SessionOptionsFields(shownOptions, { options = it }, projectMode, assignee, worktreeAvailable)
-        }
-        HorizontalDivider()
-        Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .widthIn(max = MaxContentWidth)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
-                Button(
-                    enabled = NewTaskDraft.canCreate(project, message, creating),
-                    onClick = {
-                        onCreate(
-                            NewTaskDraft(
-                                project = project.orEmpty(),
-                                firstMessage = message,
-                                assignee = assignee,
-                                testServer = testServer,
-                                credentials = credentials,
-                                parent = parent,
-                                sessionOptions = shownOptions,
-                                title = title,
-                            ),
-                        )
-                    },
-                ) { Text("Create task") }
+            FormSection("Agent session")
+            if (resolved != null) {
+                AgentSessionFields(resolved, projectMode, project, snapshot, { session = it }, startChoice = true)
             }
         }
-    }
-}
-
-/** A row with a label and a switch; the whole row toggles. */
-@Composable
-private fun SwitchRow(
-    label: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        ActionBar(onCancel) {
+            val start = resolved?.draft?.takeIf { it.start }
+            Button(
+                enabled = resolved != null && NewTaskDraft.canCreate(project, message, creating),
+                onClick = {
+                    onCreate(
+                        NewTaskDraft(
+                            project = project.orEmpty(),
+                            firstMessage = message,
+                            assignee = start?.assignee,
+                            testServer = testServer,
+                            credentials = credentials,
+                            parent = parent,
+                            sessionOptions = start?.options,
+                            sessionHost = start?.sessionStart()?.sessionHost,
+                            title = title,
+                        ),
+                    )
+                },
+            ) { Text("Create task") }
+        }
     }
 }
 
@@ -291,11 +241,6 @@ private fun CredentialChips(
             other = ""
         }) { Text("Add") }
     }
-    Text(
-        "Names only. The values stay encrypted on the implementing devices.",
-        style = MaterialTheme.typography.bodySmall,
-        color = muted(),
-    )
 }
 
 /**

@@ -23,6 +23,7 @@ import type {
   GateListQuery,
   Issue,
   Project,
+  SessionChoices,
   SessionInfo,
   SessionOptionsInput,
   StatusReply,
@@ -148,7 +149,8 @@ export interface CallMap extends SetupCallMap {
   sessions: { args: Record<string, never>; result: SessionInfo[] };
   createTask: { args: { ws: string; body: CreateTaskInput }; result: TaskWriteReply };
   editTask: { args: { ws: string; task: string; body: EditTaskInput }; result: TaskEditReply };
-  assignTask: {
+  /** A person starts a session of the task: `task.assigned` (openspec agent-session-link). */
+  startSession: {
     args: {
       ws: string;
       task: string;
@@ -158,6 +160,10 @@ export interface CallMap extends SetupCallMap {
     };
     result: TaskWriteReply;
   };
+  /** A person resumes the stopped session: `session.resume_requested`. */
+  resumeSession: { args: { ws: string; task: string; session: string }; result: TaskWriteReply };
+  /** The last session choices of a project. */
+  sessionChoices: { args: { ws: string; project: string }; result: SessionChoices };
   archiveTask: { args: { ws: string; task: string; stop?: boolean }; result: TaskWriteReply };
   unarchiveTask: { args: { ws: string; task: string }; result: TaskWriteReply };
   stopTaskSession: { args: { ws: string; task: string }; result: TaskWriteReply };
@@ -184,10 +190,18 @@ export interface CallMap extends SetupCallMap {
     result: { reply: string; card: InboxCard };
   };
   cardTask: {
-    args: Ws & { card: string; body: CardTaskInput };
+    args: Ws & {
+      card: string;
+      body: CardTaskInput & {
+        session_host?: "tmux" | "orca";
+        session_options?: SessionOptionsInput;
+      };
+    };
     result: { task: string; key: string; card: InboxCard };
   };
   inboxRun: { args: Ws; result: { ok: boolean } };
+  /** "Resume session" of a topic whose Inbox session stopped by itself: `inbox.session_requested`. */
+  inboxResumeTopic: { args: Ws & { source: string; topic: string }; result: { request: string } };
   sources: { args: Ws; result: InboxSource[] };
   setSource: { args: Ws & { source: string; body: SourceInput }; result: InboxSource };
   sourceConversations: { args: Ws & { source: string }; result: InboxConversation[] };
@@ -282,8 +296,7 @@ export type ConnectionState =
   | { state: "offline"; reason: string; attempt: number; retryAt: number | null };
 
 /** A command of the app menu, the Tray or a notification for the renderer. */
-export type AppCommand =
-  "new-task" | "new-session" | "sync-now" | { open: "task"; ws: string; task: string };
+export type AppCommand = "new-task" | "sync-now" | { open: "task"; ws: string; task: string };
 
 /** The API of `window.aw` (the preload bridge). */
 export interface AwBridge {

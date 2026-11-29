@@ -4,11 +4,11 @@
 |---|---|
 | Product | Agent Workspace (AW) |
 | Document | PRD |
-| Version | 0.13 (follows `principles.md`) |
-| Date | 2026-11-22 |
+| Version | 0.14 (follows `principles.md`) |
+| Date | 2026-11-29 |
 | Readers | Stakeholders, product manager, designers |
-| Status | For review. Section 13 lists the decisions for the owner. The owner's answers to Q1–Q5 and D6 are in `decisions/2026-11-22-task-model.md` §5. Section 14 lists the changes in v0.9 to v0.13. |
-| Related | `principles.md`, `workflow.md`, `decisions/2026-11-22-phases.md`, `decisions/2026-11-22-device-sync.md`, `decisions/2026-11-22-task-model.md`, `decisions/2026-11-23-manual-move.md`, `decisions/2026-11-22-relay-transport.md`, `architecture.md`, `phase-1.md`, `feasibility.md` |
+| Status | For review. Section 13 lists the decisions for the owner. The owner's answers to Q1–Q5 and D6 are in `decisions/2026-11-22-task-model.md` §5. Section 14 lists the changes in v0.9 to v0.14. |
+| Related | `principles.md`, `workflow.md`, `decisions/2026-11-22-phases.md`, `decisions/2026-11-22-device-sync.md`, `decisions/2026-11-22-task-model.md`, `decisions/2026-11-23-manual-move.md`, `decisions/2026-11-29-agent-session-link.md`, `decisions/2026-11-22-relay-transport.md`, `architecture.md`, `phase-1.md`, `feasibility.md` |
 | Prototypes | Destination: the clickable prototype v0.4 and later (all phases, mock data). Phase 1: a separate, simple prototype with the phase 1 scope only. |
 
 ## 1. Summary
@@ -25,7 +25,7 @@ AW ships in 3 phases (section 10). Phase 1 is one person, their own devices, Cla
 ## 2. Problem
 1. Agent work stops when the laptop closes.
 2. Agents forget between sessions. The human repeats the same facts.
-3. A usage limit, a reboot, a crash or a full context ends the session. Nobody restarts it until the human looks.
+3. A usage limit, a reboot, a crash or a full context ends the session. Nobody knows until the human looks.
 4. An agent can wait for hours on a terminal prompt that nobody sees.
 5. The human cannot see in one place, or on the phone, which agent waits for an answer, an approval or a test slot.
 6. Several agents use the same test resources at the same time, and tests fail.
@@ -37,10 +37,10 @@ Claude Code already gives Remote Control for one local session, background sessi
 | ID | Goal | Measure |
 |---|---|---|
 | G7 | Work continues while the laptop is closed (principle 2). | In a 24 h test with the laptop closed, ubuntu-01 finishes or reaches a gate on each task assigned to it. |
-| G8 | The work survives a forced reboot (principle 2). | Power off a device during 3 working sessions. AW resumes 3 of 3 within 2 minutes after the boot. 0 gates are lost. An AW update restarts 0 sessions. |
+| G8 | The work survives a forced reboot (principle 2). | Power off a device during 3 working sessions. Within 2 minutes after the boot, the phone shows 3 of 3 sessions as stopped with the cause "the device restarted". One tap on "Resume session" resumes each one. 0 gates are lost. An AW update restarts 0 sessions. |
 | G9 | Agents keep knowledge and use it again (principle 3). | Fewer than 5 % of agent questions get "Already in knowledge". The human undoes fewer than 10 % of learned entries. |
 | G10 | The human does each human action from the phone (principle 1). | With the laptop closed, a test user completes the task loop, a usage-limit choice, a sign-in renewal, a knowledge undo, a device approval and "Sync now" on the phone. |
-| G11 | AW asks only when a decision is necessary (principle 4). | Pauses that end alone send 0 pushes. More than 80 % of pauses end with no human action. |
+| G11 | AW asks only when a decision is necessary (principle 4). | Pauses that end alone send 0 pushes. Each stop that waits for the person sends 1 push with its cause. |
 | G12 | AW works with only the person's own devices (principle 5). | With no cloud account, a test user completes the task loop on the laptop and on a phone on the same LAN or Tailscale. Each missing feature shows its reason and its fix (table 8.5.1). |
 | G13 | All devices show the same data (principle 5). | A 7-day test with a laptop, ubuntu-01 and a phone gives 0 lost changes and the same board on each device. |
 | G15 | Each session gets the original words (principle 8). | Text typed in the terminal, an answer from the phone and each agent reply show word for word in `aw thread` on another device. |
@@ -78,11 +78,12 @@ Claude Code already gives Remote Control for one local session, background sessi
 | Thread | The original messages of a task, word for word: the first message, each human and agent message, questions, answers, gates and artifacts. A summary never replaces it. |
 | Credential | A project test account or an API key that a task uses. It is encrypted. Only local and remote devices get it. |
 | Workflow | The method that the agent follows, for example the skill `my-team:implement` or OpenSpec only. AW does not read it. |
-| Gate | A decision that only a human makes. Phase 1 gates: "Answer question", "Reply", "Approve proposal", "Assign task", "Approve command", "Approve result", "Approve knowledge change", "Approve device", "Continue after usage limit", "Take over terminal", "Fix a file". A workflow can open other gates with `aw gate`. The gate table in `workflow.md` section 3 is the canonical list. |
-| Agent | An agent runtime on one device, written `claude@ubuntu-01`. It has a credential owner, a maximum of parallel working sessions and an ordered queue. |
-| Session | One run of an agent on a task, with a Claude session id. It runs in a session host (tmux, Orca or a direct terminal) that survives an AW restart. A task has at most 1 running session. |
+| Gate | A decision that only a human makes. Phase 1 gates: "Answer question", "Reply", "Approve proposal", "Start session", "Resume session", "Approve command", "Approve result", "Approve knowledge change", "Approve device", "Take over terminal", "Fix a file". A workflow can open other gates with `aw gate`. The gate table in `workflow.md` section 3 is the canonical list. |
+| Agent | An agent runtime on one device, written `claude@ubuntu-01`. An agent plugin (phase 1: agent-claude, label "Claude Code") describes its label, its options and its link fields. It has a credential owner, a maximum of parallel working sessions and an ordered queue. |
+| Session | One run of an agent on a task, or the Inbox session of a topic. It runs in a session host (tmux, Orca or a direct terminal) that survives an AW restart. Only a person starts, resumes or stops it ("Start session", "Resume session", "Stop"). A task has at most 1 current session, and each Inbox topic has at most 1 Inbox session. The UI section of its fields is "Agent session". |
 | awd | The AW service on each computer. It runs the agents, the session host and the sync engine. Agents use it through the `aw` CLI or its MCP server. The desktop app uses it through a local socket. |
-| Session host | The program that keeps a session alive: tmux (default, the plain Claude Code CLI) or Orca, when the person turned on host-orca on that device. |
+| Session host | The program that keeps a session alive: tmux (default, the plain Claude Code CLI) or Orca, when the person turned on host-orca on that device. A host plugin describes it. The UI field is "Runs in". |
+| Session link | The values that name a session in the agent and in the session host: `agent_ref` (Claude: the session id and the name) and `host_ref` (tmux: the window and the pane; Orca: the worktree, the terminal and the Orca session). The plugins fill them in `session.started` and `session.linked`. |
 | Main device (role local) | The local device where the user installs AW first, for example the MacBook Pro. It creates tasks and implements. |
 | Remote device (role remote) | An optional computer, for example ubuntu-01 or mac-mini-lab. It implements by default, also while the laptop is closed. Its agents create tasks too. |
 | Phone (role mobile) | The Android app, for example on a Pixel 9. A remote control with its own copy of the data. It creates tasks and runs no agents. |
@@ -116,7 +117,7 @@ Phase 2 adds People, members, Send, sources, subscriptions, signals, your relay 
 
 ### 7.3 A task from the first message to Done
 1. On the Pixel 9, the human selects the project billing-api. The human writes the first message `/my-team:implement Add a rate limit to the public API`, and selects the test server `k3d` and the credential `staging-api-key`. The task gets the key AW-12.
-2. The human assigns the task to `claude@ubuntu-01` in the same form. Without an assignee, the task waits at "Needs you: assign", because AW never assigns a task alone (TSK-26).
+2. In the section "Agent session" of the same form, the human keeps "Start a session now" with Claude Code on ubuntu-01. With "Do not start a session", the task waits at "Needs you: start a session", because AW never starts a session alone (TSK-26).
 3. ubuntu-01 starts the session with the first message as is. The agent asks "Which limit per client?" with its own question tool. AW turns it into the gate "Answer question" and sends a push. The MacBook Pro shows a notification with one action per option; a click opens the task.
 4. The human answers on the phone. The card shows "Not synced" until ubuntu-01 has the answer. ubuntu-01 uses the first answer, delivers it as the next input and writes "resolved". A later answer becomes a comment.
 5. The agent sends the proposal. The phone shows the push "AW-12 · Approve proposal · v2". The human approves it. The thread keeps each message word for word.
@@ -128,8 +129,8 @@ When the phone cannot reach ubuntu-01, the card shows "Not synced · ubuntu-01 n
 ### 7.4 Close the laptop for the night
 1. At 23:00, `claude@macbook-pro` works on AW-21. `claude@ubuntu-01` has 2 working sessions and 3 queued tasks.
 2. The human selects "Sync". The app shows "Synced 3 s ago". The human closes the laptop.
-3. The phone shows "AW-21 · Paused: MacBook Pro is asleep." with the action "Assign to another device…". AW suggests no device and moves nothing by itself (`decisions/2026-11-23-manual-move.md`).
-4. The human selects the action and `claude@ubuntu-01`. ubuntu-01 claims the task and starts a new session from the branch `aw/AW-21` (decision D10). Its first input holds the first message and the approved proposal.
+3. The phone shows "AW-21 · Paused: MacBook Pro is asleep." with the action "Start new session…". AW suggests no device and moves nothing by itself (`decisions/2026-11-23-manual-move.md`).
+4. The human selects the action and the device ubuntu-01. ubuntu-01 claims the task and starts a new session from the branch `aw/AW-21` (decision D10). Its first input holds the first message and the approved proposal.
 5. ubuntu-01 works all night. Each gate reaches the phone as in journey 7.3.
 6. At 08:00, the laptop wakes. Its old session sees the newer claim and stops. AW pushes its unpushed work as a branch (CNT-27). Home shows "While you were away: 6 tasks done, 1 needs you, agents learned 5 things".
 
@@ -161,7 +162,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 | TSK-14 | A task created from a GitHub issue (P1), a Linear ticket or a Google Doc (P2) must keep a link to its source. | P1 / P2 |
 | TSK-15 | A queued task must show its position and its agent, for example "Queued · 2nd for claude@ubuntu-01". | P1 |
 | TSK-16 | Each device creates task keys with no other device online. On a collision, the task of the higher-priority device (local > remote > mobile) keeps the key. The other task gets the next free number, and its thread shows the change. Folders and links use the internal id. | P1 |
-| TSK-17, TSK-26 | Agents on local and remote devices can create tasks and subtasks. A task with no assignee, from a human or an agent, must show "Needs you: assign" (gate "Assign task"). AW never assigns it alone. The only exception is the project switch "Assign new subtasks to the default device", off by default. | P1 |
+| TSK-17, TSK-26 | Agents on local and remote devices can create tasks and subtasks. A task with no assignee, from a human or an agent, must show "Needs you: start a session" (gate "Start session"). AW never assigns it and never starts a session alone. An agent never sets an assignee: `task_create` ignores it (`decisions/2026-11-29-agent-session-link.md`). | P1 |
 | TSK-27 | A subtask must start at Ready with the approved proposal of its parent. The agent can copy fields from the parent: proposal, test server, credential names, links. Its workflow can still open "Approve proposal" for its own proposal. | P1 |
 
 ### 8.2 Continuity (principle 2)
@@ -171,19 +172,19 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 |---|---|---|
 | CNT-01 | awd must run as a service that restarts after a crash. On a remote device it starts at boot with no user login. On the laptop it starts at login. awd supervises both processes of the sync engine and restarts them. | P1 |
 | CNT-02 | Each session must run in a session host that survives an awd restart or update. tmux runs in its own service. After an awd restart, AW connects to the sessions again, and no session restarts. | P1 |
-| CNT-04 | After a crash or a reboot, AW must stop the whole process group of the old session, by its exact process ids. Then it resumes with the same session id, the same launch settings and a message that names the interrupted step. It never turns on a bypass permission mode silently. | P1 |
-| CNT-06 | After a resume, AW must write in the thread "ubuntu-01 restarted at 03:12. AW resumed the session at 03:13." Device health shows "Sessions resumed 3/3". | P1 |
-| CNT-08, CNT-09 | AW must keep a copy of each session transcript on the owner device, so a session resumes after Claude Code deletes old transcripts (30 days by default). When a resume fails 2 times, AW must start a new session with a handoff. When that fails too, AW opens the gate "Take over terminal" with a push. | P1 |
-| CNT-10 | Each stop must be a Paused state with a cause, a next step and a time when known. Only pauses that cannot continue alone go to the Inbox with a push. | P1 |
-| CNT-11, CNT-12 | AW must read the plan usage of each Claude login from Claude Code status data, never from credentials. At a usage limit, AW must pause all sessions of that login and resume them at the reset time. Claude Code continues by itself when it can. | P1 |
-| CNT-13, CNT-14 | After 3 automatic continues in one session, AW must open the gate "Continue after usage limit". At a weekly limit, AW must create one Inbox item per login with 3 choices: Wait, Turn on usage credits, Switch this agent to an API key. | P1 |
+| CNT-04 | After a crash or a reboot, AW must stop the whole process group of the old session, by its exact process ids. It writes `session.ended {reason: crashed}` with the cause, sends one push and opens no window. Only "Resume session" of a person resumes the session, with the same session id, the same launch settings and a message that names the interrupted step. It never turns on a bypass permission mode silently. | P1 |
+| CNT-06 | After a reboot, the task must show "Session stopped on ubuntu-01: the device restarted" with "Resume session". After the resume of a person, the thread has `session.resumed`. | P1 |
+| CNT-08, CNT-09 | AW must keep a copy of each session transcript on the owner device, so a session resumes after Claude Code deletes old transcripts (30 days by default). When a resume of a person finds no transcript, AW starts the session with the same session id, the first input and a note about the lost conversation. When a resume fails, AW opens the gate "Take over terminal" with a push. | P1 |
+| CNT-10 | Each stop must be a Paused state or a stopped session with a cause, a next step and a time when known. Each stop that waits for the person goes to Tasks › Needs you with a push. | P1 |
+| CNT-11, CNT-12 | AW must read the plan usage of each Claude login from Claude Code status data, never from credentials. At a usage limit, the task must get a pause with the reset time. AW sends no text and no key to the session. At the reset time, AW sends one push, and the task shows "Resume session". Claude Code continues by itself when it can; then AW writes `task.resumed`. | P1 |
+| CNT-13, CNT-14 | AW sends no automatic continue, so the gate "Continue after usage limit" is removed (`decisions/2026-11-29-agent-session-link.md`). At a weekly limit, AW must create one Inbox item per login with 3 choices: Wait, Turn on usage credits, Switch this agent to an API key. | P1 |
 | CNT-15 | AW must start no queued task on a login above 90 % of the 5-hour window. The user can change the value. | P1 |
 | CNT-16, CNT-17 | Each agent must have a maximum of working sessions (default 2) and a queue that the user reorders on the phone. A session at a gate or paused does not count. A session that comes back continues at once. | P1 |
-| CNT-18 | A queued task must start only from a human action or from a rule of the credential owner. | P1 |
-| CNT-19 | A running session that is not at a gate must show "No recent update" when no hook event came for 2 minutes. Other devices add at least 8 s for the sync delay. After 15 minutes, AW checks the process and resumes the session when the process is dead. | P1 |
+| CNT-18 | A queued task must start only after a person started its session. The queue then starts it when the agent has a free place. | P1 |
+| CNT-19 | A running session that is not at a gate must show "No recent update" when no hook event came for 2 minutes. Other devices add at least 8 s for the sync delay. When the process of the session is dead, AW stops the session with the cause and a push (CNT-04). | P1 |
 | CNT-20 | A permission request must go to the AW rules first. An unmatched request becomes the gate "Approve command" with the command, the folder, the effect and a unique request id. Each answer names that id. | P1 |
 | CNT-21 | The agent waits up to 120 s for the answer (decision D6). Then it gets "no". A deny also goes to the agent as the next input of the human. A late "Allow" becomes a one-time approval for that exact request id. | P1 |
-| CNT-23 | After each context compaction, AW must give the task context again and write "Context compacted at 14:20". When a compaction fails, AW starts a new session with a handoff. | P1 |
+| CNT-23 | After each context compaction, AW must give the task context again and write "Context compacted at 14:20". After a failed compaction, AW starts no new session by itself (AGT-20). | P1 |
 | CNT-24 | AW must check each Claude login once per hour and push 3 days before it ends. An ended login shows "Paused: login expired" with "Sign in", which opens the device terminal. | P1 |
 | CNT-26 | Home must show the health of each device: online or last seen, uptime, sessions (working, paused, queued), login end date, plan usage with a projection, disk and last sync. | P1 |
 | CNT-27 | When a laptop wakes after the human moved its task to another device, AW must push the unpushed work of the laptop as the branch `aw/<key>-<device>-<time>`. It writes a thread comment (`comment.added`) and never drops the work. | P1 |
@@ -191,15 +192,17 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 ### 8.3 Agents and sessions
 | ID | Requirement | Phase |
 |---|---|---|
-| AGT-01, AGT-02 | The assignee must be one agent on one device (`agent@device`). The human selects it (TSK-26). The picker shows each agent's queue length, and the reason for a sleeping device. | P1 |
-| AGT-03 | Each running task must link to exactly one session: the Claude session id and the window in the session host. A claim with an epoch names the session that runs. A session with a lower epoch stops and shows "Moved to ubuntu-01". | P1 |
-| AGT-04 | The user must create a new session with 6 fields: agent, session host (AGT-19), context (the thread and the approved proposal, or fresh), work folder (new worktree or checkout), permission mode, first message. | P1 |
-| AGT-06, AGT-07 | A change of assignee must ask for confirmation and keep the proposal, the thread and the branch. When a device sleeps or goes offline, only its own sessions pause, for example "Paused: MacBook Pro is asleep." The task waits; AW never changes the agent or the device by itself. A paused task offers the human action "Assign to another device…" (a change of assignee). | P1 |
+| AGT-01, AGT-02 | The assignee must be one agent on one device (`agent@device`). A person selects it in the section "Agent session" (TSK-26). The picker shows each agent's queue length, and the reason for a sleeping device. | P1 |
+| AGT-03 | Each task must link to at most one current session with its session link: `agent_ref` (the Claude session id and the name) and `host_ref` (the window in the session host). The Session tab keeps the older sessions. A claim with an epoch names the session that runs. A session with a lower epoch stops and shows "Moved to ubuntu-01". | P1 |
+| AGT-04 | A person must start a session with the section "Agent session": agent, device, Runs in (AGT-19), Work in (a new worktree, the checkout or another folder), permission mode and the options of the agent plugin. New task, the Inbox card "Create task" and Start session have it, with the last choices of the project. The main button has a fixed label. | P1 |
+| AGT-06, AGT-07 | A change of assignee must ask for confirmation and keep the proposal, the thread and the branch. When a device sleeps or goes offline, only its own sessions pause, for example "Paused: MacBook Pro is asleep." The task waits; AW never changes the agent or the device by itself. A paused or stopped task offers the human action "Start new session…", where the person can select another device (a change of assignee). | P1 |
 | AGT-08 | The user must open the terminal of a session, take control of the input and give it back. The desktop gives full takeover. The phone shows the terminal and sends free text as the next input. | P1 |
 | AGT-17 | AW must deliver each answer and each human message to the session only when no dialog is open: one paste, then one Enter. A hook confirms each delivery id. Without a confirmation, AW retries, then shows "Answer not delivered". | P1 |
 | AGT-18 | A session must start with no hidden dialog. AW trusts the worktree before the start and allows the `aw` commands. A fixed launcher reads the first message from a file. | P1 |
 | AGT-10 | AW must create agents in 2 session hosts: tmux (default, the plain Claude Code CLI) and Orca, when the person turned on host-orca on that device. Orca is an optional plugin, off by default, and AW works fully without it. Both hosts are tested in phase 1. A direct terminal is the fallback when tmux is missing. AW reads the agent output from the hooks and the transcript, never from the screen of the session host. | P1 |
-| AGT-19 | "New session" and each device binding of a project must have the choice "Session host": tmux (default) or Orca. Orca shows only on a device where the person turned on host-orca in Settings and the setup check found Orca 1.4.257 or later. A running session keeps its host. | P1 |
+| AGT-19 | The section "Agent session" and each device binding of a project must have the choice "Runs in" (the session host): tmux (default) or Orca. Orca shows only on a device where the person turned on host-orca in Settings and the setup check found Orca 1.4.257 or later. A running session keeps its host. | P1 |
+| AGT-20 | Only a person must start, resume or stop a session: a person `task.assigned` (or `task.created` with an assignee), `session.resume_requested` or `session.stop_requested`. AW never starts, resumes, continues, retries or nudges an agent by itself. The MCP server has no tool that starts a session (`decisions/2026-11-29-agent-session-link.md`). | P1 |
+| AGT-21 | Each agent plugin and host plugin must describe itself (`describe()`): the label, the options and the link fields. Device health reports the agents and the hosts of each device. The apps show only the agents, hosts and options that the selected device reports. | P1 |
 | AGT-11 | AW must start the user's own copy of Claude Code in terminal mode. The user signs in on Anthropic's own page. AW never reads, stores or forwards sign-in data or API keys. | P1 |
 | AGT-12 | Each agent must show its version, its Claude credential, its credential owner and its session host, for example "claude@ubuntu-01 · Max · tmux". | P1 |
 | AGT-14 | Setup must say: "A plan has a 5-hour limit and a weekly limit. One agent that works day and night uses more than a Pro or Max plan gives. For heavy 24/7 work, use an API key." | P1 |
@@ -221,7 +224,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 |---|---|
 | Task state and gate result | Only the owner device. "Move to" (a human change of assignee) gives the task to another device. The old device stops its session when it sees the new assignee. |
 | Task claim | The device of the assignee writes a claim with an epoch when it starts or resumes the session. A claim from another device does not count. Only the session of the highest epoch runs. |
-| Assignee | A human on any device. AW never assigns a task alone, except with the project switch for subtasks. |
+| Assignee | A person on any device. AW never assigns a task alone, and an agent event never sets an assignee. |
 | Gate answer | Any device. The owner device uses the first answer and writes "resolved". A later answer becomes a comment. |
 | Message, comment | Any device. Only added, never changed. |
 | Title, priority, and the first message until the first session starts | Any device. The newest edit wins, per field. |
@@ -269,7 +272,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 | DEV-10, DEV-11 | The setup check (`aw doctor`) must check the service, the session host, the Claude login, disk, clock, the sync engine and the reach of each device. On macOS it also checks sleep, power restart and FileVault. Each failure shows a fix. | P1 |
 | DEV-13, DEV-15 | When no remote device exists, AW must show an offer that the user can dismiss: "Add a remote device: agents keep working while this laptop is closed." A remote device joins with its own agents and test slots. | P1 |
 | RMT-01 | The phone app and the desktop app must be remote controls. The phone runs no agents. Closing an app stops no work. | P1 |
-| RMT-02 | The phone app must do each phase 1 human action. Screens: Inbox, all phase 1 gates, push, task list, new task, new session, queue order. Also: device health, sync state, "Sync now", the terminal view with free text input, add or replace a credential. Also: knowledge history with Undo, "Approve device" and "Revoke device". | P1 |
+| RMT-02 | The phone app must do each phase 1 human action. Screens: Inbox, all phase 1 gates, push, task list, new task, start, resume and stop of a session, queue order. Also: device health, sync state, "Sync now", the terminal view with free text input, add or replace a credential. Also: knowledge history with Undo, "Approve device" and "Revoke device". | P1 |
 | RMT-04 | The desktop app must be the window of awd on the same computer. The Electron main process talks only to the local awd, over a Unix socket, never a network port. awd connects to other devices. The app shows the work of all paired devices and gives full terminal takeover. | P1 |
 | RMT-09 | Both apps must use Material components: the desktop app uses React with MUI, and the Android app uses Material 3. The desktop app follows `design.md`: a dense, quiet Mac look with one accent, bundled fonts and a native macOS window, in the layout of the prototype. | P1 |
 | RMT-10 | The Android app must have one responsive layout for phones, foldables (folded, unfolded, tabletop) and Samsung DeX windows. The width of the window selects the layout, not the device. A narrow window shows one pane and a bottom bar. A wide window shows a side rail, and the list and the detail side by side, for example the Inbox and the open gate. A task opens as the task page, the same page as on the desktop (decision `2026-11-25-task-page`). A fold, an unfold or a window resize keeps the open item and the typed text. Each screen works with a mouse and a keyboard: hover, right-click menus, shortcuts and a visible focus. | P1 |
@@ -282,7 +285,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 |---|---|---|
 | INB-01 | Tasks › Needs you must collect all items that need the human. P1: gates, pauses that need the human, the daily digest, schema errors, credentials to rotate and sync problems. P2: shares, connection requests, stopped sources. The Inbox shows the cards of the incoming messages (decision `2026-11-27-inbox-and-tasks`). | P1 / P2 |
 | INB-02 to INB-04 | Each item must name the reason, for example "Approve proposal". The user acts on it inside the Inbox, marks it as done or snoozes it. It comes back on new activity. | P1 |
-| INB-05 | The phone gets a push only when the human must act, when work finished, or when work stopped and cannot continue alone. | P1 |
+| INB-05 | The phone gets a push only when the human must act, when work finished, or when work stopped and waits for the person. | P1 |
 | INB-07 to INB-09 | The notification center must have the tabs All, Unread and Errors. AW groups items with the same cause, for example one usage-limit item per login. After an absence, Home must show a summary, for example "While you were away: 6 tasks done, 1 needs you, agents learned 5 things". | P1 |
 | INB-10 | Push is required in phase 1. The owner device of a gate sends a standard Web Push (VAPID keys, encrypted content) through the UnifiedPush embedded FCM distributor, with no AW server. Fallback: the person's own ntfy server. A spike comes before the phone release. | P1 |
 | INB-11, INB-12 | Without a push path, the phone gets alerts only while the app is open, and Settings say so. The push must hold an encrypted preview: the task key, the gate and one line. The phone then syncs and shows the full gate card. | P1 |
@@ -326,7 +329,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 | PPL-01 to PPL-03, PPL-12, PPL-14 | The user connects with other AW users by a one-time invite and a safety code. A share has View, Comment or Edit and uses a peer link with scoped access. An unreachable side shows "Paused: Person B is not reachable". | P2 |
 | PPL-04, PPL-08 to PPL-11 | On a plan agent, only the credential owner starts sessions, sends input, takes over the terminal and answers gates. Other People create tasks and comment. API-key input is off by default. Each session header names the credential owner. | P2 |
 | PPL-05 to PPL-07 | Send to a person, GitHub, Linear, Google Drive, a Markdown file, Mattermost or WhatsApp, with a preview. A send to Linear uses the description template (TSK-23). AW records each send. | P2 |
-| SIG-01 to SIG-11 | Sources collect messages. P1: Mattermost, collected by one computer and sorted by a triage session into Inbox cards (Action, Question, Info) with a suggested task or answer (decision `2026-11-27-inbox-and-tasks`). P2: WhatsApp, GitHub and Linear, and knowledge from Info cards. | P1 / P2 |
+| SIG-01 to SIG-11 | Sources collect messages. P1: Mattermost, collected by one computer and sorted by one Inbox session for each topic into Inbox cards (Action, Question, Info) with a suggested task or answer (decision `2026-11-27-inbox-and-tasks`). Only a person starts or stops a topic session, in Sources. A topic session that stops by itself waits with its cause until a person selects "Resume session" in Sources or the phone Inbox (`decisions/2026-11-29-agent-session-link.md`). P2: WhatsApp, GitHub and Linear, and knowledge from Info cards. | P1 / P2 |
 | RMT-03, INB-06, PLG-01, PLG-02 | The phone does each P2 human action and shows an ongoing notification per task. A plugin marketplace shows the permissions of each plugin. | P2 |
 
 ### 8.11 Phase 3
@@ -347,7 +350,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 | NFR-05 | Accessibility: WCAG 2.2 AA for the desktop app, with keyboard use and a non-drag alternative. |
 | NFR-06 | Security: device keys stay on the device. A revoke takes effect within 10 s on online devices. No secret goes into a synced file in clear text. Text from a task, for example the first message, never goes into a shell command line. The MCP server accepts only loopback requests with a valid session token. |
 | NFR-08 | Platforms: macOS and Linux for the main device and remote devices. Android 10 or later for the phone, with the same app on foldables, tablets and Samsung DeX, in any orientation and window size (RMT-10). macOS first for the desktop app, in any window size (RMT-11). |
-| NFR-09, NFR-12 | Continuity: an awd restart or update stops 0 sessions. awd restarts within 10 s after a crash. AW resumes sessions within 2 minutes after awd starts. Freshness (NFR-12): with no fresh evidence for 2 minutes, AW shows "No recent update", never "Working" (CNT-19). |
+| NFR-09, NFR-12 | Continuity: an awd restart or update stops 0 sessions. awd restarts within 10 s after a crash. Within 2 minutes after awd starts, AW adopts each live session and shows each dead session as stopped with its cause. Freshness (NFR-12): with no fresh evidence for 2 minutes, AW shows "No recent update", never "Working" (CNT-19). |
 | NFR-13 | Vendor terms: AW never modifies, bundles or wraps Claude Code and never hides one of its sign-in methods. AW names never contain "Claude Code". |
 
 ## 10. Release plan
@@ -358,7 +361,7 @@ In:
 - **Work:** workspaces, projects with GitHub links, tasks with first message, proposal, test server and credentials, board, list, Inbox, the task loop with gates.
 - **Agents:** Claude Code in terminal mode with the user's own `claude`, in tmux (default) or in Orca where the person turned it on, the agent queue, safe delivery of answers, one session per task.
 - **Agent interface:** the `aw` CLI and the MCP server (Streamable HTTP) with the same primitives.
-- **Continuity:** resume after a reboot, a crash or an update, usage limits, login checks, Paused with a cause.
+- **Continuity:** no session stops at an update; a stop with its cause and a push after a reboot, a crash, a usage limit or an agent error; a one-tap "Resume session"; login checks, Paused with a cause.
 - **Knowledge, test slots, rules, the `aw` CLI and the skill.**
 - **Devices:** the main device, optional remote devices, an Android phone, pairing that sets up the sync.
 - **Data:** YAML and JSON Lines files with schemas, the local index, schema errors in the Inbox.
@@ -378,9 +381,9 @@ Phase 1 uses the final data model, module boundaries and interfaces: the sync tr
 ## 11. Risks
 | Risk | Effect | Mitigation |
 |---|---|---|
-| Anthropic's consumer terms forbid access "through automated or non-human means". AW starts queued tasks and resumes sessions on a plan. | Anthropic could limit this use. | Decision D5. Use interactive Claude Code and its automatic continue. Keep CNT-13, CNT-18 and 2 sessions per agent. Recommend an API key for heavy 24/7 work. |
-| One agent that works day and night uses more than a Pro or Max plan gives. A login has a fixed end date. | Work pauses for hours or days. | Resume at the reset time. Show usage and a projection. Check the login every hour and push 3 days before. |
-| Unattended resume fails: a dialog, the 30-day transcript cleanup, lost launch settings. | A session does not continue after a reboot. | Trust the worktree before the start. Keep transcript copies. Store the launch settings. Then a handoff, then "Take over terminal". |
+| Anthropic's consumer terms forbid access "through automated or non-human means". AW starts queued tasks on a plan after a person start. | Anthropic could limit this use. | Decision D5. Only a person starts or resumes a session (AGT-20). Use interactive Claude Code and its automatic continue. Keep CNT-18 and 2 sessions per agent. Recommend an API key for heavy 24/7 work. |
+| One agent that works day and night uses more than a Pro or Max plan gives. A login has a fixed end date. | Work pauses for hours or days. | A push at the reset time, then "Resume session". Show usage and a projection. Check the login every hour and push 3 days before. |
+| A resume fails: a dialog, the 30-day transcript cleanup, lost launch settings. | A session does not continue after "Resume session". | Trust the worktree before the start. Keep transcript copies. Store the launch settings. Then "Take over terminal". |
 | The agent asks in the terminal, or an answer arrives while a dialog is open. | The session waits with no gate, or the answer selects a wrong option. | Terminal questions become gates (TSK-25). Safe delivery with a confirmed delivery id (AGT-17). |
 | Two devices run a session for the same task after a move. | Two sessions push to the same branch. | A claim with an epoch (AGT-03). The laptop keeps its unpushed work as a branch (CNT-27). |
 | A laptop-only user loses the laptop, or the phone cannot sync while the laptop sleeps. | The workspace is lost, or the phone shows old data. | Say so plainly (table 8.5.1, journey 7.4). Offer "Add a remote device". P2 adds R2. |
@@ -411,12 +414,12 @@ This is the master list. `architecture.md` and `feasibility.md` use the same D-n
 | D2 | Schedules are in phase 3. A simple "Repeat this task" rule could come in phase 2. | Open. |
 | D3 | Agents write learned knowledge directly, with history and Undo. Rules, locked files and shared knowledge still need approval. | Accept. One daily digest, no push by default. |
 | D4 | Opt-in offline alert in your own relay. The relay keeps the last-seen time and the push subscription. | Phase 2, off by default. |
-| D5 | AW starts queued tasks and resumes sessions on a plan with no human typing. | Accept with CNT-12, CNT-13, CNT-15, CNT-16, CNT-18 and the API-key advice. |
+| D5 | AW starts queued tasks and resumes sessions on a plan with no human typing. | Accept with CNT-12, CNT-15, CNT-16, CNT-18 and the API-key advice. Changed by `decisions/2026-11-29-agent-session-link.md`: only a person starts or resumes a session. |
 | D6 | Timeout of the "Approve command" gate. | Accepted: 120 s, then deny. A late "Allow" becomes a one-time approval for that request id (task-model §5.6). |
 | D7 | Allow `claude setup-token` for a headless Mac mini. AW never reads the token. | Allow as an advanced option. |
 | D8 | On a plan agent, only the credential owner drives the sessions. | Accept (phase 2, when People exist). |
 | D9 | Platforms. | Main device: macOS or Linux. Remote device: Linux first, macOS with the setup check. |
-| D10 | At each stop of a laptop session, AW pushes the work branch `aw/<task-key>` to the project remote. A move by the human ("Assign to another device…") continues from it. | Accept. On by default for laptops. Work that was not pushed before a move: CNT-27 (task-model §5.5). |
+| D10 | At each stop of a laptop session, AW pushes the work branch `aw/<task-key>` to the project remote. A move by the human ("Start new session…" on another device) continues from it. | Accept. On by default for laptops. Work that was not pushed before a move: CNT-27 (task-model §5.5). |
 | D11 | The master key lives only in the desktop app on the main device, on the phone and in the recovery phrase. It signs the device list. | Accept. It is never in a synced file or on a remote device. |
 | D12 | Push: the owner device sends Web Push (VAPID, RFC 8291) through UnifiedPush with the embedded FCM distributor in the official app. Fallback: the person's own ntfy server. | Accepted: required in phase 1, after a spike on a real phone (task-model §5.4). |
 | D13 | Handles resolve on the person's own relay. No central directory. | Accept. Phase 3. |
@@ -437,9 +440,10 @@ This is the master list. `architecture.md` and `feasibility.md` use the same D-n
 
 The owner's answers to the questions Q1–Q5 of the verification are in `decisions/2026-11-22-task-model.md` §5.
 
-## 14. Changes in v0.9 to v0.13
+## 14. Changes in v0.9 to v0.14
 | Version | Change |
 |---|---|
+| v0.14 | Agent session link (`decisions/2026-11-29-agent-session-link.md`): only a person starts, resumes or stops a session (AGT-20). A stop shows its cause and sends a push; "Resume session" resumes it. The gate "Assign task" is now "Start session"; the gate "Continue after usage limit", the nudge and the subtask switch are removed. Agent and host plugins describe themselves (AGT-21). New term "Session link" (G8, G11, TSK-26, CNT-04 to CNT-23, AGT-03, AGT-04, AGT-06, AGT-19, journeys 7.3 and 7.4, D5, D10). |
 | v0.13 | Manual move (`decisions/2026-11-23-manual-move.md`): AW never changes the agent or the device of a task. Removed: the gate "Continue on another device", the move of queued tasks after 10 min offline, the "Close laptop" flow. A paused task offers "Assign to another device…"; the desktop button is "Sync" (AGT-06, AGT-07, DEV-05, SYN-04, journey 7.4, D10). |
 | v0.12 | Section 13 lists 6 new decisions for the owner (D22 to D27): libraries, the router, the library exceptions, two panes at medium width and the languages. |
 | v0.11 | Screen sizes: one responsive layout for the Android app on phones, foldables and Samsung DeX, with a mouse and a keyboard (RMT-10), and a desktop layout from a narrow window to a wide screen (RMT-11). NFR-08, the release plan and a new risk (no DeX emulator) name them. |

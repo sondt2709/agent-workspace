@@ -91,7 +91,11 @@ interface Body {
 }
 
 /** A bridge with a stored source that each save changes, and the bodies of the saves. */
-function stored(start: Record<string, unknown> = PLAN) {
+function stored(
+  start: Record<string, unknown> = PLAN,
+  sessions: { topic: string; state: string; cause: string | null }[] = [],
+  extra: Record<string, unknown> = {},
+) {
   let value = { ...SOURCE, ...structuredClone(start) };
   let n = 1;
   const bodies: Body[] = [];
@@ -106,6 +110,7 @@ function stored(start: Record<string, unknown> = PLAN) {
         waiting: 2,
         triage: "running",
         error: null,
+        sessions: sessions.map((x) => ({ waiting: 0, last_batch_at: null, ...x })),
       },
       user: { id: "u1", username: "alex" },
     }),
@@ -121,6 +126,7 @@ function stored(start: Record<string, unknown> = PLAN) {
       value = { ...value, ...structuredClone(args.body), configured: { ...ref, event: `e${n}` } };
       return value;
     },
+    ...extra,
   });
   renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
   return bodies;
@@ -220,6 +226,33 @@ describe("Sources page", () => {
     await userEvent.click(within(await block("Billing")).getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(byId(bodies[1]!, "billing").session.paused).toBe(true);
+  });
+
+  // Openspec agent-session-link: a session that stopped by itself waits for a person Resume.
+  it("shows a session that stopped by itself with its cause, and resumes it on Resume session", async () => {
+    const resumed: unknown[] = [];
+    const bodies = stored(
+      PLAN,
+      [{ topic: "billing", state: "crashed", cause: "The agent process of the session exited" }],
+      {
+        inboxResumeTopic: (args: unknown) => {
+          resumed.push(args);
+          return { request: "r1" };
+        },
+      },
+    );
+    const billing = await block("Billing");
+    await within(billing).findByText("Session stopped: The agent process of the session exited");
+    expect(within(billing).getByText("Stopped")).toBeTruthy();
+    await userEvent.click(within(billing).getByRole("button", { name: "Resume session" }));
+    await waitFor(() =>
+      expect(resumed).toEqual([{ ws: "ws-1", source: "mattermost", topic: "billing" }]),
+    );
+    // Resume writes no configuration; the other topics show no Resume.
+    expect(bodies).toEqual([]);
+    expect(
+      within(await block("Direct messages")).queryByRole("button", { name: "Resume session" }),
+    ).toBeNull();
   });
 
   it("adds a topic with 2 projects and the mentions, stopped, with the schedule of the source", async () => {

@@ -61,6 +61,8 @@ export const keys = {
   devices: (ws: string) => ["aw", "ws", ws, "devices"] as const,
   presence: (ws: string) => ["aw", "ws", ws, "presence"] as const,
   sessionHosts: (ws: string) => ["aw", "ws", ws, "session-hosts"] as const,
+  sessionChoices: (ws: string, project: string) =>
+    ["aw", "ws", ws, "session-choices", project] as const,
   queues: (ws: string) => ["aw", "ws", ws, "queues"] as const,
   credentials: (ws: string) => ["aw", "ws", ws, "credentials"] as const,
   issues: (ws: string) => ["aw", "ws", ws, "issues"] as const,
@@ -295,7 +297,8 @@ export const useAnswerGate = (ws: string, task: string) =>
     () => task,
   );
 
-export const useAssignTask = (ws: string) =>
+/** A person starts a session of a task: `task.assigned` (openspec agent-session-link). */
+export const useStartSession = (ws: string) =>
   useTaskWrite(
     ws,
     (args: {
@@ -303,7 +306,15 @@ export const useAssignTask = (ws: string) =>
       assignee: string;
       session_host?: "tmux" | "orca";
       session_options?: SessionOptionsInput;
-    }) => call("assignTask", { ws, ...args }),
+    }) => call("startSession", { ws, ...args }),
+    (args) => args.task,
+  );
+
+/** A person resumes the stopped session of a task: `session.resume_requested`. */
+export const useResumeSession = (ws: string) =>
+  useTaskWrite(
+    ws,
+    (args: { task: string; session: string }) => call("resumeSession", { ws, ...args }),
     (args) => args.task,
   );
 
@@ -415,6 +426,19 @@ export const useSessionHosts = (ws: string | undefined) =>
     queryKey: keys.sessionHosts(ws ?? ""),
     queryFn: () => call("sessionHosts", { ws: ws! }),
     enabled: !!ws,
+  });
+
+/**
+ * The last session choices of a project (openspec agent-session-link). Each dialog reads them again
+ * when it opens: the last task of the project may be new.
+ */
+export const useSessionChoices = (ws: string | undefined, project: string | null | undefined) =>
+  useQuery({
+    queryKey: keys.sessionChoices(ws ?? "", project ?? ""),
+    queryFn: () => call("sessionChoices", { ws: ws!, project: project! }),
+    enabled: !!ws && !!project,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
 export const useCredentials = (ws: string | undefined) =>

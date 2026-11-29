@@ -78,6 +78,8 @@ function view(gates: GateView[], session: string | null = S1, state = "running")
             name: null,
             terminal: null,
             pid: null,
+            agent_ref: null,
+            host_ref: null,
           },
   };
 }

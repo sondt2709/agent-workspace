@@ -2,12 +2,14 @@
 // Objects are loose: a reader keeps the fields of a newer minor version (design decision 3).
 import { z } from "zod";
 import {
+  agentDescription,
   agentRef,
   count,
   deviceRole,
   deviceSlug,
   entryName,
   hlcText,
+  hostDescription,
   isoTime,
   keyPrefix,
   pauseCause,
@@ -242,6 +244,12 @@ export const healthV1 = z.looseObject({
     .default([]),
   /** The collector of a source on this device (openspec inbox-mattermost). Absent: none. */
   inbox: healthInbox.optional(),
+  /**
+   * The agent plugins that this device can run and the session hosts that it can use now
+   * (openspec agent-session-link). Absent in files of an older awd.
+   */
+  agents: z.array(agentDescription).max(20).optional(),
+  hosts: z.array(hostDescription).max(20).optional(),
 });
 export type HealthDocument = z.infer<typeof healthV1>;
 

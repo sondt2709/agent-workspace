@@ -1,6 +1,7 @@
 // Device health (docs/architecture.md 4.6.12, design of add-continuity decision 17): the document
 // `tasks/devices/<device>/health.yaml`, written at most once per 60 s.
 import type { TaskView } from "@aw/core";
+import type { AgentDescription, HostDescription } from "@aw/plugin-api";
 import type { HealthInbox } from "@aw/schema";
 import type { SessionRecord } from "../sessions/records.ts";
 import { commitOf } from "./git-branch.ts";
@@ -48,6 +49,12 @@ export interface HealthInput {
   checkouts?: { project: string; has_commit: boolean }[];
   /** The limits of the agent queue (openspec queue-and-assign); absent in older tests. */
   queue?: { maxWorking: number; diskFullPercent: number; loginValid: boolean | null };
+  /**
+   * The agent plugins that this device can run and the session hosts that it can use now (openspec
+   * agent-plugin-description); absent in older tests.
+   */
+  agents?: AgentDescription[];
+  hosts?: HostDescription[];
 }
 
 /**
@@ -63,6 +70,31 @@ export async function checkoutCommits(
       has_commit: (await commitOf(c.path, "HEAD")) !== null,
     })),
   );
+}
+
+/** One agent description as a plain object of the health file. */
+function agentEntry(a: AgentDescription) {
+  return {
+    name: a.name,
+    label: a.label,
+    options: a.options.map((o) => ({
+      key: o.key,
+      label: o.label,
+      kind: o.kind,
+      ...(o.choices ? { choices: o.choices.map((c) => ({ value: c.value, label: c.label })) } : {}),
+      default: o.default,
+    })),
+    link: a.link.map((l) => ({ key: l.key, label: l.label })),
+  };
+}
+
+/** One host description as a plain object of the health file. */
+function hostEntry(h: HostDescription) {
+  return {
+    name: h.name,
+    label: h.label,
+    link: h.link.map((l) => ({ key: l.key, label: l.label })),
+  };
 }
 
 /** The health document (the body without `updated` decides whether it changed). */
@@ -97,6 +129,8 @@ export function healthDocument(input: HealthInput) {
     sync: [],
     repairs: [],
     ...(input.inbox ? { inbox: input.inbox } : {}),
+    ...(input.agents ? { agents: input.agents.map(agentEntry) } : {}),
+    ...(input.hosts ? { hosts: input.hosts.map(hostEntry) } : {}),
     /** A placeholder until the backup (a second computer) is in the health view. */
     last_backup: null,
   };

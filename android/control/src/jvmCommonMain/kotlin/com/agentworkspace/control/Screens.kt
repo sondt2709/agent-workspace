@@ -199,7 +199,7 @@ object ScreenStates {
         task.needsYouReasons.firstOrNull()?.let { reason ->
             when (reason) {
                 is NeedsYouReason.Gate -> "Needs you: ${Texts.gateLabel(reason.kind)}"
-                NeedsYouReason.Assign -> "Needs you: Assign task"
+                NeedsYouReason.Assign -> "Needs you: Start a session"
                 is NeedsYouReason.Paused -> "Needs you: ${Texts.pauseText(reason.cause)}"
             }
         }
@@ -418,7 +418,7 @@ object ScreenStates {
                 )
             }
 
-    /** The "Assign task" card shows when the task has no assignee. */
+    /** The task waits for a person to start a session: it has no assignee. */
     fun needsAssign(task: TaskView): Boolean = task.needsYouReasons.any { it is NeedsYouReason.Assign }
 
     /** True when a message can go to the session of the task (a running session). */

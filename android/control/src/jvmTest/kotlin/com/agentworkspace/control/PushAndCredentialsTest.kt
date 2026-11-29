@@ -124,6 +124,9 @@ class PushAndCredentialsTest {
         assertEquals("AW-12 · Done", title("done"))
         assertEquals("AW-12 · Login expired", title("login_expired"))
         assertEquals("AW-12 · Login ends soon", title("login_ends"))
+        // The pushes of a stopped session and a usage limit reset (openspec agent-session-link).
+        assertEquals("AW-12 · Session stopped", title("session_stopped"))
+        assertEquals("AW-12 · Usage limit reset", title("usage_reset"))
         assertEquals("AW-12 · A gate needs you", title(null))
         assertEquals("AW-12 · A gate needs you", title("something_new"))
     }

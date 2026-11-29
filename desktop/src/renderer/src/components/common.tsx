@@ -49,7 +49,7 @@ export function NeedsYouChip({ task, onShow }: { task: Task; onShow?: () => void
   const reason = task.needs_you_reasons[0];
   if (!reason) return null;
   let label = "Needs you";
-  if (reason.reason === "assign") label = "Needs you: assign";
+  if (reason.reason === "assign") label = onShow ? "Needs you: start a session" : "Start a session";
   else if (reason.reason === "gate" && typeof reason.kind === "string") {
     const gate = gateLabel(reason.kind);
     label = onShow ? `Needs you: ${gate.charAt(0).toLowerCase()}${gate.slice(1)}` : gate;

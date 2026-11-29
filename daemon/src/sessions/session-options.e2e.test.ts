@@ -1,6 +1,6 @@
 // The session options with tmux and the fake agent (openspec session-options): the launch of each
 // permission mode, the AW guard in skip mode, an agent subtask with no skip, the worktree folder
-// named by the key, the project checkout (one session at a time), another folder, and the stop
+// named by the key, the project checkout (no branch switch under a running session), another folder, and the stop
 // request of the phone.
 import type { EventRow } from "@aw/core";
 import { execa } from "execa";
@@ -34,7 +34,8 @@ async function create(d: SessionTestDaemon, message: string, flags: string[]): P
     "Options test",
     "--first-message",
     message,
-    "--assignee",
+    "--start",
+    "--agent",
     "claude@macbook-pro",
     ...flags,
   ]);
@@ -87,7 +88,12 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
     await awd.waitRow(task, (r) => r.type === "message.agent" && text(r).includes("notes.txt"));
     expect(await readFile(join(awd.worktree(task), "notes.txt"), "utf8")).toContain("done");
     // A wrapped person command and an edit of AW state: the guard denies both in skip mode.
-    await awd.sendMessage("pixel-9", task, session, 'bash sh -c "aw task assign AW-1 claude@x"');
+    await awd.sendMessage(
+      "pixel-9",
+      task,
+      session,
+      'bash sh -c "aw session start AW-1 --agent claude@x"',
+    );
     await awd.waitRow(
       task,
       (r) => r.type === "comment.added" && text(r).startsWith("AW denied Bash:"),
@@ -135,13 +141,13 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
     await awd.waitRow(parent, (r) => r.type === "message.agent" && text(r).includes("Created"));
     const sub = (await awd.client.tasks("acme")).find((t) => t.parent === parent)!;
     expect(sub.created_by).toBe("claude@macbook-pro");
-    expect((await awd.aw(["task", "assign", sub.id, "claude@macbook-pro"])).code).toBe(0);
+    await awd.eventFrom("ubuntu-01", sub.id, "task.assigned", { assignee: "claude@macbook-pro" });
     const started = await awd.waitRow(sub.id, (r) => r.type === "session.started");
     expect(data(started).permission_mode).toBe("default");
     expect((await recordOf(awd, sub.id)).launch.permission_mode).toBe("default");
   }, 90_000);
 
-  it("works in the project checkout, one session at a time", async () => {
+  it("works in the project checkout on the task branch, and refuses a second branch switch there", async () => {
     awd = await startSessionDaemon();
     const a = await create(awd, "reply in checkout", ["--work-in", "checkout"]);
     const started = await awd.waitRow(a, (r) => r.type === "session.started");
@@ -153,7 +159,7 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
       b,
       (r) => r.type === "comment.added" && text(r).includes("has the session of AW-1"),
     );
-    expect(text(refused)).toContain("one session at a time");
+    expect(text(refused)).toContain('turn off "Switch to the task branch"');
     expect((await awd.rows(b)).some((r) => r.type === "session.started")).toBe(false);
   }, 90_000);
 
@@ -166,16 +172,26 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
     expect(head.stdout).toBe("main");
     const branches = await execa("git", ["-C", awd.checkout, "branch", "--list", "aw/*"]);
     expect(branches.stdout).toBe("");
-    // One session at a time in the checkout, also with no branch.
-    const b = await create(awd, "reply second", ["--work-in", "checkout", "--keep-branch"]);
-    await awd.waitRow(
-      b,
+    // A branch switch changes the files under that session: refused.
+    const c = await create(awd, "reply switch", ["--work-in", "checkout"]);
+    const refused = await awd.waitRow(
+      c,
       (r) => r.type === "comment.added" && text(r).includes("has the session of AW-1"),
     );
+    expect(text(refused)).toContain('turn off "Switch to the task branch"');
+    expect((await awd.rows(c)).some((r) => r.type === "session.started")).toBe(false);
+    // AW changes nothing in the checkout, so a second task with no branch switch runs there too.
+    const b = await create(awd, "reply second", ["--work-in", "checkout", "--keep-branch"]);
+    const second = await awd.waitRow(b, (r) => r.type === "session.started");
+    expect(data(second)).toMatchObject({ cwd: awd.checkout, work_in: "checkout", branch: null });
+    await awd.waitRow(b, (r) => r.type === "message.agent" && text(r) === "second");
+    const head2 = await execa("git", ["-C", awd.checkout, "symbolic-ref", "--short", "HEAD"]);
+    expect(head2.stdout).toBe("main");
   }, 90_000);
 
   it("works in another folder as it is, and refuses a folder in the AW state folder", async () => {
-    awd = await startSessionDaemon();
+    // 3 sessions work at the same time, and the refused starts must not wait in the queue.
+    awd = await startSessionDaemon({ env: { AW_MAX_WORKING: "9" } });
     const folder = join(await tempDir("aw-so-folder-"), "service");
     await mkdir(folder);
     const task = await create(awd, "reply in folder", ["--work-in", "folder", "--folder", folder]);
@@ -184,14 +200,12 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
     await awd.waitRow(task, (r) => r.type === "message.agent" && text(r) === "in folder");
     // No worktree and no branch change: the folder is not a git repository.
     expect((await execa("git", ["-C", folder, "status"], { reject: false })).exitCode).not.toBe(0);
-    // A second task in the same folder, or in a folder that holds it, gets no session (soc-9).
+    // AW changes nothing in another folder, so a second task runs in the same folder, or in a
+    // folder that holds it.
     for (const second of [folder, dirname(folder)]) {
-      const busy = await create(awd, "reply no", ["--work-in", "folder", "--folder", second]);
-      await awd.waitRow(
-        busy,
-        (r) => r.type === "comment.added" && text(r).includes("one session at a time in a folder"),
-      );
-      expect((await awd.rows(busy)).some((r) => r.type === "session.started")).toBe(false);
+      const also = await create(awd, "reply also", ["--work-in", "folder", "--folder", second]);
+      const started = await awd.waitRow(also, (r) => r.type === "session.started");
+      expect(data(started)).toMatchObject({ cwd: second, work_in: "folder", branch: null });
     }
     const bad = await create(awd, "reply no", [
       "--work-in",
@@ -275,7 +289,7 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
     await writeFile(join(folder, "notes.md"), "draft of the person\n");
     const task = await create(awd, "reply in folder", ["--work-in", "folder", "--folder", folder]);
     await awd.waitRow(task, (r) => r.type === "message.agent" && text(r) === "in folder");
-    await awd.client.assignTask("-", task, "claude@ubuntu-01");
+    await awd.client.startSession("-", task, { assignee: "claude@ubuntu-01" });
     await awd.waitRow(task, (r) => r.type === "session.ended");
     // AW makes no commit and no branch in a folder of the person (check soc-8). The save of the
     // unpushed work runs after the stop: wait for a commit, which must not come.
@@ -351,15 +365,10 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
     await awd.waitRow(task, (r) => r.type === "message.agent");
     // New session in the project checkout: the clean AW worktree of the first session gives the
     // branch free (phone journey finding of session-options).
-    const moved = await awd.aw([
-      "task",
-      "assign",
-      task,
-      "claude@macbook-pro",
-      "--work-in",
-      "checkout",
-    ]);
-    expect(moved.code, moved.stderr).toBe(0);
+    await awd.client.startSession("-", task, {
+      assignee: "claude@macbook-pro",
+      session_options: { work_in: "checkout" },
+    });
     const second = await awd.waitRow(
       task,
       (r) => r.type === "session.started" && data(r).work_in === "checkout",
@@ -378,7 +387,10 @@ describe.skipIf(!TEST_TMUX)("session options with tmux and the fake agent", () =
       task,
       (r) => r.type === "message.agent" && data(r).session === data(second).session,
     );
-    await awd.aw(["task", "assign", task, "claude@macbook-pro", "--work-in", "worktree"]);
+    await awd.client.startSession("-", task, {
+      assignee: "claude@macbook-pro",
+      session_options: { work_in: "worktree" },
+    });
     const refused = await awd.waitRow(
       task,
       (r) =>

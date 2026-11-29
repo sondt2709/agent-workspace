@@ -186,7 +186,7 @@ function globFolder(pattern: string): string | null {
 /** The reason of a Bash command that the guard denies, or null. */
 function bashReason(original: string, context: GuardContext): string | null {
   if (PERSON_COMMAND.test(original)) {
-    return "it runs a command of a person (aw gate answer, aw task assign, ...)";
+    return "it runs a command of a person (aw gate answer, aw session start, ...)";
   }
   // The names of the folders in any case (final check fc1-8).
   const command = original.toLowerCase();

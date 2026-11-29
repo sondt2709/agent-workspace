@@ -18,7 +18,7 @@ fun Route.pane(): Pane =
         Route.Inbox, Route.Tasks -> Pane.LIST
 
         is Route.Task, is Route.InboxItem, is Route.Card,
-        Route.NewTask, Route.AddCredential, Route.Pairing,
+        Route.NewTask, Route.AddCredential, Route.Pairing, is Route.StartSession,
         -> Pane.DETAIL
 
         Route.Home, Route.Devices, is Route.TaskPage -> Pane.SINGLE

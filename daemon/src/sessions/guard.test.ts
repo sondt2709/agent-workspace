@@ -19,7 +19,7 @@ describe("guardReason: Bash", () => {
     for (const command of [
       "aw gate answer 01a2 Allow",
       'sh -c "aw gate answer g3 yes"',
-      "bash -lc 'aw   task  assign AW-2 claude@ubuntu-01'",
+      "bash -lc 'aw   session  start AW-2 --agent claude@ubuntu-01'",
       "true && aw session stop 01a2",
       "echo x | aw queue claude@ubuntu-01",
       "/opt/aw/bin/aw kb accept 1",

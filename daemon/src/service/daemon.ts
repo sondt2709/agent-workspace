@@ -83,8 +83,6 @@ export interface DaemonOptions {
   sessions?: boolean;
   /** The wait of the permission hook. Default 120 s. */
   permissionTimeoutMs?: number;
-  /** The wait before a new try of a failed session start. Default 60 s. */
-  startRetryMs?: number;
   /** The wait before AW looks again for tmux and the agent. Default 60 s. */
   prepareRetryMs?: number;
   /** The wait before a session host notice on the task (a host that does not answer). Default 120 s. */
@@ -181,7 +179,6 @@ export class Daemon {
             ...(options.permissionTimeoutMs === undefined
               ? {}
               : { permissionTimeoutMs: options.permissionTimeoutMs }),
-            ...(options.startRetryMs === undefined ? {} : { startRetryMs: options.startRetryMs }),
             ...(options.prepareRetryMs === undefined
               ? {}
               : { prepareRetryMs: options.prepareRetryMs }),
@@ -212,6 +209,16 @@ export class Daemon {
           kind: "inbox",
           gate_kind: card.category,
           text: card.title,
+        });
+      },
+      pushStopped: async (service, cause) => {
+        await this.sessions?.push.send(service, {
+          event: null,
+          task: null,
+          key: null,
+          kind: "inbox",
+          gate_kind: null,
+          text: `Inbox session stopped on ${service.device.slug}: ${cause}`.slice(0, 500),
         });
       },
       ...(options.openSource ? { openSource: options.openSource } : {}),

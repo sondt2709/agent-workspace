@@ -1,20 +1,17 @@
-// The failed start of a task in the task header, with "Restart agent" (openspec restart-agent).
+// The failed start of a task in the task header (openspec restart-agent, agent-session-link): the
+// cause with "Start session…", or "Starting again on <device>…" after a newer person start.
+// "Start session…" opens the Start session dialog, which writes a person `task.assigned`
+// (docs/phase-1.md 9.7.4).
 import ErrorOutline from "@mui/icons-material/ErrorOutlineOutlined";
-import Replay from "@mui/icons-material/Replay";
 import Schedule from "@mui/icons-material/ScheduleOutlined";
-import { Alert, Button, Chip } from "@mui/material";
+import { Button, Chip } from "@mui/material";
 import type { Task } from "../../../shared/channels.ts";
-import { errorText } from "../bridge.ts";
-import { useAssignTask } from "../queries.ts";
-import { canRestart, startFailureOf, startFailureText } from "../start-failure-model.ts";
+import { startFailureOf, startFailureText } from "../start-failure-model.ts";
+import { useDialogs } from "./dialogs.tsx";
 
-/**
- * "Did not start on <device>: <cause>" with "Restart agent", or "Starting again on <device>…".
- * "Restart agent" assigns the same agent again with no options: the task keeps its options and its
- * host choice, and the device tries the start at once.
- */
-export function StartFailureNotice({ ws, task }: { ws: string; task: Task }) {
-  const assign = useAssignTask(ws);
+/** "Did not start on <device>: <cause>" with "Start session…", or "Starting again on <device>…". */
+export function StartFailureNotice({ task }: { ws: string; task: Task }) {
+  const dialogs = useDialogs();
   const failure = startFailureOf(task);
   if (!failure) return null;
   const text = startFailureText(failure);
@@ -30,18 +27,11 @@ export function StartFailureNotice({ ws, task }: { ws: string; task: Task }) {
         variant="outlined"
         sx={{ maxWidth: "100%", height: "auto", "& .MuiChip-label": { whiteSpace: "normal" } }}
       />
-      {canRestart(task) && task.assignee && (
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={<Replay />}
-          disabled={assign.isPending}
-          onClick={() => assign.mutate({ task: task.id, assignee: task.assignee! })}
-        >
-          Restart agent
+      {task.stage !== "done" && !task.archived && (
+        <Button size="small" variant="outlined" onClick={() => dialogs.startSession(task)}>
+          Start session…
         </Button>
       )}
-      {assign.isError && <Alert severity="error">{errorText(assign.error)}</Alert>}
     </>
   );
 }

@@ -31,6 +31,8 @@ export interface InboxManagerOptions {
   openSource?: (source: SourceView, token: string) => Source;
   /** Sends the push of a card with urgency high. */
   push?: (service: WorkspaceService, card: CardView) => Promise<void>;
+  /** Sends the push of an Inbox session that stopped by itself, with the cause. */
+  pushStopped?: (service: WorkspaceService, cause: string) => Promise<void>;
   tickMs?: number;
 }
 
@@ -99,6 +101,9 @@ export class InboxManager {
           instruction: session.topic.session.instruction,
         }),
       ...(this.#o.push ? { pushHigh: (card) => this.#o.push!(service, card) } : {}),
+      ...(this.#o.pushStopped
+        ? { pushStopped: (_source, cause) => this.#o.pushStopped!(service, cause) }
+        : {}),
     });
     this.#entries.set(service.id, entry);
     // The sessions that an earlier awd started keep their tokens.

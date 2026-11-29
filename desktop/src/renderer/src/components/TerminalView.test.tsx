@@ -197,7 +197,7 @@ describe("Open the terminal and Sign in", () => {
       },
     });
     detail(task, remote);
-    expect(await screen.findByText(/Claude Code continues at the reset\./)).toBeTruthy();
+    expect(await screen.findByText(/The limit resets at/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
 });

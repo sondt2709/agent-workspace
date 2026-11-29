@@ -1,0 +1,25 @@
+{
+  "id": "5a3e1c7e-2f0b-4c4e-9d55-0c1b2a3d4e02",
+  "ok": true,
+  "result": {
+    "agents": [
+      {
+        "agent": "claude",
+        "hostId": "local",
+        "kind": "terminal",
+        "lastAssistantMessage": "The tests pass.",
+        "orcaSessionId": "8b3c4d5e-6f70-4182-93a4-b5c6d7e8f901",
+        "paneKey": "6f1e2d3c-4b5a-4968-8776-655443322101:7a2b3c4d-5e6f-4071-8293-a4b5c6d7e801",
+        "repo": "aw-test-repo",
+        "state": "working",
+        "title": "AW-7",
+        "updatedAt": "2026-11-29T02:10:00.000Z",
+        "workspace": "aw-AW-7",
+        "worktreeId": "40f6e034-641e-46a2-a01c-340983a89019::/home/user/orca/workspaces/aw-test-repo/aw-AW-7"
+      }
+    ]
+  },
+  "_meta": {
+    "runtimeId": "7c9912a9-7cf5-4083-aa0e-8899e9cc041b"
+  }
+}

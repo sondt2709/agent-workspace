@@ -65,14 +65,18 @@ import kotlinx.coroutines.delay
 // The parts of the task page (openspec task-review-layout): the header with the need-you navigation
 // and the stage bar, the task list of "Show list", and the properties (a tab or the right panel).
 
-/** The properties: the fields, the proposal versions and the artifacts (the tab or the right panel). */
+/** The properties (the tab or the right panel): the agent session, the fields, the proposal versions, the artifacts. */
 internal fun LazyListScope.propertyItems(
     task: TaskView,
     snapshot: WorkspaceSnapshot,
     parts: TaskDetailParts,
+    session: SessionActions,
     artifacts: List<ArtifactRow>,
     download: (ArtifactRow) -> Unit,
 ) {
+    // The group "Agent session" first, then the group "Task" (openspec agent-session-link).
+    agentSessionItems(task, snapshot, session)
+    item(key = "task-group") { SectionHeader("Task") }
     items(
         QueueTexts.withQueue(ScreenStates.fields(task), snapshot.queueEntries[task.id]),
         key = { "field-${it.first}" },
@@ -96,12 +100,12 @@ internal fun PropertiesPanel(
     task: TaskView,
     snapshot: WorkspaceSnapshot,
     parts: TaskDetailParts,
+    session: SessionActions,
     modifier: Modifier,
 ) {
     val artifacts = rememberArtifacts(task, snapshot, parts)
     LazyColumn(modifier.focusGroup(), contentPadding = PaddingValues(vertical = 8.dp)) {
-        item(key = "properties") { SectionHeader("Properties") }
-        propertyItems(task, snapshot, parts, artifacts.rows, artifacts.download)
+        propertyItems(task, snapshot, parts, session, artifacts.rows, artifacts.download)
     }
 }
 
@@ -146,10 +150,8 @@ internal fun TaskHeader(
     row: TaskRowState,
     layout: TaskPageLayout,
     nav: TaskPageNavigation,
-    actions: TaskPageActions,
     /** The state chip "Needs you": it shows the row of Activity that needs the person. */
     onStateChip: () -> Unit = {},
-    onAssignElsewhere: () -> Unit,
 ) {
     val need = NeedYouNav.of(ScreenStates.inbox(snapshot).map { it.id }, task.id)
     Column(
@@ -218,10 +220,7 @@ internal fun TaskHeader(
         Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SelectionContainer { Text(row.title, style = AwType.titleLg) }
             StageBar(task.stage)
-            row.pause?.let { chip ->
-                PauseChipView(chip)
-                if (chip.canAssign) TextButton(onClick = onAssignElsewhere) { Text("Assign to another device…") }
-            }
+            row.pause?.let { PauseChipView(it) }
             // The start state replaces the queue chip (openspec restart-agent).
             val start = TaskActions.startText(task)
             if (start != null) {
@@ -229,10 +228,6 @@ internal fun TaskHeader(
             } else {
                 row.queue?.let { QueueChipView(it, row.queueCause) }
             }
-            if (TaskActions.showRestart(task)) {
-                OutlinedButton(onClick = actions.onRestart) { Text("Restart agent") }
-            }
-            SessionActions(task, snapshot, actions.onNewSession)
         }
     }
 }

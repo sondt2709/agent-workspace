@@ -725,7 +725,7 @@ describe("fields and assignment", () => {
     });
   });
 
-  it("with the project switch on, accepts a subtask assignment from the owner of the parent only", async () => {
+  it("refuses the assignee of an agent subtask, also with the old project switch on", async () => {
     await ws.write(
       "tasks/projects/billing-api/project.yaml",
       "kind: project\nschema: 1\nslug: billing-api\nname: Billing API\ndevices: [ubuntu-01, macbook-pro]\nswitches:\n  assign_new_subtasks_to_default_device: true\n",
@@ -754,7 +754,8 @@ describe("fields and assignment", () => {
       ),
     );
     const { view } = await merge();
-    expect(view.tasks.find((t) => t.id === ok)!.assignee).toBe("claude@ubuntu-01");
+    // Only a person assigns a task (openspec agent-session-link): the switch changes nothing.
+    expect(view.tasks.find((t) => t.id === ok)!.assignee).toBeNull();
     expect(view.tasks.find((t) => t.id === refused)!.assignee).toBeNull();
     // Subtasks sort by the merge order of task.created: the same HLC, then "macbook-pro" first.
     expect(view.tasks.find((t) => t.id === FIXTURE_TASK)!.subtasks).toEqual([refused, ok]);

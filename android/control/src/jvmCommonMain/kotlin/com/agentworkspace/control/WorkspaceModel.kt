@@ -196,6 +196,25 @@ class WorkspaceModel(
         return ThreadWindow(ThreadItems.of(shown), older, ActivityRows.of(shown))
     }
 
+    /**
+     * The last session choices of [project] (openspec agent-session-link): the rule of
+     * [LastSessionChoices] on each `task.created` and `task.assigned` of the tasks of the project.
+     */
+    suspend fun sessionChoices(project: String?): SessionChoices {
+        val now = snapshot.value
+        val events =
+            now.tasks
+                .filter { project != null && it.project == project }
+                .flatMap { task -> CHOICE_TYPES.flatMap { type -> index.taskEvents(task.id, type) } }
+                .filter { it.applied }
+                .mapNotNull { row ->
+                    val by = (row.event["by"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                    val data = row.event["data"] as? JsonObject ?: return@mapNotNull null
+                    SessionChoiceEvent(row.type, row.hlc, row.dev, by, data)
+                }
+        return LastSessionChoices.of(LastSessionChoices.input(now, project, events))
+    }
+
     /** The `artifact.added` events of a task in merge order (gate-full-context). */
     suspend fun artifactEvents(task: String) = index.taskEvents(task, "artifact.added")
 
@@ -208,5 +227,8 @@ class WorkspaceModel(
 
         /** The newest events of a task that the context of a gate reads (gate-context). */
         const val CONTEXT_EVENTS = 500
+
+        /** The events of the last session choices. */
+        private val CHOICE_TYPES = listOf("task.created", "task.assigned")
     }
 }

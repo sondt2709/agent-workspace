@@ -1,0 +1,19 @@
+{
+  "id": "5a3e1c7e-2f0b-4c4e-9d55-0c1b2a3d4e01",
+  "ok": true,
+  "result": {
+    "terminal": {
+      "handle": "term_0b7c3f2e-5a4d-4e6f-8a9b-1c2d3e4f5a01",
+      "worktreeId": "40f6e034-641e-46a2-a01c-340983a89019::/home/user/orca/workspaces/aw-test-repo/aw-AW-7",
+      "tabId": "6f1e2d3c-4b5a-4968-8776-655443322101",
+      "leafId": "7a2b3c4d-5e6f-4071-8293-a4b5c6d7e801",
+      "agentIdentity": "claude",
+      "title": "AW-7",
+      "connected": true,
+      "preview": "> "
+    }
+  },
+  "_meta": {
+    "runtimeId": "7c9912a9-7cf5-4083-aa0e-8899e9cc041b"
+  }
+}

@@ -2,14 +2,18 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { installBridge, makeTask, PROJECT, renderApp } from "../testing.tsx";
+import type { SessionChoices } from "../../../shared/channels.ts";
 import {
-  createTaskBody,
-  DialogsProvider,
-  NewSessionDialog,
-  NewTaskDialog,
-  useDialogs,
-} from "./dialogs.tsx";
+  CHOICES,
+  installBridge,
+  makeTask,
+  PROJECT,
+  renderApp,
+  sessionHosts,
+  type Handlers,
+} from "../testing.tsx";
+import { StartSessionDialog } from "./AgentSession.tsx";
+import { createTaskBody, DialogsProvider, NewTaskDialog, useDialogs } from "./dialogs.tsx";
 
 afterEach(cleanup);
 
@@ -20,7 +24,6 @@ describe("createTaskBody", () => {
         first_message: "/my-team:implement Add a CSV export\nKeep the order.",
         project: "billing-api",
         title: "  ",
-        assignee: "",
         test_server: "",
         credentials: [" staging-db", "github-token", "staging-db"],
         parent: "",
@@ -29,7 +32,6 @@ describe("createTaskBody", () => {
       project: "billing-api",
       title: "/my-team:implement Add a CSV export",
       first_message: "/my-team:implement Add a CSV export\nKeep the order.",
-      assignee: null,
       credentials: ["staging-db", "github-token"],
     });
   });
@@ -68,61 +70,6 @@ describe("NewTaskDialog first message (desktop-shell review 10)", () => {
 });
 
 describe("NewTaskDialog", () => {
-  it("creates the task with the title from the first message and starts the default agent", async () => {
-    const call = installBridge({
-      createTask: () => ({ applied: true, task: makeTask({ id: "new-id" }) }),
-    });
-    const { router } = renderApp(
-      <NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />,
-    );
-    await userEvent.type(
-      screen.getByLabelText("First message"),
-      "/my-team:implement Add a CSV export",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "createTask")?.[1]).toEqual({
-        ws: "ws-1",
-        body: {
-          project: "billing-api",
-          title: "/my-team:implement Add a CSV export",
-          first_message: "/my-team:implement Add a CSV export",
-          // "Start the agent now" is on: the default agent on the first device of the project.
-          assignee: "claude@macbook-pro",
-          // New task preselects Skip permissions (openspec polish-skip-default) and Agent teams.
-          session_options: {
-            permission_mode: "skip",
-            agent_teams: true,
-            work_in: "worktree",
-            folder: null,
-            switch_branch: true,
-          },
-        },
-      }),
-    );
-    await waitFor(() => expect(router.state.location.pathname).toBe("/w/ws-1/tasks/new-id"));
-  });
-
-  it("creates the task with no assignee when the person turns off Start the agent now", async () => {
-    const call = installBridge({
-      createTask: () => ({ applied: true, task: makeTask({ id: "new-id" }) }),
-    });
-    renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
-    const start = await screen.findByRole<HTMLInputElement>("checkbox", {
-      name: "Start the agent now",
-    });
-    await waitFor(() => expect(start.checked).toBe(true));
-    await userEvent.click(start);
-    expect(start.checked).toBe(false);
-    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
-    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "createTask")?.[1]).toMatchObject({
-        body: { assignee: null },
-      }),
-    );
-  });
-
   it("lists no archived project (gap-setup M3)", async () => {
     installBridge({
       projects: () => [
@@ -141,365 +88,247 @@ describe("NewTaskDialog", () => {
     renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
     await userEvent.type(screen.getByLabelText("First message"), "hi");
     await userEvent.click(screen.getByRole("button", { name: "Create task" }));
-    // The error under the field, and the status line of the footer.
+    // The error under the field; the footer has no status line (CLAUDE.md UI rule).
     await waitFor(() =>
-      expect(screen.getAllByText("Write a first message of 3 or more characters.")).toHaveLength(2),
+      expect(screen.getAllByText("Write a first message of 3 or more characters.")).toHaveLength(1),
     );
     expect(call.mock.calls.some(([m]) => m === "createTask")).toBe(false);
   });
 });
 
-describe("NewSessionDialog", () => {
-  it("writes a human task.assigned for the selected agent", async () => {
-    const task = makeTask({ assignee: "claude@ubuntu-01" });
-    const call = installBridge({
-      tasks: () => [task],
-      assignTask: () => ({ applied: true }),
-      sessionHosts: () => ({ device: "macbook-pro", devices: [] }),
-    });
-    renderApp(<NewSessionDialog ws="ws-1" task={task.id} onClose={() => undefined} />);
-    const start = await screen.findByRole("button", { name: "Start session" });
-    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
-    await userEvent.click(start);
+const created = (call: ReturnType<typeof installBridge>) =>
+  call.mock.calls.find(([m]) => m === "createTask")?.[1] as
+    { ws: string; body: Record<string, unknown> } | undefined;
+
+/** New task of billing-api with the last choices `choices` and the health of both computers. */
+function newTask(choices: Partial<SessionChoices> = {}, more: Handlers = {}) {
+  const call = installBridge({
+    createTask: () => ({ applied: true, task: makeTask({ id: "new-id" }) }),
+    sessionChoices: () => ({ ...CHOICES, ...choices }),
+    sessionHosts: () => sessionHosts(),
+    ...more,
+  });
+  const view = renderApp(
+    <NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />,
+  );
+  const section = () => within(screen.getByRole("region", { name: "Agent session" }));
+  return { call, section, ...view };
+}
+
+/** A part of the screen: `screen` or `within(element)`. */
+type Area = Pick<typeof screen, "getByRole">;
+
+const combo = (area: Area, name: string) => area.getByRole("combobox", { name }).textContent;
+
+async function pick(area: Area, name: string, option: string) {
+  await userEvent.click(area.getByRole("combobox", { name }));
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+describe("New task with the section Agent session (agent-session-link)", () => {
+  it("starts a session of the first task of a project: claude@macbook-pro, tmux, skip", async () => {
+    const { call, section, router } = newTask();
+    await waitFor(() => expect(combo(section(), "Device")).toBe("macbook-pro"));
+    expect(
+      section().getByRole<HTMLInputElement>("radio", { name: "Start a session now" }).checked,
+    ).toBe(true);
+    expect(combo(section(), "Agent")).toBe("Claude Code");
+    expect(combo(section(), "Permissions")).toBe("Skip permissions");
+    expect(section().getByText(/The agent runs each command as you, with no gate/)).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
+    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
     await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toEqual({
+      expect(created(call)).toEqual({
+        ws: "ws-1",
+        body: {
+          project: "billing-api",
+          title: "Add a CSV export",
+          first_message: "Add a CSV export",
+          assignee: "claude@macbook-pro",
+          session_host: "tmux",
+          session_options: {
+            permission_mode: "skip",
+            work_in: "worktree",
+            folder: null,
+            switch_branch: true,
+            agent_options: { model: "default", agent_teams: false },
+          },
+        },
+      }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/ws-1/tasks/new-id"));
+  });
+
+  it("sends no assignee for Do not start a session, and the button stays Create task", async () => {
+    const { call, section } = newTask();
+    await waitFor(() => expect(combo(section(), "Device")).toBe("macbook-pro"));
+    await userEvent.click(section().getByRole("radio", { name: "Do not start a session" }));
+    expect(section().queryByRole("combobox", { name: "Device" })).toBeNull();
+    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
+    const button = screen.getByRole("button", { name: "Create task" });
+    await userEvent.click(button);
+    await waitFor(() => expect(created(call)).toBeDefined());
+    expect(created(call)!.body).not.toHaveProperty("assignee");
+    expect(created(call)!.body).not.toHaveProperty("session_options");
+    expect(button.textContent).toBe("Create task");
+  });
+
+  it("selects the last choices: Do not start a session, Orca and the test server", async () => {
+    const { section } = newTask({ start: false, session_host: "orca", test_server: "k3d" });
+    await waitFor(() =>
+      expect(
+        section().getByRole<HTMLInputElement>("radio", { name: "Do not start a session" }).checked,
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(combo(within(screen.getByRole("region", { name: "Task" })), "Test server")).toBe(
+        "k3d",
+      ),
+    );
+    await userEvent.click(section().getByRole("radio", { name: "Start a session now" }));
+    expect(section().getByRole<HTMLInputElement>("radio", { name: "Orca" }).checked).toBe(true);
+  });
+
+  it("shows only the hosts of the selected device in Runs in", async () => {
+    const { section } = newTask();
+    await waitFor(() => expect(section().getByRole("radio", { name: "Orca" })).toBeTruthy());
+    await pick(section(), "Device", "ubuntu-01");
+    expect(section().getByRole("radio", { name: "tmux" })).toBeTruthy();
+    expect(section().queryByRole("radio", { name: "Orca" })).toBeNull();
+  });
+
+  it("sends the options of the agent plugin: Model and Agent teams", async () => {
+    const { call, section } = newTask({
+      session_options: { ...CHOICES.session_options, agent_options: { model: "sonnet" } },
+    });
+    await waitFor(() => expect(combo(section(), "Model")).toBe("sonnet"));
+    await pick(section(), "Model", "opus");
+    await userEvent.click(section().getByLabelText("Agent teams"));
+    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
+    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
+    await waitFor(() =>
+      expect(created(call)?.body).toMatchObject({
+        session_options: { agent_options: { model: "opus", agent_teams: true } },
+      }),
+    );
+  });
+
+  it("disables Separate worktree for a checkout with no commit, and selects Project checkout", async () => {
+    const { section } = newTask(
+      {},
+      {
+        sessionHosts: () =>
+          sessionHosts({
+            "macbook-pro": {
+              checkouts: [{ project: "billing-api", session_host: null, has_commit: false }],
+            },
+          }),
+      },
+    );
+    await waitFor(() =>
+      expect(
+        section().getByRole<HTMLInputElement>("radio", { name: "Separate worktree" }).disabled,
+      ).toBe(true),
+    );
+    expect(
+      section().getByRole<HTMLInputElement>("radio", { name: "Project checkout" }).checked,
+    ).toBe(true);
+    expect(section().getByText(/This checkout has no commit yet\./)).toBeTruthy();
+    expect(
+      section().getByText(/This changes the branch and the files of your checkout/),
+    ).toBeTruthy();
+  });
+
+  it("blocks Create task for Other folder with no absolute folder", async () => {
+    const { call, section } = newTask();
+    await waitFor(() => expect(combo(section(), "Device")).toBe("macbook-pro"));
+    await userEvent.click(section().getByRole("radio", { name: "Other folder…" }));
+    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Create task" });
+    expect(button.disabled).toBe(true);
+    await userEvent.type(section().getByLabelText("Folder on macbook-pro"), "/work/billing-api");
+    expect(button.disabled).toBe(false);
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(created(call)?.body).toMatchObject({
+        session_options: { work_in: "folder", folder: "/work/billing-api" },
+      }),
+    );
+  });
+
+  it("says No recent update for a device with no health", async () => {
+    const { section } = newTask(
+      { device: "ubuntu-01" },
+      {
+        sessionHosts: () => sessionHosts({ "ubuntu-01": { agents: null, hosts: null } }),
+      },
+    );
+    expect(await section().findByText("No recent update from ubuntu-01")).toBeTruthy();
+    expect(combo(section(), "Agent")).toBe("Claude Code");
+  });
+
+  it("has no explanation text in the dialog title and no footer status line", async () => {
+    newTask();
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    expect(within(dialog).queryByText(/next free key/)).toBeNull();
+    expect(within(dialog).queryByText(/starts on .* when the device gets the task/)).toBeNull();
+    expect(within(dialog).queryByText(/AW never assigns/)).toBeNull();
+  });
+});
+
+describe("Start session (agent-session-link)", () => {
+  const task = makeTask({ id: "0193a000-0000-7000-8000-0000000000aa", assignee: null });
+
+  it("starts a session of the task with the last choices of the project", async () => {
+    const call = installBridge({
+      sessionChoices: () => ({
+        ...CHOICES,
+        device: "ubuntu-01",
+        session_options: { ...CHOICES.session_options, permission_mode: "accept_edits" },
+      }),
+      sessionHosts: () => sessionHosts(),
+      startSession: () => ({ applied: true }),
+    });
+    let closed = false;
+    renderApp(<StartSessionDialog ws="ws-1" task={task} onClose={() => (closed = true)} />);
+    const dialog = within(await screen.findByRole("dialog", { name: /Start session/ }));
+    await waitFor(() => expect(combo(dialog, "Device")).toBe("ubuntu-01"));
+    expect(combo(dialog, "Permissions")).toBe("Accept edits");
+    await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+    await waitFor(() =>
+      expect(call.mock.calls.find(([m]) => m === "startSession")?.[1]).toEqual({
         ws: "ws-1",
         task: task.id,
         assignee: "claude@ubuntu-01",
         session_host: "tmux",
-        // A task with no options: New session preselects Agent teams, so it sends the options.
         session_options: {
-          permission_mode: null,
-          agent_teams: true,
+          permission_mode: "accept_edits",
           work_in: "worktree",
           folder: null,
           switch_branch: true,
+          agent_options: { model: "default", agent_teams: false },
         },
       }),
     );
+    await waitFor(() => expect(closed).toBe(true));
   });
 
-  it("sends no session_host when the host list fails, and waits while it loads (fix list 0-11)", async () => {
-    const task = makeTask({ assignee: "claude@ubuntu-01" });
-    let release: (value: unknown) => void = () => undefined;
-    const hosts = new Promise((resolve) => {
-      release = resolve;
-    });
+  it("sends no session_host when the host list fails (fix list 0-11)", async () => {
     const call = installBridge({
-      tasks: () => [task],
-      assignTask: () => ({ applied: true }),
-      sessionHosts: () => hosts,
+      sessionChoices: () => CHOICES,
+      startSession: () => ({ applied: true }),
     });
-    renderApp(<NewSessionDialog ws="ws-1" task={task.id} onClose={() => undefined} />);
-    const start = await screen.findByRole("button", { name: "Start session" });
-    await screen.findByRole("radio", { name: "Orca · checking…" });
-    expect((start as HTMLButtonElement).disabled).toBe(true);
-    release({ device: "macbook-pro", devices: [] });
-    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
-    cleanup();
-    const failed = installBridge({ tasks: () => [task], assignTask: () => ({ applied: true }) });
-    renderApp(<NewSessionDialog ws="ws-1" task={task.id} onClose={() => undefined} />);
-    const again = await screen.findByRole("button", { name: "Start session" });
-    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
-    await userEvent.click(again);
+    renderApp(<StartSessionDialog ws="ws-1" task={task} onClose={() => undefined} />);
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Start session" });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
     await waitFor(() =>
-      expect(failed.mock.calls.find(([m]) => m === "assignTask")?.[1]).toEqual({
-        ws: "ws-1",
-        task: task.id,
-        assignee: "claude@ubuntu-01",
-        session_options: {
-          permission_mode: null,
-          agent_teams: true,
-          work_in: "worktree",
-          folder: null,
-          switch_branch: true,
-        },
+      expect(call.mock.calls.find(([m]) => m === "startSession")?.[1]).toMatchObject({
+        assignee: "claude@macbook-pro",
       }),
     );
-    expect(call.mock.calls.some(([m]) => m === "assignTask")).toBe(false);
-  });
-
-  it("drops the agent of the task that was selected before (fix list 0-9)", async () => {
-    const a = makeTask({ id: "ta", key: "AW-1", title: "Billing", assignee: null });
-    const b = makeTask({
-      id: "tb",
-      key: "AW-2",
-      title: "Web",
-      project: "web",
-      assignee: null,
-      owner: null,
-    });
-    const call = installBridge({
-      tasks: () => [a, b],
-      projects: () => [
-        PROJECT,
-        { ...PROJECT, slug: "web", name: "Web", devices: ["mac-mini-lab"] },
-      ],
-      assignTask: () => ({ applied: true }),
-    });
-    renderApp(<NewSessionDialog ws="ws-1" task={null} onClose={() => undefined} />);
-    await userEvent.click(await screen.findByLabelText("Task"));
-    await userEvent.click(await screen.findByRole("option", { name: /AW-1/ }));
-    await userEvent.click(screen.getByLabelText("Agent"));
-    await userEvent.click(await screen.findByRole("option", { name: "claude@ubuntu-01" }));
-    await userEvent.click(screen.getByLabelText("Task"));
-    await userEvent.click(await screen.findByRole("option", { name: /AW-2/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Start session" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toMatchObject({
-        task: "tb",
-        assignee: "claude@mac-mini-lab",
-      }),
-    );
-  });
-
-  it("offers Orca where the device turned it on, and sends the chosen host", async () => {
-    const task = makeTask({ assignee: "claude@ubuntu-01" });
-    const call = installBridge({
-      tasks: () => [task],
-      assignTask: () => ({ applied: true }),
-      sessionHosts: () => ({
-        device: "macbook-pro",
-        devices: [
-          { device: "ubuntu-01", may_run: true, use_orca: true, checkouts: [], orca: null },
-        ],
-      }),
-    });
-    renderApp(<NewSessionDialog ws="ws-1" task={task.id} onClose={() => undefined} />);
-    const orca = await screen.findByRole("radio", { name: "Orca" });
-    await waitFor(() => expect((orca as HTMLInputElement).checked).toBe(true));
-    expect((orca as HTMLInputElement).disabled).toBe(false);
-    expect(screen.getByText(/If Orca is missing on ubuntu-01/)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Start session" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toEqual({
-        ws: "ws-1",
-        task: task.id,
-        assignee: "claude@ubuntu-01",
-        session_host: "orca",
-        session_options: {
-          permission_mode: null,
-          agent_teams: true,
-          work_in: "worktree",
-          folder: null,
-          switch_branch: true,
-        },
-      }),
-    );
-  });
-
-  it("disables Separate worktree for a checkout with no commit on the device of the agent", async () => {
-    const task = makeTask({ assignee: "claude@ubuntu-01" });
-    const call = installBridge({
-      tasks: () => [task],
-      assignTask: () => ({ applied: true }),
-      sessionHosts: () => ({
-        device: "macbook-pro",
-        devices: [
-          {
-            device: "ubuntu-01",
-            may_run: true,
-            use_orca: false,
-            checkouts: [{ project: "billing-api", session_host: null, has_commit: false }],
-            orca: null,
-          },
-        ],
-      }),
-    });
-    renderApp(<NewSessionDialog ws="ws-1" task={task.id} onClose={() => undefined} />);
-    expect(await screen.findByText(/This checkout has no commit yet/)).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>("Separate worktree").disabled).toBe(true);
-    expect(screen.getByLabelText<HTMLInputElement>("Project checkout").checked).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Start session" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toMatchObject({
-        session_options: { work_in: "checkout", switch_branch: true },
-      }),
-    );
-  });
-
-  it("keeps Orca off on a device with no use_orca", async () => {
-    const task = makeTask({ assignee: "claude@ubuntu-01" });
-    installBridge({
-      tasks: () => [task],
-      sessionHosts: () => ({
-        device: "macbook-pro",
-        devices: [
-          { device: "ubuntu-01", may_run: true, use_orca: false, checkouts: [], orca: null },
-        ],
-      }),
-    });
-    renderApp(<NewSessionDialog ws="ws-1" task={task.id} onClose={() => undefined} />);
-    const orca = await screen.findByRole("radio", { name: "Orca · not turned on on ubuntu-01" });
-    expect((orca as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByRole<HTMLInputElement>("radio", { name: "tmux · default" }).checked).toBe(
-      true,
-    );
-  });
-});
-
-describe("session options (session-options)", () => {
-  it("New task preselects Skip permissions and Agent teams; the defaults send no options (polish-skip-default)", async () => {
-    const call = installBridge({
-      createTask: () => ({ applied: true, task: makeTask({ id: "new-id" }) }),
-    });
-    renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
-    const permissions = await screen.findByLabelText("Permissions");
-    expect(permissions.textContent).toBe("Skip permissions");
-    expect(await screen.findByText(/runs each command as you, with no gate/)).toBeTruthy();
-    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
-    await userEvent.click(permissions);
-    await userEvent.click(await screen.findByRole("option", { name: /^Project default/ }));
-    const teams = screen.getByLabelText<HTMLInputElement>("Agent teams");
-    expect(teams.checked).toBe(true);
-    await userEvent.click(teams);
-    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "createTask")?.[1]).toBeTruthy(),
-    );
-    const body = (call.mock.calls.find(([m]) => m === "createTask")?.[1] as { body: object }).body;
-    expect(body).not.toHaveProperty("session_options");
-  });
-
-  it("New task sends skip permissions and the project checkout, with the warnings", async () => {
-    const call = installBridge({
-      createTask: () => ({ applied: true, task: makeTask({ id: "new-id" }) }),
-    });
-    renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
-    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
-    await userEvent.click(screen.getByLabelText("Permissions"));
-    await userEvent.click(await screen.findByRole("option", { name: "Skip permissions" }));
-    expect(
-      await screen.findByText(
-        /runs each command as you, with no gate. A hidden command can still act as you in AW/,
-      ),
-    ).toBeTruthy();
-    await userEvent.click(screen.getByLabelText("Project checkout"));
-    expect(screen.getByText(/This changes the branch and the files of your checkout/)).toBeTruthy();
-    // Agent teams is on already (openspec project-checkout-no-worktree).
-    expect(screen.getByLabelText<HTMLInputElement>("Agent teams").checked).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "createTask")?.[1]).toMatchObject({
-        body: {
-          session_options: {
-            permission_mode: "skip",
-            agent_teams: true,
-            work_in: "checkout",
-            folder: null,
-            switch_branch: true,
-          },
-        },
-      }),
-    );
-  });
-
-  it("New task keeps the branch of the checkout when the person turns off Switch to the task branch", async () => {
-    const call = installBridge({
-      createTask: () => ({ applied: true, task: makeTask({ id: "new-id" }) }),
-    });
-    renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
-    await userEvent.type(screen.getByLabelText("First message"), "Check the cloud cost");
-    await userEvent.click(screen.getByLabelText("Project checkout"));
-    const keep = screen.getByLabelText<HTMLInputElement>("Switch to the task branch");
-    expect(keep.checked).toBe(true);
-    await userEvent.click(keep);
-    expect(screen.getByText(/works on the branch that is checked out/)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "createTask")?.[1]).toMatchObject({
-        body: { session_options: { work_in: "checkout", switch_branch: false } },
-      }),
-    );
-  });
-
-  it("New task disables Separate worktree for a checkout with no commit, and selects Project checkout", async () => {
-    const call = installBridge({
-      createTask: () => ({ applied: true, task: makeTask({ id: "new-id" }) }),
-      sessionHosts: () => ({
-        device: "macbook-pro",
-        devices: [
-          {
-            device: "macbook-pro",
-            may_run: true,
-            use_orca: true,
-            checkouts: [{ project: "billing-api", session_host: null, has_commit: false }],
-            orca: null,
-          },
-        ],
-      }),
-    });
-    renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
-    expect(await screen.findByText(/This checkout has no commit yet/)).toBeTruthy();
-    const worktree = screen.getByLabelText<HTMLInputElement>("Separate worktree");
-    expect(worktree.disabled).toBe(true);
-    expect(screen.getByLabelText<HTMLInputElement>("Project checkout").checked).toBe(true);
-    await userEvent.type(screen.getByLabelText("First message"), "Check the cloud cost");
-    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "createTask")?.[1]).toMatchObject({
-        body: { session_options: { work_in: "checkout" } },
-      }),
-    );
-  });
-
-  it("New task shows Permissions next to the assignee, not in the Session block (ux-2)", async () => {
-    installBridge();
-    renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
-    const permissions = await screen.findByLabelText("Permissions");
-    const assignee = screen.getByLabelText("Assignee");
-    const row = (el: HTMLElement) => el.closest(".MuiStack-root");
-    expect(row(permissions)).toBe(row(assignee));
-    const session = screen.getByRole("group", { name: "Session" });
-    expect(within(session).queryByLabelText("Permissions")).toBeNull();
-    expect(within(session).getByLabelText("Agent teams")).toBeTruthy();
-    // The menu is above "Start the agent now" in the dialog.
-    const start = screen.getByLabelText("Start the agent now");
-    expect(permissions.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-  });
-
-  it("New task blocks Other folder with no folder", async () => {
-    installBridge();
-    renderApp(<NewTaskDialog ws="ws-1" project="billing-api" onClose={() => undefined} />);
-    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
-    await userEvent.click(screen.getByLabelText("Other folder…"));
-    expect(await screen.findByText("Choose the folder of the session.")).toBeTruthy();
-    const create = screen.getByRole<HTMLButtonElement>("button", { name: "Create task" });
-    expect(create.disabled).toBe(true);
-  });
-
-  it("New session starts with the task options and sends the changed options", async () => {
-    const task = makeTask({
-      assignee: "claude@ubuntu-01",
-      session_options: {
-        permission_mode: "skip",
-        agent_teams: false,
-        work_in: "worktree",
-        folder: null,
-      },
-    });
-    const call = installBridge({
-      tasks: () => [task],
-      assignTask: () => ({ applied: true }),
-      sessionHosts: () => ({ device: "macbook-pro", devices: [] }),
-    });
-    renderApp(<NewSessionDialog ws="ws-1" task={task.id} onClose={() => undefined} />);
-    expect(
-      await screen.findByText(
-        /runs each command as you, with no gate. A hidden command can still act as you in AW/,
-      ),
-    ).toBeTruthy();
-    await userEvent.click(screen.getByLabelText("Permissions"));
-    await userEvent.click(await screen.findByRole("option", { name: "Accept edits" }));
-    const start = screen.getByRole("button", { name: "Start session" });
-    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
-    await userEvent.click(start);
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toMatchObject({
-        session_options: { permission_mode: "accept_edits", work_in: "worktree" },
-      }),
+    expect(call.mock.calls.find(([m]) => m === "startSession")?.[1]).not.toHaveProperty(
+      "session_host",
     );
   });
 });
@@ -570,14 +399,15 @@ describe("DialogsProvider workspace (fc1-d1)", () => {
     );
   });
 
-  it("starts the session in the workspace where New session opened", async () => {
-    const task = makeTask({ assignee: "claude@ubuntu-01" });
+  it("starts the session in the workspace where Start session opened", async () => {
+    const task = makeTask({ assignee: null });
     const call = installBridge({
       tasks: () => [task],
-      assignTask: () => ({ applied: true }),
-      sessionHosts: () => ({ device: "macbook-pro", devices: [] }),
+      sessionChoices: () => CHOICES,
+      startSession: () => ({ applied: true }),
+      sessionHosts: () => sessionHosts(),
     });
-    renderApp(<SwitchingShell open={(d) => d.newSession(task.id)} />);
+    renderApp(<SwitchingShell open={(d) => d.startSession(task)} />);
     await userEvent.click(screen.getByRole("button", { name: "open" }));
     const start = await screen.findByRole("button", { name: "Start session" });
     await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
@@ -586,7 +416,7 @@ describe("DialogsProvider workspace (fc1-d1)", () => {
     await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
     await userEvent.click(again);
     await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toMatchObject({
+      expect(call.mock.calls.find(([m]) => m === "startSession")?.[1]).toMatchObject({
         ws: "ws-1",
       }),
     );

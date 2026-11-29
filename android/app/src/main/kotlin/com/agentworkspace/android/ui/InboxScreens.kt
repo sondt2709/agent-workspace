@@ -43,12 +43,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.agentworkspace.control.AgentSessionDraft
+import com.agentworkspace.control.AgentSessionForm
 import com.agentworkspace.control.CardFilter
 import com.agentworkspace.control.InboxCard
 import com.agentworkspace.control.InboxCards
+import com.agentworkspace.control.LastSessionChoices
 import com.agentworkspace.control.NO_PROJECT
 import com.agentworkspace.control.NewTaskDraft
 import com.agentworkspace.control.ProjectFilter
+import com.agentworkspace.control.SessionChoices
+import com.agentworkspace.control.StoppedTopicSession
+import com.agentworkspace.control.TopicSessions
 import com.agentworkspace.control.WorkspaceSnapshot
 import com.agentworkspace.shared.merge.ProjectView
 import kotlinx.serialization.json.JsonPrimitive
@@ -86,13 +92,18 @@ fun CategoryBox(category: String) {
     }
 }
 
-/** The Inbox of the phone (spec inbox-cards "Phone Inbox"): the rows, the filter and the sort of the desktop. */
+/**
+ * The Inbox of the phone (spec inbox-cards "Phone Inbox"): the rows, the filter and the sort of the
+ * desktop, and one row for each topic session that stopped, with "Resume session" (openspec
+ * agent-session-link).
+ */
 @Composable
 fun InboxScreen(
     snapshot: WorkspaceSnapshot,
     openCard: String?,
     onOpen: (String) -> Unit,
     onRun: (String) -> Unit,
+    onResumeTopic: (source: String, topic: String) -> Unit = { _, _ -> },
 ) {
     var category by rememberSaveable { mutableStateOf("all") }
     var unread by rememberSaveable { mutableStateOf(false) }
@@ -107,6 +118,7 @@ fun InboxScreen(
         )
     val source = snapshot.sources.firstOrNull()
     val sourceId = source?.let { (it["source"] as? JsonPrimitive)?.contentOrNull }
+    val stopped = source?.let { TopicSessions.stopped(it, snapshot) }.orEmpty()
     Column(Modifier.fillMaxSize()) {
         // "Inbox" and "Run now" on one line, as the title row of Tasks: Run now is never out of view.
         Row(
@@ -127,6 +139,9 @@ fun InboxScreen(
             if (sourceId != null) {
                 OutlinedButton(onClick = { onRun(sourceId) }) { Text("Run now", maxLines = 1, softWrap = false) }
             }
+        }
+        for (session in stopped) {
+            StoppedTopicRow(session) { onResumeTopic(session.source, session.topic) }
         }
         Row(
             Modifier
@@ -161,6 +176,22 @@ fun InboxScreen(
                 key = { it.card },
             ) { card -> CardRow(card, snapshot, card.card == openCard) { onOpen(card.card) } }
         }
+    }
+}
+
+/** A topic session that stopped: "Session stopped: <topic>: <cause>" and "Resume session". */
+@Composable
+private fun StoppedTopicRow(
+    session: StoppedTopicSession,
+    onResume: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(session.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        OutlinedButton(onClick = onResume) { Text("Resume session", maxLines = 1, softWrap = false) }
     }
 }
 
@@ -267,6 +298,10 @@ fun CardScreen(
     onAsk: (String) -> Unit,
     onCreateTask: (NewTaskDraft) -> Unit,
     onOpenTask: (String) -> Unit,
+    /** The last session choices of a project, for the section "Agent session" of "Create task". */
+    loadChoices: suspend (
+        String?,
+    ) -> SessionChoices = { LastSessionChoices.of(LastSessionChoices.input(snapshot, it, emptyList())) },
 ) {
     // Opening a card marks it read, once per card: a rotation or a resize does not mark it again
     // after "Mark unread".
@@ -329,7 +364,7 @@ fun CardScreen(
         }
         if (card.summary.isNotBlank()) Text(card.summary)
         when (card.category) {
-            "action" -> TaskPart(card, snapshot, creating, onCreateTask, onOpenTask)
+            "action" -> TaskPart(card, snapshot, creating, loadChoices, onCreateTask, onOpenTask)
             "question" -> AnswerPart(card, onReply)
         }
         CardSection("Messages")
@@ -366,11 +401,17 @@ fun CardScreen(
     }
 }
 
+/**
+ * The suggested task of an action card and its "Create task" form: the title, the project, the first
+ * message, then the section "Agent session" with the last choices of the project (openspec
+ * agent-session-link, as the desktop CardDialog). The button is always "Create task".
+ */
 @Composable
 private fun TaskPart(
     card: InboxCard,
     snapshot: WorkspaceSnapshot,
     creating: Boolean,
+    loadChoices: suspend (String?) -> SessionChoices,
     onCreateTask: (NewTaskDraft) -> Unit,
     onOpenTask: (String) -> Unit,
 ) {
@@ -385,6 +426,14 @@ private fun TaskPart(
     var project by rememberSaveable(card.card) { mutableStateOf(card.taskProject ?: card.project ?: "") }
     var first by rememberSaveable(card.card) { mutableStateOf(card.taskFirstMessage ?: "") }
     var pick by remember { mutableStateOf(false) }
+    // The section "Agent session" starts with the last choices of the project, again at a project change.
+    var session by remember(card.card, project) { mutableStateOf<AgentSessionDraft?>(null) }
+    val hasProject = project.isNotEmpty() && project != NO_PROJECT
+    LaunchedEffect(form, project) {
+        if (form && session == null && hasProject) {
+            session = AgentSessionDraft.of(loadChoices(project))
+        }
+    }
     CardSection(if (form) "New task" else "Suggested task")
     if (!form) {
         Text(suggested)
@@ -407,10 +456,26 @@ private fun TaskPart(
     OutlinedTextField(first, {
         first = it
     }, label = { Text("First message") }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+    val resolved = session?.let { AgentSessionForm.resolve(snapshot, project, it) }
+    if (resolved != null) {
+        FormSection("Agent session")
+        val projectMode = snapshot.projects.firstOrNull { it.slug == project }?.permissionMode
+        AgentSessionFields(resolved, projectMode, project, snapshot, { session = it }, startChoice = true)
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // A task always has a project (decision of 2026-11-27).
-        Button(enabled = !creating && project.isNotEmpty() && project != NO_PROJECT && title.isNotBlank(), onClick = {
-            onCreateTask(NewTaskDraft(project = project, firstMessage = first, title = title))
+        val start = resolved?.draft?.takeIf { it.start }
+        Button(enabled = !creating && hasProject && title.isNotBlank(), onClick = {
+            onCreateTask(
+                NewTaskDraft(
+                    project = project,
+                    firstMessage = first,
+                    title = title,
+                    assignee = start?.assignee,
+                    sessionOptions = start?.options,
+                    sessionHost = start?.sessionStart()?.sessionHost,
+                ),
+            )
             form = false
         }) { Text("Create task") }
         TextButton(onClick = { form = false }) { Text("Cancel") }

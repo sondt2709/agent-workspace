@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import com.agentworkspace.control.SessionCard
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +40,22 @@ class ControlHeightTest {
             val button = compose.onNodeWithText(label, useUnmergedTree = false)
             button.assertHeightIsEqualTo(36.dp)
             button.assertTouchHeightIsEqualTo(48.dp)
+        }
+    }
+
+    /** The buttons of the card "Session stopped" (openspec agent-session-link) have one height in their row. */
+    @Test
+    fun theButtonsOfTheSessionCardAre36Dp() {
+        compose.setContent {
+            AwTheme {
+                SessionCardView(
+                    SessionCard.Stopped("ubuntu-01", "the agent exited", "s1", null),
+                    SessionActions({}, {}, {}),
+                )
+            }
+        }
+        for (label in listOf("Resume session", "Start new session…")) {
+            compose.onNodeWithText(label).assertHeightIsEqualTo(36.dp)
         }
     }
 

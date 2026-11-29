@@ -32,14 +32,8 @@ import { useNavigate } from "react-router";
 import type { InboxCard } from "../../../shared/channels.ts";
 import { call, errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
-import {
-  useDevices,
-  useInboxCards,
-  useInboxWrite,
-  useProjects,
-  useSources,
-  useTask,
-} from "../queries.ts";
+import { useInboxCards, useInboxWrite, useProjects, useSources, useTask } from "../queries.ts";
+import { AgentSessionSection, SectionTitle, useAgentSession } from "./AgentSession.tsx";
 import { MarkdownText } from "./common.tsx";
 import { cardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
 
@@ -96,30 +90,93 @@ function CreatedTask({ ws, task }: { ws: string; task: string }) {
   );
 }
 
-/** The suggested task: the form of "Create task…" (a task always has a project). */
-function TaskBox({ ws, card }: { ws: string; card: InboxCard }) {
+/** The form of "Create task…": the section "Task" and the section "Agent session". */
+function CardTaskForm(props: {
+  ws: string;
+  card: InboxCard;
+  start: { title: string; project: string; first_message: string };
+  onDone: () => void;
+}) {
+  const { ws, card } = props;
   const projects = (useProjects(ws).data ?? []).filter((p) => !p.archived);
-  const devices = (useDevices(ws).data ?? []).filter(
-    (d) => d.state === "valid" && d.role !== "mobile",
-  );
-  const [form, setForm] = useState<null | {
-    title: string;
-    project: string;
-    assignee: string;
-    first_message: string;
-  }>(null);
-  const create = useInboxWrite(ws, (body: NonNullable<typeof form>) =>
+  const [form, setForm] = useState(props.start);
+  const session = useAgentSession(ws, form.project || null);
+  const create = useInboxWrite(ws, () =>
     call("cardTask", {
       ws,
       card: card.card,
       body: {
-        title: body.title,
-        project: body.project,
-        first_message: body.first_message,
-        assignee: body.assignee === "" ? null : body.assignee,
+        title: form.title,
+        project: form.project,
+        first_message: form.first_message,
+        ...(session.form.start ? session.body() : {}),
       },
     }),
   );
+  const missing = form.project === "";
+  const startBlocked = session.form.start && (session.loading || session.problem !== null);
+  return (
+    <Box2 title="New task" accent>
+      <Stack spacing={2} component="section" aria-label="Task">
+        <SectionTitle>Task</SectionTitle>
+        <TextField
+          label="Title"
+          size="small"
+          value={form.title}
+          onChange={(e) => setForm({ ...form, title: e.target.value })}
+        />
+        <TextField
+          select
+          label="Project"
+          size="small"
+          required
+          error={missing}
+          helperText={missing ? "Choose a project" : undefined}
+          value={form.project}
+          onChange={(e) => setForm({ ...form, project: e.target.value })}
+        >
+          {projects.map((p) => (
+            <MenuItem key={p.slug} value={p.slug}>
+              {p.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          label="First message"
+          size="small"
+          multiline
+          minRows={4}
+          value={form.first_message}
+          onChange={(e) => setForm({ ...form, first_message: e.target.value })}
+        />
+      </Stack>
+      {!missing && <AgentSessionSection ws={ws} session={session} />}
+      {create.isError && <Alert severity="error">{errorText(create.error)}</Alert>}
+      <Stack direction="row" spacing={1}>
+        <Button
+          variant="contained"
+          size="small"
+          disabled={missing || form.title.trim() === "" || startBlocked || create.isPending}
+          onClick={() => create.mutate(undefined, { onSuccess: props.onDone })}
+        >
+          Create task
+        </Button>
+        <Button size="small" onClick={props.onDone}>
+          Cancel
+        </Button>
+      </Stack>
+    </Box2>
+  );
+}
+
+/** The suggested task: "Create task…" opens the form (a task always has a project). */
+function TaskBox({ ws, card }: { ws: string; card: InboxCard }) {
+  const projects = (useProjects(ws).data ?? []).filter((p) => !p.archived);
+  const [form, setForm] = useState<null | {
+    title: string;
+    project: string;
+    first_message: string;
+  }>(null);
   const made = card.chat.filter((c) => c.kind === "task");
   if (made.length > 0 && form === null) {
     return (
@@ -150,7 +207,6 @@ function TaskBox({ ws, card }: { ws: string; card: InboxCard }) {
               setForm({
                 title: suggestion.title,
                 project: project ?? "",
-                assignee: "",
                 first_message: suggestion.first_message,
               })
             }
@@ -161,73 +217,7 @@ function TaskBox({ ws, card }: { ws: string; card: InboxCard }) {
       </Box2>
     );
   }
-  const missing = form.project === "";
-  return (
-    <Box2 title="New task" accent>
-      <TextField
-        label="Title"
-        size="small"
-        value={form.title}
-        onChange={(e) => setForm({ ...form, title: e.target.value })}
-      />
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-        <TextField
-          select
-          label="Project"
-          size="small"
-          required
-          error={missing}
-          helperText={missing ? "Choose a project" : undefined}
-          value={form.project}
-          onChange={(e) => setForm({ ...form, project: e.target.value })}
-          sx={{ flex: 1 }}
-        >
-          {projects.map((p) => (
-            <MenuItem key={p.slug} value={p.slug}>
-              {p.name}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          select
-          label="Assignee"
-          size="small"
-          value={form.assignee}
-          onChange={(e) => setForm({ ...form, assignee: e.target.value })}
-          sx={{ flex: 1 }}
-        >
-          <MenuItem value="">None</MenuItem>
-          {devices.map((d) => (
-            <MenuItem key={d.slug} value={`claude@${d.slug}`}>
-              claude@{d.slug}
-            </MenuItem>
-          ))}
-        </TextField>
-      </Stack>
-      <TextField
-        label="First message"
-        size="small"
-        multiline
-        minRows={4}
-        value={form.first_message}
-        onChange={(e) => setForm({ ...form, first_message: e.target.value })}
-      />
-      {create.isError && <Alert severity="error">{errorText(create.error)}</Alert>}
-      <Stack direction="row" spacing={1}>
-        <Button
-          variant="contained"
-          size="small"
-          disabled={missing || form.title.trim() === "" || create.isPending}
-          onClick={() => create.mutate(form, { onSuccess: () => setForm(null) })}
-        >
-          Create task
-        </Button>
-        <Button size="small" onClick={() => setForm(null)}>
-          Cancel
-        </Button>
-      </Stack>
-    </Box2>
-  );
+  return <CardTaskForm ws={ws} card={card} start={form} onDone={() => setForm(null)} />;
 }
 
 /** The suggested answer and "Reply…": the reply goes to the thread through the collecting device. */

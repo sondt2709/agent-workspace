@@ -249,24 +249,6 @@ fun GateCardView(
     }
 }
 
-/** The assign card and "Assign to another device…": one button per `agent@device` choice. */
-@Composable
-fun AssignCard(
-    title: String,
-    choices: List<String>,
-    onAssign: (String) -> Unit,
-) {
-    Card(modifier = Modifier.listCard()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            if (choices.isEmpty()) Text("No device of this project can run an agent.")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (choice in choices) OutlinedButton(onClick = { onAssign(choice) }) { Text(choice) }
-            }
-        }
-    }
-}
-
 /**
  * The message box (openspec phone-desktop-parity): one row with a field of one line that grows to 5
  * lines and the Send button, then one line with the [label] (the recipient) and the [hint]. It is

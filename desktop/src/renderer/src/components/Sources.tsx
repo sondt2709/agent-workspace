@@ -291,11 +291,15 @@ function Connection({ ws, source }: { ws: string; source: InboxSource | undefine
   );
 }
 
-type SessionState = "running" | "stopped" | "none";
+type SessionState = "running" | "stopped" | "crashed" | "none";
 
-const STATE: Record<SessionState, { label: string; color: "info" | "warning" | "default" }> = {
+const STATE: Record<
+  SessionState,
+  { label: string; color: "info" | "warning" | "error" | "default" }
+> = {
   running: { label: "Running", color: "info" },
   stopped: { label: "Stopped", color: "warning" },
+  crashed: { label: "Stopped", color: "error" },
   none: { label: "No session", color: "default" },
 };
 
@@ -326,7 +330,11 @@ function TopicBlock(props: {
   topic: TopicInbox;
   plan: InboxPlan;
   names: (slug: string) => string;
+  /** The cause when the session stopped by itself (health of the collecting device), or null. */
+  stoppedCause: string | null;
   onChange: (fn: (t: TopicInbox) => void) => void;
+  onResume: () => void;
+  resuming: boolean;
   onAdd: () => void;
   onSettings: () => void;
 }) {
@@ -335,7 +343,9 @@ function TopicBlock(props: {
     ? "none"
     : topic.session.paused
       ? "stopped"
-      : "running";
+      : props.stoppedCause !== null
+        ? "crashed"
+        : "running";
   const item = (key: keyof typeof ITEMS) => (
     <Box key={key} role="listitem" sx={rowSx}>
       <AlternateEmail fontSize="small" sx={{ color: "text.secondary" }} />
@@ -372,7 +382,18 @@ function TopicBlock(props: {
           </Typography>
         )}
         <Box sx={{ flex: 1 }} />
-        {state === "running" ? (
+        {state === "crashed" && (
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<PlayArrow />}
+            disabled={props.resuming}
+            onClick={props.onResume}
+          >
+            Resume session
+          </Button>
+        )}
+        {state === "running" || state === "crashed" ? (
           <Button
             size="small"
             variant="outlined"
@@ -408,6 +429,11 @@ function TopicBlock(props: {
           <Settings fontSize="small" />
         </IconButton>
       </Stack>
+      {state === "crashed" && (
+        <Typography variant="body2" color="error">
+          Session stopped: {props.stoppedCause}
+        </Typography>
+      )}
       <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75 }}>
         {topic.projects.length === 0 ? (
           <Chip size="small" variant="outlined" label="No project" />
@@ -869,6 +895,14 @@ function Topics({ ws, source }: { ws: string; source: InboxSource }) {
       if (t) fn(t);
     });
   const topicOf = (id: string) => plan.topics.find((t) => t.id === id) ?? null;
+  const status = useSourceStatus(ws, source.source).data;
+  const stoppedCause = (topic: string) => {
+    const s = status?.health?.sessions?.find((x) => x.topic === topic);
+    return s?.state === "crashed" ? (s.cause ?? "The session stopped") : null;
+  };
+  const resume = useInboxWrite(ws, (topic: string) =>
+    call("inboxResumeTopic", { ws, source: source.source, topic }),
+  );
   return (
     <Stack spacing={0}>
       <Stack direction="row" sx={{ alignItems: "center" }}>
@@ -891,6 +925,9 @@ function Topics({ ws, source }: { ws: string; source: InboxSource }) {
             topic={t}
             plan={plan}
             names={names}
+            stoppedCause={stoppedCause(t.id)}
+            resuming={resume.isPending}
+            onResume={() => resume.mutate(t.id)}
             onChange={(fn) => edit(t.id, fn)}
             onAdd={() => setOpen({ kind: "add", topic: t.id })}
             onSettings={() => setOpen({ kind: "topic", topic: t.id })}

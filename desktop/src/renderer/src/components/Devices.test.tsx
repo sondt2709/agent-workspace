@@ -8,11 +8,11 @@ import type {
   SyncNowReply,
   WorkspaceSummary,
 } from "../../../shared/channels.ts";
-import { installBridge, makeTask, renderApp } from "../testing.tsx";
+import { CHOICES, installBridge, makeTask, renderApp, sessionHosts } from "../testing.tsx";
 import { DevicesPage, RevokeDialog } from "./Devices.tsx";
 import { DialogsProvider } from "./dialogs.tsx";
 import { PairDialog } from "./Pairing.tsx";
-import { AssignDeviceDialog, SyncDialog } from "./SyncDialog.tsx";
+import { SyncDialog } from "./SyncDialog.tsx";
 import { NeedsYouCards } from "./TaskDetail.tsx";
 
 afterEach(cleanup);
@@ -330,8 +330,8 @@ describe("PairDialog", () => {
   });
 });
 
-describe("Assign to another device", () => {
-  it("opens from the paused card and selects no device for the person", async () => {
+describe("Start new session on another device (agent-session-link)", () => {
+  it("opens Start session from the paused card, and starts on the device that the person picks", async () => {
     const task = makeTask({
       assignee: "claude@macbook-pro",
       paused: {
@@ -342,71 +342,32 @@ describe("Assign to another device", () => {
         needs_human: false,
       },
     });
-    const call = installBridge({ assignTask: () => ({ applied: true }) });
+    const call = installBridge({
+      sessionChoices: () => CHOICES,
+      sessionHosts: () => sessionHosts(),
+      startSession: () => ({ applied: true }),
+    });
     renderApp(
       <DialogsProvider ws="ws-1">
         <NeedsYouCards ws="ws-1" task={task} />
       </DialogsProvider>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Assign to another device…" }));
-    const assign = await screen.findByRole("button", { name: "Assign" });
-    const radio = await screen.findByRole("radio", { name: "claude@ubuntu-01" });
-    expect((radio as HTMLInputElement).checked).toBe(false);
-    expect((assign as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole("radio", { name: "claude@macbook-pro" })).toBeNull();
-    await userEvent.click(radio);
-    await userEvent.click(assign);
+    expect(screen.queryByRole("button", { name: "Assign to another device…" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Start new session…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Start session/ }));
     await waitFor(() =>
-      expect(argsOf(call, "assignTask")).toEqual([
-        // The host list failed (no fake): the person picked no host, so awd decides (fix list 0-11).
-        { ws: "ws-1", task: task.id, assignee: "claude@ubuntu-01" },
-      ]),
+      expect(dialog.getByRole("combobox", { name: "Device" }).textContent).toBe("macbook-pro"),
     );
-  });
-
-  it("shows the session host after a choice and sends Orca when the person picks it", async () => {
-    const task = makeTask({ assignee: "claude@macbook-pro" });
-    const call = installBridge({
-      assignTask: () => ({ applied: true }),
-      sessionHosts: () => ({
-        device: "macbook-pro",
-        devices: [
-          {
-            device: "ubuntu-01",
-            may_run: true,
-            use_orca: true,
-            checkouts: [{ project: "billing-api", session_host: "tmux" }],
-            orca: null,
-          },
-        ],
+    await userEvent.click(dialog.getByRole("combobox", { name: "Device" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ubuntu-01" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Start session" }));
+    await waitFor(() =>
+      expect(argsOf(call, "startSession")[0]).toMatchObject({
+        ws: "ws-1",
+        task: task.id,
+        assignee: "claude@ubuntu-01",
+        session_host: "tmux",
       }),
-    });
-    renderApp(<AssignDeviceDialog ws="ws-1" task={task} onClose={noop} />);
-    expect(screen.queryByRole("radio", { name: "tmux · default" })).toBeNull();
-    await userEvent.click(await screen.findByRole("radio", { name: "claude@ubuntu-01" }));
-    // The checkout of the project asks for tmux: the dialog selects it first.
-    const tmux = await screen.findByRole("radio", { name: "tmux · default" });
-    expect((tmux as HTMLInputElement).checked).toBe(true);
-    await userEvent.click(await screen.findByRole("radio", { name: "Orca" }));
-    await userEvent.click(screen.getByRole("button", { name: "Assign" }));
-    await waitFor(() =>
-      expect(argsOf(call, "assignTask")).toEqual([
-        { ws: "ws-1", task: task.id, assignee: "claude@ubuntu-01", session_host: "orca" },
-      ]),
     );
-  });
-
-  it("shows a hint when the project has no other device", async () => {
-    installBridge({
-      projects: () => [{ slug: "billing-api", devices: ["macbook-pro"], default_agent: "claude" }],
-    });
-    renderApp(
-      <AssignDeviceDialog
-        ws="ws-1"
-        task={makeTask({ assignee: "claude@macbook-pro" })}
-        onClose={noop}
-      />,
-    );
-    expect(await screen.findByText(/no other device/)).toBeTruthy();
   });
 });

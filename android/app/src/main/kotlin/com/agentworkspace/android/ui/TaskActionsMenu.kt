@@ -75,7 +75,7 @@ fun TaskActionsMenu(
 }
 
 @Composable
-private fun ConfirmDialog(
+internal fun ConfirmDialog(
     text: ConfirmText,
     onClose: () -> Unit,
     onConfirm: () -> Unit,

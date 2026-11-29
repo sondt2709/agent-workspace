@@ -615,7 +615,7 @@ function registerLoopTools(server: McpServer, context: ToolContext): void {
     {
       title: "Create a subtask",
       description:
-        "Create a subtask of the task of this session. from_parent copies the test server, the credential names and the links. The human assigns it, unless the project switch assigns new subtasks. A subtask starts only when its depends_on tasks are done.",
+        "Create a subtask of the task of this session. from_parent copies the test server, the credential names and the links. It gets no session: only the human starts a session of it. A started subtask waits until its depends_on tasks are done.",
       inputSchema: z.object({
         title: z.string().min(1).max(500),
         first_message: z

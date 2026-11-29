@@ -516,7 +516,7 @@ export function Composer({
           question
             ? "Reply, or ask the agent…"
             : !running
-              ? "No session runs. Assign the task to start a session."
+              ? "No session runs. Start a session first."
               : proposal
                 ? "Discuss the proposal, or ask the agent…"
                 : "It arrives as the next input of the session."

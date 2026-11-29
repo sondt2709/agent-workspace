@@ -6,6 +6,7 @@
 | Date | 2026-11-22 |
 | Readers | Stakeholders and the product owner |
 | Details | [feasibility-details.md](feasibility-details.md): tests, verdicts, evidence and sources. Section 10 has the tests on real devices. |
+| Changed by | [decisions/2026-11-29-agent-session-link.md](decisions/2026-11-29-agent-session-link.md): AW never resumes a session alone (item 9 and D5). Only a person starts or resumes a session. |
 
 We checked if AW can keep the promises of [principles.md](principles.md) in 3 phases ([decisions/2026-11-22-phases.md](decisions/2026-11-22-phases.md)).
 

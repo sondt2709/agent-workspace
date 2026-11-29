@@ -1,6 +1,6 @@
 // The task page, as an issue (docs/design.md 8.6, openspec task-view-focus, task-review-layout): the
 // header with the need-you navigation, "Show list" and the stage progress, then the tabs Activity
-// (Assign and a pause, the description, the activity rows with the gates in their place in time:
+// (the agent session card and a pause, the description, the activity rows with the gates in their place in time:
 // openspec proposal-and-discussion), Session (the session summary and each raw event:
 // principle 8), Terminal and Files. The properties are a right panel when the task page is wide,
 // else a Properties tab. The width is the width of the task page itself. The Android app has the
@@ -9,7 +9,6 @@ import ArrowBack from "@mui/icons-material/ArrowBackOutlined";
 import ChevronLeft from "@mui/icons-material/ChevronLeftOutlined";
 import ChevronRight from "@mui/icons-material/ChevronRightOutlined";
 import Key from "@mui/icons-material/KeyOutlined";
-import Terminal from "@mui/icons-material/TerminalOutlined";
 import ViewSidebar from "@mui/icons-material/ViewSidebarOutlined";
 import {
   Alert,
@@ -30,6 +29,7 @@ import {
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
 import type { Task } from "../../../shared/channels.ts";
+import { sessionCard } from "../agent-session-model.ts";
 import { errorText } from "../bridge.ts";
 import {
   CONTENT_MAX_PX,
@@ -51,16 +51,17 @@ import {
 import { useQueues, useTask, useTasks, useWorkEvents } from "../queries.ts";
 import { queueLine } from "../queue-model.ts";
 import { startFailureOf, startFailureText } from "../start-failure-model.ts";
+import { AgentSessionCard, AgentSessionGroup } from "./AgentSession.tsx";
 import { Empty, LoadingRows, MarkdownText, RawText, TaskChips } from "./common.tsx";
 import { useDialogs } from "./dialogs.tsx";
 import { FileText, TaskTree } from "./Files.tsx";
-import { AssignCard, GateCard } from "./GateCard.tsx";
+import { GateCard } from "./GateCard.tsx";
 import { GateNotice, ProposalVersions } from "./GateParts.tsx";
 import { MessageBoxFocus } from "./ProposalCard.tsx";
-import { SessionOptionChips, SessionOptionRows } from "./SessionOptions.tsx";
+import { SessionOptionChips } from "./SessionOptions.tsx";
 import { StartFailureNotice } from "./StartFailure.tsx";
 import { TaskActionsMenu } from "./TaskActions.tsx";
-import { OpenTerminalButton, TerminalView } from "./TerminalView.tsx";
+import { TerminalView } from "./TerminalView.tsx";
 import { Composer, Thread } from "./Thread.tsx";
 
 /** From this width of the task detail, the properties show in a right panel. */
@@ -153,23 +154,15 @@ function Properties({ ws, task }: { ws: string; task: Task }) {
   const all = useTasks(ws).data ?? [];
   const queue = useQueues(ws).data?.get(task.id);
   const versions = proposalVersions(work.data);
-  const dialogs = useDialogs();
   return (
     <Stack spacing={3} component="section" aria-label="Properties">
+      <AgentSessionGroup ws={ws} task={task} />
+      <Typography variant="overline" color="text.secondary" component="h3">
+        Task
+      </Typography>
       <Field label="Stage">
         <Typography variant="body2">{stageLabel(task.stage)}</Typography>
       </Field>
-      <Field label="Assignee">
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <Typography variant="body2" sx={{ flex: 1 }}>
-            {task.assignee ?? "None · Needs you: assign"}
-          </Typography>
-          <Button startIcon={<Terminal />} onClick={() => dialogs.newSession(task.id)}>
-            New session
-          </Button>
-        </Stack>
-      </Field>
-      <SessionOptionRows ws={ws} task={task} />
       {task.project && (
         <Field label="Project">
           <Typography variant="body2">{task.project}</Typography>
@@ -205,10 +198,7 @@ function Properties({ ws, task }: { ws: string; task: Task }) {
           {d.test_server ?? "None"}
         </Typography>
       </Field>
-      <Field
-        label="Credentials"
-        note="Names only. The session gets the values as files with mode 0600."
-      >
+      <Field label="Credentials">
         {d.credentials.length === 0 ? (
           <Typography variant="body2">None</Typography>
         ) : (
@@ -298,9 +288,6 @@ export function Description({ task }: { task: Task }) {
           <MarkdownText text={text} />
         </Box>
       )}
-      <Typography variant="caption" color="text.secondary">
-        The first message of the task. AW passes it as is to the agent.
-      </Typography>
     </Stack>
   );
 }
@@ -398,29 +385,21 @@ export function NeedsYouCards({
   away?: { onShowActivity: () => void; terminal?: boolean };
   inbox?: boolean;
 }) {
-  const open = task.gates.filter((g) => g.state === "open");
-  const assign =
-    task.needs_you_reasons.some((r) => r.reason === "assign") &&
-    !open.some((g) => g.kind === "assign");
+  // The Assign gate of an older awd is the card "No agent session" (openspec agent-session-link).
+  const open = task.gates.filter((g) => g.state === "open" && g.kind !== "assign");
+  const card = sessionCard(task);
   const paused = details(task).paused;
   const dialogs = useDialogs();
   const terminal = away?.terminal === true;
-  // Activity keeps an Assign gate at the top; the other gates are in the activity rows.
-  const gates = inbox
-    ? open
-    : terminal
-      ? open.filter((g) => g.kind === "take_over_terminal")
-      : away
-        ? []
-        : open.filter((g) => g.kind === "assign");
-  const showPause = paused && (!away || (terminal && paused.cause === "login_expired"));
-  const others =
-    open.length -
-    gates.length +
-    (away && assign ? 1 : 0) +
-    (paused?.needs_human && !showPause ? 1 : 0);
-  if (away && others === 0 && gates.length === 0 && !showPause) return null;
-  if (!away && !inbox && !assign && !showPause && gates.length === 0) {
+  // Activity shows the gates in the activity rows; the Inbox detail shows each open gate.
+  const gates = inbox ? open : terminal ? open.filter((g) => g.kind === "take_over_terminal") : [];
+  // The Terminal tab keeps the card that acts on the terminal: Sign in.
+  const showCard = card !== null && (!away || (terminal && card.kind === "stopped" && card.signIn));
+  // A pause that the card does not show: the cause and "Start new session…".
+  const showPause = !!paused && card?.kind !== "stopped" && !away;
+  const others = away ? open.length - gates.length + (card && !showCard ? 1 : 0) : 0;
+  if (away && others === 0 && gates.length === 0 && !showCard) return null;
+  if (!away && !inbox && !showCard && !showPause) {
     // Activity: only the notice; the gates are in the activity rows.
     return <GateNotice ws={ws} task={task.id} />;
   }
@@ -440,27 +419,21 @@ export function NeedsYouCards({
           {others === 1 ? "1 item needs you" : `${others} items need you`}
         </Alert>
       )}
+      {showCard && <AgentSessionCard ws={ws} task={task} />}
       {gates.map((gate) => (
         <GateCard key={gate.gate} ws={ws} task={task} gate={gate} reply={inbox} />
       ))}
-      {assign && !away && <AssignCard ws={ws} task={task} />}
       {showPause && (
         <Alert
-          {...(paused.needs_human ? { "data-needs-you": "true" } : {})}
-          severity={paused.needs_human ? "warning" : "info"}
+          severity="info"
           variant="outlined"
           action={
-            <Button color="inherit" onClick={() => dialogs.assignDevice(task)}>
-              {paused.cause === "device_revoked" ? "Change assignee…" : "Assign to another device…"}
+            <Button color="inherit" onClick={() => dialogs.startSession(task)}>
+              Start new session…
             </Button>
           }
         >
           <b>Paused · {pauseLabel(paused)}.</b> {paused.next_step}
-          {paused.cause === "login_expired" && (
-            <Box sx={{ mt: 1 }}>
-              <OpenTerminalButton ws={ws} task={task.id} action="sign_in" variant="contained" />
-            </Box>
-          )}
         </Alert>
       )}
     </Stack>

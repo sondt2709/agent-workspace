@@ -5,10 +5,8 @@ import {
   heartbeatText,
   hostSummary,
   normalizeCheckCode,
-  otherDeviceChoices,
   phraseCheckPasses,
   pickPositions,
-  sessionHostChoice,
   sessionsOn,
   svgDataUrl,
   syncResultLines,
@@ -103,7 +101,7 @@ describe("hostSummary when Orca is missing (screens-align check)", () => {
   });
 });
 
-describe("sessionsOn and otherDeviceChoices", () => {
+describe("sessionsOn", () => {
   it("lists the running sessions of a device", () => {
     const running = makeTask({
       session: { session: "s", device: "ubuntu-01", host: "tmux", state: "running", reason: null },
@@ -114,68 +112,6 @@ describe("sessionsOn and otherDeviceChoices", () => {
     });
     expect(sessionsOn([running, ended], "ubuntu-01")).toEqual(["AW-3 Rate limit"]);
     expect(sessionsOn([running], "macbook-pro")).toEqual([]);
-  });
-
-  it("gives the choices of the project except the device of the task", () => {
-    expect(otherDeviceChoices([PROJECT], makeTask({ assignee: "claude@macbook-pro" }))).toEqual([
-      "claude@ubuntu-01",
-    ]);
-  });
-});
-
-describe("sessionHostChoice", () => {
-  const hosts: SessionHostsReply = {
-    device: "macbook-pro",
-    devices: [
-      {
-        device: "macbook-pro",
-        may_run: true,
-        use_orca: true,
-        checkouts: [{ project: "billing-api", session_host: "tmux" }],
-        orca: { available: true, version: "1.4.257", reason: null },
-      },
-      { device: "ubuntu-01", may_run: true, use_orca: true, checkouts: [], orca: null },
-      { device: "mac-mini", may_run: true, use_orca: false, checkouts: [], orca: null },
-      {
-        device: "studio",
-        may_run: true,
-        use_orca: true,
-        checkouts: [],
-        orca: { available: false, version: null, reason: "no Orca binary" },
-      },
-    ],
-  };
-
-  it("selects the checkout host first, and shows the Orca version of this device", () => {
-    expect(sessionHostChoice(hosts, "macbook-pro", "billing-api")).toEqual({
-      initial: "tmux",
-      orcaEnabled: true,
-      orcaLabel: "Orca 1.4.257",
-      note: null,
-    });
-    expect(sessionHostChoice(hosts, "macbook-pro", "other").initial).toBe("orca");
-  });
-
-  it("offers Orca on another device with use_orca, with the tmux fallback note", () => {
-    const choice = sessionHostChoice(hosts, "ubuntu-01", "billing-api");
-    expect(choice).toMatchObject({ initial: "orca", orcaEnabled: true, orcaLabel: "Orca" });
-    expect(choice.note).toContain("runs in tmux");
-  });
-
-  it("turns Orca off with no use_orca, no bindings, no reply yet, or Orca missing here", () => {
-    expect(sessionHostChoice(hosts, "mac-mini", null)).toMatchObject({
-      initial: "tmux",
-      orcaEnabled: false,
-      orcaLabel: "Orca · not turned on on mac-mini",
-    });
-    expect(sessionHostChoice(hosts, "pixel-9", null).orcaEnabled).toBe(false);
-    expect(sessionHostChoice(undefined, "ubuntu-01", null).orcaLabel).toBe("Orca · checking…");
-    expect(sessionHostChoice(hosts, "studio", null)).toEqual({
-      initial: "tmux",
-      orcaEnabled: false,
-      orcaLabel: "Orca · not available on studio",
-      note: "no Orca binary",
-    });
   });
 });
 

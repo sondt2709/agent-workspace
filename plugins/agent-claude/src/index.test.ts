@@ -282,6 +282,76 @@ describe("Claude adapter", () => {
     expect(edits.skipDangerousModePermissionPrompt).toBeUndefined();
   });
 
+  it("describes the label, the options and the link fields (agent-plugin-description)", () => {
+    const adapter = new ClaudeAdapter({ binary: "claude" });
+    expect(adapter.describe()).toEqual({
+      name: "claude",
+      label: "Claude Code",
+      options: [
+        {
+          key: "model",
+          label: "Model",
+          kind: "choice",
+          choices: [
+            { value: "default", label: "Default" },
+            { value: "opus", label: "opus" },
+            { value: "sonnet", label: "sonnet" },
+            { value: "haiku", label: "haiku" },
+          ],
+          default: "default",
+        },
+        { key: "agent_teams", label: "Agent teams", kind: "boolean", default: false },
+      ],
+      link: [
+        { key: "session_id", label: "Claude session" },
+        { key: "name", label: "Name" },
+      ],
+    });
+    expect(adapter.agentRef({ sessionId: "s-1", name: "AW-7" })).toEqual({
+      session_id: "s-1",
+      name: "AW-7",
+    });
+    expect(adapter.agentRef({ sessionId: "s-1", name: "" })).toEqual({ session_id: "s-1" });
+  });
+
+  it("reads the model and agent teams from the agent options (agent-plugin-description)", () => {
+    const base = {
+      mode: "new" as const,
+      sessionId: "s-1",
+      name: "AW-7",
+      pluginDir: "/opt/aw/plugin",
+      settingsFile: "/tmp/settings.json",
+      permissionMode: "default",
+      model: "haiku",
+    };
+    const model = (argv: string[]) =>
+      argv.includes("--model") ? argv[argv.indexOf("--model") + 1] : null;
+    expect(model(launchArgv({ ...base, agentOptions: { model: "opus" } }, "hi"))).toBe("opus");
+    // "Default" keeps the model of the AW settings.
+    expect(model(launchArgv({ ...base, agentOptions: { model: "default" } }, "hi"))).toBe("haiku");
+    expect(model(launchArgv({ ...base, model: null, agentOptions: {} }, "hi"))).toBeNull();
+    const settings = (input: {
+      agentTeams: boolean;
+      agentOptions?: Record<string, string | boolean>;
+    }) =>
+      JSON.parse(
+        sessionSettings({
+          permissionMode: "default",
+          personCommands: [],
+          statusLine: null,
+          ...input,
+        }),
+      ) as Record<string, unknown>;
+    expect(settings({ agentTeams: false, agentOptions: { agent_teams: true } }).teammateMode).toBe(
+      "in-process",
+    );
+    // The older field is the fallback; an agent option wins.
+    expect(settings({ agentTeams: true }).teammateMode).toBe("in-process");
+    expect(settings({ agentTeams: true, agentOptions: { agent_teams: false } }).teammateMode).toBe(
+      undefined,
+    );
+  });
+
   it("reads the version and the covered range", async () => {
     const auth = JSON.parse(await fixture("auth-status-2.1.330.json")) as {
       output: unknown;

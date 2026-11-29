@@ -2,6 +2,7 @@
 // Claude Code CLI: its flags, its hook payloads and its state file. It never reads a credential
 // (docs/engineering-rules.md 6.2): only `claude --version`, `claude auth status --json` and hooks.
 import type {
+  AgentDescription,
   AgentHookEvent,
   AgentInfo,
   AgentRuntimeAdapter,
@@ -26,7 +27,7 @@ export const PLUGIN_NAME = "aw";
 export const PLUGIN_DIR = fileURLToPath(new URL("../plugin", import.meta.url));
 /**
  * The `aw` commands of an agent (docs/workflow.md 8). Only these run with no permission prompt.
- * A human command (`aw gate answer`, `aw task assign`, ...) asks the human, so an agent can never
+ * A human command (`aw gate answer`, `aw session start`, ...) asks the human, so an agent can never
  * answer its own gate or move its own task (principle 4).
  */
 export const AGENT_COMMANDS = [
@@ -288,7 +289,7 @@ export function sessionSettings(input: SessionSettingsInput): string {
   if (permissionFlag(input.permissionMode) === "bypassPermissions") {
     settings.skipDangerousModePermissionPrompt = true;
   }
-  if (input.agentTeams) {
+  if (agentTeams(input)) {
     // Agent teams (experimental in Claude Code): the teammates run in the pane of the lead, so the
     // hooks and the terminal snapshot see one pane (spike S3).
     settings.env = { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" };
@@ -302,6 +303,50 @@ export function sessionSettings(input: SessionSettingsInput): string {
  * model. The plugin selects it, so the app names no model (openspec inbox-topics, design 5).
  */
 export const UNTRUSTED_MODEL = "haiku";
+
+/**
+ * The description of Claude Code (openspec agent-plugin-description): the options of
+ * `session_options.agent_options` and the keys of `session.started.agent_ref`.
+ */
+export const CLAUDE_DESCRIPTION: AgentDescription = {
+  name: "claude",
+  label: "Claude Code",
+  options: [
+    {
+      key: "model",
+      label: "Model",
+      kind: "choice",
+      choices: [
+        { value: "default", label: "Default" },
+        { value: "opus", label: "opus" },
+        { value: "sonnet", label: "sonnet" },
+        { value: "haiku", label: "haiku" },
+      ],
+      default: "default",
+    },
+    { key: "agent_teams", label: "Agent teams", kind: "boolean", default: false },
+  ],
+  link: [
+    { key: "session_id", label: "Claude session" },
+    { key: "name", label: "Name" },
+  ],
+};
+
+/** Agent teams on: `agent_options.agent_teams`, else the older field `agentTeams`. */
+function agentTeams(input: SessionSettingsInput): boolean {
+  const option = input.agentOptions?.agent_teams;
+  return typeof option === "boolean" ? option : input.agentTeams;
+}
+
+/**
+ * The model of a session: `agent_options.model` when it names one ("default" does not), else the
+ * model of the AW settings.
+ */
+function modelOf(input: LaunchInput): string | null {
+  const option = input.agentOptions?.model;
+  if (typeof option === "string" && option !== "" && option !== "default") return option;
+  return input.model;
+}
 
 /** The built-in tools of a session of untrusted input. */
 export const UNTRUSTED_BUILT_IN_TOOLS = "Read,Glob,Grep,ToolSearch,WaitForMcpServers";
@@ -344,7 +389,7 @@ function untrustedArgs(
     "--permission-mode",
     "dontAsk",
     "--model",
-    input.model ?? UNTRUSTED_MODEL,
+    modelOf(input) ?? UNTRUSTED_MODEL,
     "--strict-mcp-config",
     "--mcp-config",
     untrusted.mcpConfigFile,
@@ -373,7 +418,7 @@ export function launchArgs(input: LaunchInput): string[] {
     input.settingsFile,
     "--permission-mode",
     permissionFlag(input.permissionMode),
-    ...(input.model ? ["--model", input.model] : []),
+    ...(modelOf(input) ? ["--model", modelOf(input)!] : []),
     "--allowedTools",
     ...ALLOWED_TOOLS,
   ];
@@ -389,6 +434,17 @@ export class ClaudeAdapter implements AgentRuntimeAdapter {
   readonly binary: string;
   /** The Claude Code config folder (`CLAUDE_CONFIG_DIR`, default `~/.claude`): the transcripts. */
   readonly configDir: string | null;
+
+  describe(): AgentDescription {
+    return structuredClone(CLAUDE_DESCRIPTION);
+  }
+
+  /** The link of a session: AW sets `--session-id`, so the Claude session id is the AW id. */
+  agentRef(input: { sessionId: string; name: string }): Record<string, string> {
+    return input.name
+      ? { session_id: input.sessionId, name: input.name }
+      : { session_id: input.sessionId };
+  }
 
   untrustedFiles(readDirs: readonly string[]): { mcpConfig: string; allow: string[] } {
     // `//` starts an absolute path in a permission rule of Claude Code.

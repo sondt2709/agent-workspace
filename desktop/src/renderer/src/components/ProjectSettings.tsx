@@ -184,9 +184,6 @@ function SharedSettings({ ws, project }: { ws: string; project: Project }) {
   const [servers, setServers] = useState<string[]>(project.test_servers);
   // The name in the field that is not a chip yet: Save sends it too (screens-align check).
   const [typed, setTyped] = useState("");
-  const [subtasks, setSubtasks] = useState(
-    project.switches?.assign_new_subtasks_to_default_device ?? false,
-  );
   const [mode, setMode] = useState<PermissionMode>(projectMode(project));
   const allServers = [...new Set([...servers, typed.trim()].filter(Boolean))];
   const badServer = allServers.find((s) => !NAME.test(s));
@@ -199,7 +196,6 @@ function SharedSettings({ ws, project }: { ws: string; project: Project }) {
       main_repo: repo || null,
       links: repo ? [repo, ...lines(links).filter((l) => l !== repo)] : lines(links),
       test_servers: allServers,
-      switches: { assign_new_subtasks_to_default_device: subtasks },
       permission_mode: mode,
     };
     edit.mutate(body);
@@ -232,10 +228,6 @@ function SharedSettings({ ws, project }: { ws: string; project: Project }) {
       <Divider />
       <Section title="Devices">
         <DeviceOrder ws={ws} devices={devices} onChange={setDevices} />
-        <FormControlLabel
-          control={<Switch checked={subtasks} onChange={(e) => setSubtasks(e.target.checked)} />}
-          label="Assign new subtasks to the default device"
-        />
       </Section>
       <Divider />
       <Section

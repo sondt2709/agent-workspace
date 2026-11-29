@@ -94,8 +94,24 @@ export interface WorktreeInfo {
   id: string;
 }
 
+/** The description of a session host: its label and its link fields (device health `hosts`). */
+export interface HostDescription {
+  name: string;
+  label: string;
+  link: { key: string; label: string }[];
+}
+
 export interface SessionHost {
   readonly name: string;
+  /** The label and the link fields of the host (openspec agent-plugin-description). */
+  describe(): HostDescription;
+  /** The values of the `describe().link` keys that the pane ref gives at the open. */
+  hostRef(ref: PaneRef): Record<string, string>;
+  /**
+   * Link values that the host learns after the start (the Orca session id), or null when it knows
+   * none yet. It throws when the host cannot tell. A host without this method learns nothing later.
+   */
+  laterRef?(ref: PaneRef): Promise<Record<string, string> | null>;
   /**
    * False when AW must not read the screen of this host (Orca): the manager then uses the hooks
    * only, and delivers a text only while the agent is idle. Default true.

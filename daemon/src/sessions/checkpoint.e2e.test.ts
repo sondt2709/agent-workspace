@@ -83,7 +83,7 @@ describe.skipIf(!TEST_TMUX)("checkpoint branch with tmux and the fake agent", ()
     await git(repo, ["commit", "-q", "--allow-empty", "-m", "work-of-ubuntu-01"]);
     expect((await git(repo, ["push", "-q", "origin", `aw/${task.key}`])).exitCode).toBe(0);
 
-    await awd.client.assignTask("-", task.id, "claude@macbook-pro");
+    await awd.client.startSession("-", task.id, { assignee: "claude@macbook-pro" });
     await awd.waitRow(task.id, (r) => r.type === "message.agent");
     const worktree = awd.worktree(task.id);
     expect(await subjects(worktree, "HEAD")).toEqual(["work-of-ubuntu-01", "init"]);
@@ -111,7 +111,7 @@ describe.skipIf(!TEST_TMUX)("checkpoint branch with tmux and the fake agent", ()
     await git(awd.checkout, ["checkout", "-q", "-b", branch, `origin/${branch}`]);
     await git(repo, ["commit", "-q", "--allow-empty", "-m", "second-of-ubuntu-01"]);
     expect((await git(repo, ["push", "-q", "origin", branch])).exitCode).toBe(0);
-    await awd.client.assignTask("-", task.id, "claude@macbook-pro");
+    await awd.client.startSession("-", task.id, { assignee: "claude@macbook-pro" });
     await awd.waitRow(
       task.id,
       (r) =>
@@ -130,7 +130,7 @@ describe.skipIf(!TEST_TMUX)("checkpoint branch with tmux and the fake agent", ()
     // The agent checks out another branch of the person (fix list 0-0d).
     expect((await git(worktree, ["checkout", "-q", "-b", "person-work"])).exitCode).toBe(0);
     // The human moves the task away; ubuntu-01 pushes its checkpoint; the human moves it back.
-    await awd.client.assignTask("-", task.id, "claude@ubuntu-01");
+    await awd.client.startSession("-", task.id, { assignee: "claude@ubuntu-01" });
     await awd.waitRow(task.id, (r) => r.type === "session.ended");
     const other = await tempDir("aw-other-");
     folders.push(other);
@@ -139,7 +139,7 @@ describe.skipIf(!TEST_TMUX)("checkpoint branch with tmux and the fake agent", ()
     await git(repo, ["checkout", "-q", "-b", `aw/${task.key}`]);
     await git(repo, ["commit", "-q", "--allow-empty", "-m", "work-of-ubuntu-01"]);
     expect((await git(repo, ["push", "-q", "origin", `aw/${task.key}`])).exitCode).toBe(0);
-    await awd.client.assignTask("-", task.id, "claude@macbook-pro");
+    await awd.client.startSession("-", task.id, { assignee: "claude@macbook-pro" });
     await waitFor(
       async () => (await awd!.rows(task.id)).filter((r) => r.type === "session.started").length > 1,
       30_000,

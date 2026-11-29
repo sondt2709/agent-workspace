@@ -28,3 +28,20 @@ export function pauseText(cause: string): string {
 export function pauseLabel(pause: ShownPause): string {
   return shownPauseText(pause, pauseText);
 }
+
+/**
+ * The cause of a stopped session from the reason of `session.ended` (openspec agent-session-link),
+ * for the Activity card of the renderer and the notification of the main process.
+ */
+export function sessionStopText(reason: string | null): string {
+  switch (reason) {
+    case "crashed":
+      return "the agent exited";
+    case "stopped":
+      return "stopped by a person";
+    case "device_restart":
+      return "the device restarted";
+    default:
+      return (reason ?? "unknown").replaceAll("_", " ");
+  }
+}

@@ -220,7 +220,6 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
     .option("--main-repo <url>", "the main repository, or none")
     .option("--test-server <name>", "a test server name (repeat)", collect)
     .option("--clear-test-servers", "remove each test server")
-    .option("--subtasks-to-default-device <on|off>", "assign new subtasks to the default device")
     .option(
       "--permission-mode <mode>",
       "default, accept_edits or skip: the mode of new sessions (skip only for tasks of a person)",
@@ -237,15 +236,6 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
       }
       if (options.testServer) body.test_servers = options.testServer;
       else if (options.clearTestServers) body.test_servers = [];
-      if (options.subtasksToDefaultDevice !== undefined) {
-        body.switches = {
-          assign_new_subtasks_to_default_device: onOff(
-            options.subtasksToDefaultDevice,
-            "--subtasks-to-default-device",
-            ctx.inputError,
-          ),
-        };
-      }
       if (options.permissionMode !== undefined) {
         const mode = options.permissionMode;
         if (mode !== "default" && mode !== "accept_edits" && mode !== "skip") {

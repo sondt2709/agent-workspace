@@ -124,7 +124,7 @@ export function registerSetupRoutes(api: ZodApi, daemon: Daemon): void {
         tags: ["workspaces"],
         operationId: "editProject",
         summary:
-          "Change fields of tasks/projects/<slug>/project.yaml: name, devices, default agent, links, main repository, test servers, switches, archived",
+          "Change fields of tasks/projects/<slug>/project.yaml: name, devices, default agent, links, main repository, test servers, archived, permission mode",
         params: projectParams,
         body: editProjectBody,
         response: { 200: projectView, ...errorReplies },

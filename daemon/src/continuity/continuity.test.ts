@@ -36,8 +36,9 @@ import {
   LAUNCH_WAIT_RETRY_MS,
   lostNote,
   MAX_LAUNCH_WAITS,
-  resumePlan,
-  type ResumeInput,
+  paneEndPlan,
+  resumeMode,
+  stopCause,
 } from "./resume.ts";
 import { SlotService, type SlotHost } from "./slots.ts";
 import {
@@ -47,7 +48,7 @@ import {
   verifyRelease,
   versionPaths,
 } from "./update.ts";
-import { fiveHourUse, limitPlan, limitText, shortTime } from "./usage.ts";
+import { fiveHourUse, limitPlan, limitText, resetText, shortTime } from "./usage.ts";
 import { pushUnpushedWork, wakeBranchName, wakeComment } from "./wake.ts";
 import { LONG_QUIET_MS, newWatchState, QUIET_MS, watchStep } from "./watchdog.ts";
 
@@ -87,88 +88,51 @@ function openGate(): GateView {
   };
 }
 
-describe("resume policy (review items 1 to 4)", () => {
-  const base: ResumeInput = {
-    now: T0,
-    status: 1,
-    firstSeen: true,
-    started: true,
-    conversation: true,
-    resumes: 0,
-    resumeTimes: [],
-    restarts: 0,
-    launchWaits: 0,
-    openedAt: T0 - MIN,
-  };
+describe("stop and resume rules (openspec agent-session-link)", () => {
+  const ended = { now: T0, status: 1, launchWaits: 0, openedAt: T0 - MIN };
 
-  it("resumes with the continue message, and fails after 2 resumes with no progress", () => {
-    expect(resumePlan(base)).toEqual({ action: "resume", message: "continue", counted: true });
-    const failed = resumePlan({ ...base, resumes: 2, resumeTimes: [T0 - 2 * MIN, T0 - MIN] });
-    expect(failed).toMatchObject({ action: "failed" });
-    expect((failed as { text: string }).text).toMatch(/^Resume failed: the agent made no progress/);
+  it("stops a session whose pane ended: awd never resumes by itself", () => {
+    expect(paneEndPlan(ended)).toBe("stopped");
+    expect(paneEndPlan({ ...ended, status: null })).toBe("stopped");
   });
 
-  it("fails after 5 resumes in one hour, also with progress between them", () => {
-    const times = [1, 2, 3, 4, 5].map((n) => T0 - n * 5 * MIN);
-    const plan = resumePlan({ ...base, resumes: 0, resumeTimes: times });
-    expect(plan.action).toBe("failed");
-    expect((plan as { text: string }).text).toMatch(/5 resumes in the last hour/);
-    // Older resumes do not count.
-    const old = [1, 2, 3, 4, 5].map((n) => T0 - HOUR - n * MIN);
-    expect(resumePlan({ ...base, resumeTimes: old })).toMatchObject({ action: "resume" });
-  });
-
-  it("does not count an aw-launch exit 3, waits 30 s, and counts after 20 in a row", () => {
-    const notReady = { ...base, status: 3, resumes: 2, openedAt: T0 - 5000 };
-    expect(resumePlan(notReady)).toEqual({ action: "wait" });
-    expect(resumePlan({ ...notReady, openedAt: T0 - LAUNCH_WAIT_RETRY_MS })).toEqual({
-      action: "resume",
-      message: "continue",
-      counted: false,
-    });
+  it("opens again after an aw-launch exit 3 after 30 s, at most 20 times in a row", () => {
+    const notReady = { ...ended, status: 3, openedAt: T0 - 5000 };
+    expect(paneEndPlan(notReady)).toBe("wait");
+    expect(paneEndPlan({ ...notReady, openedAt: T0 - LAUNCH_WAIT_RETRY_MS })).toBe("reopen");
     expect(
-      resumePlan({
+      paneEndPlan({
         ...notReady,
         openedAt: T0 - LAUNCH_WAIT_RETRY_MS,
         launchWaits: MAX_LAUNCH_WAITS,
       }),
-    ).toMatchObject({ action: "failed" });
-    // An agent with no conversation (aw-launch failed before the agent): a new start, no count.
-    expect(
-      resumePlan({
-        ...notReady,
-        openedAt: undefined,
-        firstSeen: false,
-        started: false,
-        conversation: false,
-        restarts: 3,
-      }),
-    ).toEqual({ action: "fresh", lost: false, counted: false });
+    ).toBe("stopped");
   });
 
-  it("starts again with the first input and a note when the transcript is lost", () => {
-    const lost = { ...base, conversation: false, resumes: 2, resumeTimes: [T0 - MIN] };
-    expect(resumePlan(lost)).toEqual({ action: "fresh", lost: true, counted: true });
-    expect(resumePlan({ ...lost, restarts: 3 })).toMatchObject({ action: "failed" });
-    // While resumes are left, AW still tries --resume (the adapter can be wrong).
-    expect(resumePlan({ ...lost, resumes: 1 })).toMatchObject({ action: "resume" });
-    expect(lostNote("AW-7")).toContain("aw thread AW-7");
+  it("names the cause: the agent exited, the device restarted, or the window closed", () => {
+    expect(stopCause({ pane: true, opened: T0, bootMs: T0 + MIN })).toBe("the agent exited");
+    expect(stopCause({ pane: false, opened: T0, bootMs: T0 + MIN })).toBe("the device restarted");
+    expect(stopCause({ pane: false, opened: T0, bootMs: 0 })).toBe("the window closed");
   });
 
-  it("resumes with the first input when no prompt reached the agent", () => {
-    expect(resumePlan({ ...base, firstSeen: false, conversation: true })).toEqual({
+  it("resumes a conversation, and starts again with --session-id when there is none", () => {
+    const seen = { firstSeen: true, started: true, conversation: true };
+    expect(resumeMode(seen)).toEqual({ action: "resume", message: "continue" });
+    expect(resumeMode({ ...seen, conversation: undefined })).toEqual({
+      action: "resume",
+      message: "continue",
+    });
+    expect(resumeMode({ ...seen, firstSeen: false })).toEqual({
       action: "resume",
       message: "first",
-      counted: true,
     });
-  });
-
-  it("starts again with --session-id before the first conversation, at most 3 times", () => {
-    const none = { ...base, firstSeen: false, started: false, conversation: false };
-    expect(resumePlan(none)).toEqual({ action: "fresh", lost: false, counted: true });
-    const failed = resumePlan({ ...none, restarts: 3 });
-    expect(failed.action).toBe("failed");
-    expect((failed as { text: string }).text).toMatch(/^Start failed/);
+    expect(resumeMode({ firstSeen: false, started: false, conversation: false })).toEqual({
+      action: "fresh",
+      lost: false,
+    });
+    // A prompt reached the agent, and its transcript is gone: the first input with a note.
+    expect(resumeMode({ ...seen, conversation: false })).toEqual({ action: "fresh", lost: true });
+    expect(lostNote("AW-7")).toContain("aw thread AW-7");
   });
 });
 
@@ -182,30 +146,27 @@ describe("usage limits", () => {
     at: T0,
   });
 
-  it("a 5-hour limit: Claude Code continues by itself at the reset", () => {
+  it("a 5-hour limit: the pause has the reset, and AW continues nothing", () => {
     const plan = limitPlan(usage([100, T0 + 2 * HOUR], [40, T0 + 3 * 24 * HOUR]), T0);
-    expect(plan).toEqual({ cause: "usage_limit", resetsAt: T0 + 2 * HOUR, continueAt: null });
-    expect(limitText(plan, T0, 0)).toBe(
-      "Usage limit. Resumes at 12:00 UTC: Claude Code continues by itself.",
-    );
+    expect(plan).toEqual({ cause: "usage_limit", resetsAt: T0 + 2 * HOUR });
+    expect(limitText(plan, T0)).toBe("Usage limit. Resets 12:00 UTC.");
+    expect(resetText(plan)).toBe("Usage limit reset. Resume the session.");
   });
 
-  it("a weekly limit: AW continues at the reset + 2 min", () => {
+  it("a weekly limit: the reset day, and the person resumes after it", () => {
     const reset = T0 + 3 * 24 * HOUR;
     const plan = limitPlan(usage([30, T0 + HOUR], [100, reset]), T0);
-    expect(plan).toEqual({
-      cause: "usage_limit_weekly",
-      resetsAt: reset,
-      continueAt: reset + 2 * MIN,
-    });
-    expect(limitText(plan, T0, 1)).toMatch(
-      /^Weekly limit\. Resumes Thu 11-26 10:00 UTC: AW continues the session \(continue 2 of 3\)\.$/,
+    expect(plan).toEqual({ cause: "usage_limit_weekly", resetsAt: reset });
+    expect(limitText(plan, T0)).toBe("Weekly limit. Resets Thu 11-26 10:00 UTC.");
+    expect(resetText(plan)).toBe("Weekly limit reset. Resume the session.");
+    expect(limitText({ cause: "usage_limit", resetsAt: null }, T0)).toBe(
+      "Usage limit. The reset time is not known.",
     );
   });
 
   it("a reset more than 24 h away is weekly; no window gives no reset time", () => {
     expect(limitPlan(usage([100, T0 + 30 * HOUR]), T0).cause).toBe("usage_limit_weekly");
-    expect(limitPlan(null, T0)).toEqual({ cause: "usage_limit", resetsAt: null, continueAt: null });
+    expect(limitPlan(null, T0)).toEqual({ cause: "usage_limit", resetsAt: null });
     // A late statusline: no window at 100 %, the 5-hour reset is the best guess.
     expect(limitPlan(usage([97, T0 + HOUR]), T0).resetsAt).toBe(T0 + HOUR);
   });

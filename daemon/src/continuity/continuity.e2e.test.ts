@@ -1,6 +1,6 @@
 // End-to-end tests of continuity (add-continuity) with awd, a real tmux on a private socket,
-// aw-launch and the fake claude: the resume limit, the usage and agent-error pauses, the queue, the
-// test slots, the health file and the credential clean-up.
+// aw-launch and the fake claude: the stop of a crashed session, the usage and agent-error pauses,
+// the queue, the test slots, the health file and the credential clean-up.
 import { healthV1 } from "@aw/schema";
 import { execa } from "execa";
 import { existsSync } from "node:fs";
@@ -27,92 +27,26 @@ afterEach(async () => {
 const data = (row: { event: unknown }) => (row.event as { data: Record<string, unknown> }).data;
 
 describe.skipIf(!TEST_TMUX)("continuity with tmux and the fake agent", () => {
-  it("fails a session whose agent dies after each SessionStart, and opens Take over terminal", async () => {
+  it("stops a session whose agent dies after its SessionStart as crashed, with no resume", async () => {
     awd = await startSessionDaemon({ fakeEnv: { FAKE_CLAUDE_EXIT_AFTER_START: "1" } });
     const task = await awd.createTask("reply never");
-    const comment = await awd.waitRow(
-      task.id,
-      (r) => r.type === "comment.added" && String(data(r).text).startsWith("Resume failed"),
-      60_000,
-    );
-    expect(String(data(comment).text)).toMatch(/no progress after 2 resumes/);
-    await awd.waitRow(
-      task.id,
-      (r) => r.type === "gate.opened" && data(r).kind === "take_over_terminal",
-    );
-    const resumed = (await awd.rows(task.id)).filter((r) => r.type === "session.started");
-    expect(resumed.length).toBeLessThanOrEqual(1);
+    const ended = await awd.waitRow(task.id, (r) => r.type === "session.ended", 60_000);
     const record = awd.server.daemon.sessions!.list().find((s) => s.task === task.id)!;
+    expect(data(ended)).toEqual({ session: record.id, reason: "crashed" });
     expect(record.state).toBe("failed");
     // No credential files stay in the folder of a session that does not run.
     expect(existsSync(sessionPaths(awd.home, record.id).credentials)).toBe(false);
-    // No person stopped it: the session ended as crashed (decision 37, ptf-4).
-    const ended = await awd.waitRow(task.id, (r) => r.type === "session.ended");
-    expect(data(ended)).toEqual({ session: record.id, reason: "crashed" });
+    await awd.waitChecks(record.id, 25);
+    const rows = await awd.rows(task.id);
+    expect(rows.filter((r) => r.type === "session.started")).toHaveLength(1);
+    expect(rows.some((r) => r.type === "session.resumed")).toBe(false);
+    expect(rows.some((r) => r.type === "gate.opened")).toBe(false);
     expect((await awd.task(task.id)).session).toMatchObject({
       session: record.id,
       state: "ended",
       reason: "crashed",
     });
   }, 90_000);
-
-  it("resumes a killed agent with no end, and ends the session as crashed after the resume limit", async () => {
-    // Each start waits 15 s before SessionStart: a kill in that time leaves the resume with no
-    // progress, as an agent that the system kills again and again.
-    awd = await startSessionDaemon({ fakeEnv: { FAKE_CLAUDE_START_DELAY_MS: "15000" } });
-    const task = await awd.createTask("wait 600000");
-    await awd.waitRow(
-      task.id,
-      (r) => r.type === "message.human" && data(r).source === "first",
-      60_000,
-    );
-    const session = awd.session(task.id);
-    const record = () => awd!.server.daemon.sessions!.list().find((s) => s.id === session)!;
-    let pid = record().pid!;
-    for (let kill = 1; kill <= 2; kill++) {
-      process.kill(pid, "SIGKILL");
-      await waitFor(() => record().pid !== undefined && record().pid !== pid, 30_000);
-      pid = record().pid!;
-      // AW resumes the killed agent: the session did not end.
-      expect((await awd.rows(task.id)).filter((r) => r.type === "session.ended")).toEqual([]);
-      expect((await awd.task(task.id)).session?.state).toBe("running");
-    }
-    process.kill(pid, "SIGKILL");
-    const ended = await awd.waitRow(task.id, (r) => r.type === "session.ended", 30_000);
-    expect(data(ended)).toEqual({ session, reason: "crashed" });
-    expect(record().state).toBe("failed");
-    const comment = await awd.waitRow(
-      task.id,
-      (r) => r.type === "comment.added" && String(data(r).text).startsWith("Resume failed"),
-    );
-    expect(String(data(comment).text)).toMatch(/no progress after 2 resumes/);
-  }, 150_000);
-
-  it("runs a crashed session again after Resume again, and shows it running", async () => {
-    awd = await startSessionDaemon({ fakeEnv: { FAKE_CLAUDE_EXIT_AFTER_START: "1" } });
-    const task = await awd.createTask("reply never");
-    const gate = await awd.waitRow(
-      task.id,
-      (r) => r.type === "gate.opened" && data(r).kind === "take_over_terminal",
-      60_000,
-    );
-    const crashed = await awd.waitRow(
-      task.id,
-      (r) => r.type === "session.ended" && data(r).reason === "crashed",
-    );
-    await awd.answerFrom("pixel-9", task.id, String(data(gate).gate), "Resume again");
-    const resumed = await awd.waitRow(
-      task.id,
-      (r) => r.type === "session.resumed" && r.hlc > crashed.hlc,
-    );
-    expect(data(resumed).session).toBe(data(crashed).session);
-    // The agent dies again: AW resumes it, then the session crashes a second time.
-    await awd.waitRow(
-      task.id,
-      (r) => r.type === "session.ended" && r.hlc > resumed.hlc && data(r).reason === "crashed",
-      60_000,
-    );
-  }, 120_000);
 
   it("pauses at a usage limit with the reset time, and resumes when the agent works again", async () => {
     awd = await startSessionDaemon();
@@ -144,70 +78,17 @@ describe.skipIf(!TEST_TMUX)("continuity with tmux and the fake agent", () => {
     await awd.waitRow(task.id, (r) => r.type === "task.resumed");
     expect((await awd.task(task.id)).paused).toBeNull();
 
-    // An agent error: a pause with a retry time, no human needed.
+    // An agent error: a pause for the person, with no retry (openspec agent-session-link).
     await awd.sendMessage("pixel-9", task.id, session, "stop-failure server_error");
     const error = await awd.waitRow(
       task.id,
       (r) => r.type === "task.paused" && data(r).cause === "agent_error",
     );
-    expect(data(error)).toMatchObject({ needs_human: false });
-    expect(String(data(error).next_step)).toMatch(/^Agent error \(server_error\)\. AW retries at/);
-  }, 90_000);
-
-  it("never pastes the answer of Continue after usage limit, and Continue waits for the reset (fix list 0h)", async () => {
-    awd = await startSessionDaemon();
-    const reset = Math.floor(Date.now() / 1000) + 2 * 3600;
-    const status = JSON.stringify({
-      rate_limits: {
-        five_hour: { used_percentage: 100, resets_at: reset },
-        seven_day: { used_percentage: 40, resets_at: reset + 3 * 24 * 3600 },
-      },
+    expect(data(error)).toMatchObject({
+      needs_human: true,
+      next_step: "Agent error (server_error).",
     });
-    const task = await awd.createTask(`statusline ${status}`);
-    await awd.waitRow(task.id, (r) => r.type === "message.agent");
-    const session = awd.session(task.id);
-    // 3 automatic continues are used: the next limit opens the cap gate.
-    const record = awd.server.daemon.sessions!.manager(session).record(session)!;
-    record.continues = 3;
-    record.auto_resume_disabled = true;
-    const capGate = async (after: number) => {
-      await awd!.sendMessage("pixel-9", task.id, session, "stop-failure rate_limit");
-      return awd!.waitRow(
-        task.id,
-        (r) =>
-          r.type === "gate.opened" &&
-          data(r).kind === "continue_after_limit" &&
-          r.hlc > new Date(after).toISOString(),
-      );
-    };
-    const first = await capGate(0);
-    await awd.answerFrom("pixel-9", task.id, String(data(first).gate), "Wait");
-    await awd.waitRow(
-      task.id,
-      (r) => r.type === "gate.resolved" && data(r).gate === data(first).gate,
-    );
-    await awd.waitChecks(session, 12);
-    // "Wait": no text goes to the agent, and the task stays paused.
-    const delivered = (gate: unknown) => async () =>
-      (await awd!.rows(task.id)).some(
-        (r) => r.type === "message.human" && data(r).delivery_id === gate,
-      );
-    expect(await delivered(data(first).gate)()).toBe(false);
-    expect(await awd.screen(task.id)).not.toContain(`[AW answer ${String(data(first).gate)}]`);
-    expect((await awd.task(task.id)).paused?.cause).toBe("continue_cap");
-    // A message of the person ends the pause of the cap.
-    await awd.sendMessage("pixel-9", task.id, session, "hello again");
-    await waitFor(async () => (await awd!.task(task.id)).paused === null, 20_000);
-
-    // "Continue": no text either; AW continues after the reset (a usage pause until then).
-    record.continues = 3;
-    const second = await capGate(Date.now());
-    await awd.answerFrom("pixel-9", task.id, String(data(second).gate), "Continue");
-    await waitFor(async () => (await awd!.task(task.id)).paused?.cause === "usage_limit", 20_000);
-    expect((await awd.task(task.id)).paused?.resumes_at).toBe(new Date(reset * 1000).toISOString());
-    await awd.waitChecks(session, 12);
-    expect(await delivered(data(second).gate)()).toBe(false);
-  }, 120_000);
+  }, 90_000);
 
   it("starts a queued task only when a working session waits at a gate", async () => {
     awd = await startSessionDaemon({ env: { AW_MAX_WORKING: "1" } });
@@ -305,6 +186,10 @@ describe.skipIf(!TEST_TMUX)("continuity with tmux and the fake agent", () => {
     expect(health.boot_time).toBe("2026-11-22T08:00:00.000Z");
     // The first write can come before the bindings of the test: the unit test covers the list.
     expect(Array.isArray(health.checkouts)).toBe(true);
+    // The agent and host plugins of this device (openspec agent-plugin-description): no Orca.
+    expect(health.agents?.map((a) => a.name)).toEqual(["claude"]);
+    expect(health.agents?.[0]?.options.map((o) => o.key)).toEqual(["model", "agent_teams"]);
+    expect(health.hosts?.map((h) => h.name)).toEqual(["tmux"]);
   }, 90_000);
 
   it("gives CLAUDE_CONFIG_DIR of awd to the session, and removes the credentials at the stop", async () => {

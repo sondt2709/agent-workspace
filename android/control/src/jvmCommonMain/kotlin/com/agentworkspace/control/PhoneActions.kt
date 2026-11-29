@@ -6,16 +6,17 @@ import com.agentworkspace.schema.InboxCardProjectV1
 import com.agentworkspace.schema.InboxCardSetV1
 import com.agentworkspace.schema.InboxReplyRequestedV1
 import com.agentworkspace.schema.InboxRunRequestedV1
+import com.agentworkspace.schema.InboxSessionRequestedV1
 import com.agentworkspace.schema.InboxTaskCreatedV1
 import com.agentworkspace.schema.MessageSentV1
 import com.agentworkspace.schema.SchemaViolation
+import com.agentworkspace.schema.SessionResumeRequestedV1
 import com.agentworkspace.schema.SessionStopRequestedV1
 import com.agentworkspace.schema.TaskArchivedV1
 import com.agentworkspace.schema.TaskAssignedV1
 import com.agentworkspace.schema.TaskCreatedV1
 import com.agentworkspace.schema.TaskRekeyedV1
 import com.agentworkspace.schema.TaskUnarchivedV1
-import com.agentworkspace.shared.merge.SessionOptions
 import com.agentworkspace.shared.merge.nextFreeKey
 import com.agentworkspace.shared.merge.rekeyPlan
 import com.agentworkspace.shared.model.TimeSource
@@ -50,21 +51,16 @@ data class NewTaskDraft(
     val testServer: String? = null,
     val credentials: List<String> = emptyList(),
     val parent: String? = null,
-    /** The session options; the event has them only when they differ from the defaults (openspec session-options). */
+    /** The session options of "Start a session now": the event has them only with an [assignee]. */
     val sessionOptions: SessionOptionsDraft? = null,
+    /** "Runs in" of "Start a session now" (`tmux`, `orca`): the event has it only with an [assignee]. */
+    val sessionHost: String? = null,
     /** The title; blank: the first line of the first message, as on the desktop. */
     val title: String? = null,
     /** The links of the task, for example `inbox:<card>` (openspec inbox-mattermost). */
     val links: List<String> = emptyList(),
 ) {
     companion object {
-        /**
-         * The session options that New task starts with: "Skip permissions", the product default
-         * (openspec polish-skip-default), and "Agent teams" (openspec session-options). Only a person
-         * fills New task, so no agent task gets them.
-         */
-        val START_OPTIONS = SessionOptionsDraft(permissionMode = SessionOptions.SKIP, agentTeams = true)
-
         /**
          * "Create task" of New task is enabled with a project, a first message that is not blank,
          * and no create in progress (openspec permissions-default: the pinned action bar).
@@ -76,6 +72,13 @@ data class NewTaskDraft(
         ): Boolean = !creating && !project.isNullOrEmpty() && firstMessage.isNotBlank()
     }
 }
+
+/** The choices of "Start session": the assignee `agent@device`, "Runs in" and the session options. */
+data class SessionStart(
+    val assignee: String,
+    val sessionHost: String?,
+    val options: SessionOptionsDraft,
+)
 
 /**
  * The human actions of the phone (docs/workflow.md 6). Each one writes one event to the phone's own
@@ -189,6 +192,29 @@ class PhoneActions(
     }
 
     /**
+     * "Resume session" of a topic session that stopped (openspec agent-session-link, inbox-topics): the
+     * person event `inbox.session_requested {source, topic, request, action: resume}` in the workspace
+     * log. The collecting computer acts once on each request id.
+     */
+    suspend fun requestTopicResume(
+        source: String,
+        topic: String,
+    ): ActionResult {
+        if (snapshot().sources.none { TopicSessions.sourceId(it) == source }) {
+            return ActionResult.Refused("The source is not on this phone.")
+        }
+        val data =
+            try {
+                InboxSessionRequestedV1(source, topic, newId(time.now()), "resume")
+            } catch (e: SchemaViolation) {
+                return ActionResult.Refused("Check the field ${e.field}: ${e.message}")
+            }
+        return writeWorkspace { path ->
+            writer.write(path, "inbox.session_requested", InboxSessionRequestedV1.serializer(), data)
+        }
+    }
+
+    /**
      * Creates the task of a card: a task always has a project (the draft must name one). The task
      * has the link `inbox:<card>`, then `inbox.task_created` names it on the card.
      */
@@ -226,7 +252,7 @@ class PhoneActions(
         val view = snapshot().task(task) ?: return ActionResult.Refused("The task is not on this phone.")
         if (text.isBlank()) return ActionResult.Refused("Write a message.")
         val session = view.session?.takeIf { ScreenStates.canMessage(view) }
-        if (session == null) return ActionResult.Refused("No session runs for this task. Assign it to start one.")
+        if (session == null) return ActionResult.Refused("No session runs for this task. Start a session first.")
         val data = MessageSentV1(newId(time.now()), text, session.session)
         return write(task) { path -> writer.write(path, "message.sent", MessageSentV1.serializer(), data) }
     }
@@ -280,12 +306,13 @@ class PhoneActions(
 
     /**
      * Creates a task: `task.created` in a new task folder with the next free key that the phone
-     * knows. With no assignee, the task opens "Needs you: Assign task"; AW never assigns it alone. The
-     * event has `session_options` only when the person changed them from the defaults.
+     * knows. "Start a session now" gives the assignee, the session host and the session options;
+     * "Do not start a session" gives none of them, and no session starts (openspec agent-session-link).
      */
     suspend fun createTask(draft: NewTaskDraft): ActionResult {
         val now = snapshot()
-        val options = draft.sessionOptions?.changedFrom(SessionOptionsDraft())
+        val assignee = draft.assignee?.trim()?.takeIf { it.isNotEmpty() }
+        val options = draft.sessionOptions?.takeIf { assignee != null }
         val project = now.projects.firstOrNull { it.slug == draft.project }
         val problem =
             when {
@@ -306,7 +333,7 @@ class PhoneActions(
                     project = draft.project,
                     title = title,
                     firstMessage = draft.firstMessage,
-                    assignee = draft.assignee?.trim()?.takeIf { it.isNotEmpty() },
+                    assignee = assignee,
                     parent = draft.parent,
                     testServer = draft.testServer?.trim()?.takeIf { it.isNotEmpty() },
                     credentials =
@@ -315,6 +342,7 @@ class PhoneActions(
                             .filter { it.isNotEmpty() }
                             .distinct(),
                     sessionOptions = options?.forCreate(),
+                    sessionHost = draft.sessionHost?.takeIf { assignee != null },
                     links = draft.links,
                 )
             } catch (e: SchemaViolation) {
@@ -338,36 +366,41 @@ class PhoneActions(
     }
 
     /**
-     * Assigns a task to `agent@device`: a human `task.assigned`. The same action is "Assign task" and
-     * "Assign to another device…" on a paused task (docs/decisions/2026-11-23-manual-move.md), and
-     * "New session" with [sessionOptions] (openspec session-options): they replace the options of the task.
+     * "Start session" and "Start new session…" (openspec agent-session-link): a person `task.assigned`
+     * with the assignee `agent@device`, the session host and the session options. Only a person event
+     * starts a session. The device of a stopped session ends it with `replaced` before the new claim.
      */
-    suspend fun assign(
+    suspend fun startSession(
         task: String,
-        assignee: String,
-        sessionOptions: SessionOptionsDraft? = null,
+        start: SessionStart,
     ): ActionResult {
-        snapshot().task(task) ?: return ActionResult.Refused("The task is not on this phone.")
-        sessionOptions?.problem()?.let { return ActionResult.Refused(it) }
+        val view = snapshot().task(task) ?: return ActionResult.Refused(NO_TASK)
+        if (ScreenStates.canMessage(view)) return ActionResult.Refused("A session of this task runs. Stop it first.")
+        start.options.problem()?.let { return ActionResult.Refused(it) }
         val data =
             try {
-                TaskAssignedV1(assignee.trim(), sessionOptions = sessionOptions?.forAssign())
+                TaskAssignedV1(start.assignee.trim(), start.sessionHost, start.options.forAssign())
             } catch (e: SchemaViolation) {
                 if (e.field != "assignee") return ActionResult.Refused("Check the field ${e.field}: ${e.message}")
-                return ActionResult.Refused("Write the assignee as agent@device, for example claude@ubuntu-01.")
+                return ActionResult.Refused("Select an agent and a device.")
             }
         return write(task) { path -> writer.write(path, "task.assigned", TaskAssignedV1.serializer(), data) }
     }
 
     /**
-     * "Restart agent" (openspec restart-agent): a person `task.assigned` with the same assignee. It has no
-     * `session_options` and no `session_host`, so the task keeps its options and its host choice.
+     * "Resume session" (openspec agent-session-link): the person event `session.resume_requested
+     * {session}` of the current session. The owner device resumes it; only a stopped session or a
+     * session with a pause can resume.
      */
-    suspend fun restartAgent(task: String): ActionResult {
-        val view = snapshot().task(task) ?: return ActionResult.Refused("The task is not on this phone.")
-        val assignee = view.assignee ?: return ActionResult.Refused("Assign the task first.")
-        if (!TaskActions.canRestart(view)) return ActionResult.Refused("A session of this task runs.")
-        return assign(task, assignee)
+    suspend fun resumeSession(task: String): ActionResult {
+        val view = snapshot().task(task) ?: return ActionResult.Refused(NO_TASK)
+        val session =
+            view.session?.takeIf { AgentSessionView.canResume(view) }
+                ?: return ActionResult.Refused("The task has no stopped session.")
+        val data = SessionResumeRequestedV1(session.session)
+        return write(task) { path ->
+            writer.write(path, "session.resume_requested", SessionResumeRequestedV1.serializer(), data)
+        }
     }
 
     /**
@@ -495,6 +528,7 @@ class PhoneActions(
         const val WORKSPACE = ""
 
         private const val NO_CARD = "The card is not on this phone."
+        private const val NO_TASK = "The task is not on this phone."
 
         /** The refusal of a create before the phone has `workspace.yaml` (awd: `not_ready`). */
         const val NO_KEY_PREFIX =

@@ -198,7 +198,13 @@ data class PushPreview(
 
         /** The title of a push that is not about a gate. */
         private val KIND_LABELS =
-            mapOf("done" to "Done", "login_expired" to "Login expired", "login_ends" to "Login ends soon")
+            mapOf(
+                "done" to "Done",
+                "login_expired" to "Login expired",
+                "login_ends" to "Login ends soon",
+                "session_stopped" to "Session stopped",
+                "usage_reset" to "Usage limit reset",
+            )
 
         private fun JsonObject.text(key: String): String? =
             (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

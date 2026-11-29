@@ -84,8 +84,21 @@ const sessionSchema = z.object({
   triage_session: z.string().nullable().default(null),
   triage_started: z.boolean().default(false),
   triage_pane: paneSchema,
+  /**
+   * The cause when the session stopped by itself (openspec agent-session-link): the items wait,
+   * and only a person Resume opens it again.
+   */
+  stopped_cause: z.string().nullable().default(null),
+  /** The newest resume request of a person that the collector handled. */
+  handled_request: z.string().nullable().default(null),
 });
 export type SessionState = z.infer<typeof sessionSchema>;
+
+/** The cause of an Inbox session whose pane exited. */
+export const PANE_EXITED = "The agent process of the session exited";
+/** The first input of a resumed Inbox session. */
+export const RESUME_INPUT =
+  "[AW notice] The person resumed the Inbox session. Wait for the next item. End your turn.";
 
 const stateSchema = z.object({
   source: z.string().nullable().default(null),
@@ -133,6 +146,8 @@ export interface CollectorOptions {
   triage: (id: string, session: PlannedSession) => TriageSession;
   /** Sends the push of a card with urgency high. */
   pushHigh?: (card: CardView) => Promise<void>;
+  /** Sends one push when the session of a topic stops by itself, with the cause. */
+  pushStopped?: (source: SourceView, cause: string) => Promise<void>;
 }
 
 /** True when the schedule of a session allows a batch now (local time of this device). */
@@ -442,17 +457,26 @@ export class Collector {
     for (const t of plan?.topics ?? []) {
       const paused = !planned.some((x) => x.key === t.id);
       const s = state.sessions[t.id];
+      const pane = s?.triage_pane ?? null;
       sessions.push({
         topic: t.id,
         state: paused
           ? "paused"
-          : s?.waiting_until != null
-            ? "waiting"
-            : s?.triage_started
-              ? "running"
-              : "stopped",
+          : s?.stopped_cause != null
+            ? "crashed"
+            : s?.waiting_until != null
+              ? "waiting"
+              : s?.triage_started && pane !== null
+                ? "running"
+                : "stopped",
         waiting: s?.pending.length ?? 0,
         last_batch_at: iso(s?.last_batch_at ?? null),
+        cause: paused ? null : (s?.stopped_cause ?? null),
+        request: s?.handled_request ?? null,
+        agent_ref: s?.triage_session
+          ? { session_id: s.triage_session, name: `AW inbox ${t.id}` }
+          : null,
+        host_ref: pane ? { window: pane.window, pane: pane.pane } : null,
       });
     }
     const batches = sessions.map((s) => s.last_batch_at).filter((t): t is string => t !== null);
@@ -488,6 +512,10 @@ export class Collector {
       state.started_at = now - FIRST_READ_BACK_MS;
       // A run request from before this start is old.
       state.handled_run = source.run_requested?.event ?? null;
+      // A resume request from before this start was for another device.
+      for (const [topic, request] of Object.entries(source.session_requests ?? {})) {
+        this.#session(state, topic).handled_request = request.request;
+      }
       // Another device can have posted the replies that wait now: look for each post first.
       for (const card of service.view.cards) {
         if (card.source !== source.source) continue;
@@ -521,10 +549,13 @@ export class Collector {
     }
     const planned = plannedSessions(plan);
     for (const key of Object.keys(state.sessions)) {
-      if (!planned.some((p) => p.key === key)) await this.#stopSession(state, key);
+      if (planned.some((p) => p.key === key)) continue;
+      await this.#stopSession(state, key);
+      // Stop is a person action: a later Start opens the session again.
+      state.sessions[key]!.stopped_cause = null;
     }
     for (const session of planned) {
-      await this.#sessionStep(session, state, now, run !== null);
+      await this.#sessionStep(source, session, state, now, run !== null);
     }
     if (run) state.handled_run = run;
     await this.#pushHigh();
@@ -724,6 +755,7 @@ export class Collector {
   }
 
   async #sessionStep(
+    source: SourceView,
     session: PlannedSession,
     state: CollectorState,
     now: number,
@@ -731,6 +763,18 @@ export class Collector {
   ): Promise<void> {
     const s = this.#session(state, session.key);
     const settings = session.topic.session;
+    const request = source.session_requests?.[session.key];
+    if (request && request.request !== s.handled_request) {
+      s.handled_request = request.request;
+      if (s.stopped_cause !== null) await this.#resume(source, session, state);
+      return;
+    }
+    // AW never opens a stopped session by itself: the items wait for a person Resume.
+    if (s.stopped_cause !== null) return;
+    if (s.triage_pane !== null && !(await this.#triageOf(session, s).alive())) {
+      await this.#stopped(source, session, state, PANE_EXITED);
+      return;
+    }
     if (s.waiting_until !== null && (run || now >= s.waiting_until)) s.waiting_until = null;
     const item = s.item;
     if (item) {
@@ -738,20 +782,11 @@ export class Collector {
       if (item.attempts < 2) {
         item.attempts += 1;
         item.sent_at = now;
-        await this.#send(session, state, item.text);
+        await this.#send(source, session, state, item.text);
         return;
       }
       // A second timeout: the item waits for the next schedule (a usage limit gives this).
-      // A pane that does not run means the resume failed: the next item starts a new session.
-      const triage = this.#triage.get(session.key);
-      if (triage && !(await triage.alive())) {
-        this.#triage.delete(session.key);
-        s.triage_session = null;
-        s.triage_pane = null;
-        s.triage_started = false;
-      }
-      if (item.kind === "batch") s.pending = [...item.messages, ...s.pending];
-      s.item = null;
+      this.#requeue(state, s);
       s.waiting_until = now + settings.every_min * 60_000;
       return;
     }
@@ -773,7 +808,7 @@ export class Collector {
         attempts: 1,
       };
       state.asks.push(ask.id);
-      await this.#send(session, state, text);
+      await this.#send(source, session, state, text);
       return;
     }
     if (s.pending.length === 0) return;
@@ -784,7 +819,7 @@ export class Collector {
     const text = `[AW triage batch ${id}] ${messages.length} new messages. Call inbox_batch, then card_add or card_update for each thread, then inbox_done.`;
     s.item = { kind: "batch", id, card: null, text, messages, sent_at: now, attempts: 1 };
     s.last_batch_at = now;
-    await this.#send(session, state, text);
+    await this.#send(source, session, state, text);
   }
 
   /**
@@ -812,23 +847,103 @@ export class Collector {
     return null;
   }
 
-  async #send(session: PlannedSession, state: CollectorState, text: string): Promise<void> {
-    const s = this.#session(state, session.key);
+  /** The Inbox session object of a topic, made once (a pane of an earlier awd is adopted). */
+  #triageOf(session: PlannedSession, s: SessionState): TriageSession {
     s.triage_session ??= newId(this.#o.clock);
     let triage = this.#triage.get(session.key);
-    if (!triage) {
+    if (!triage || triage.id !== s.triage_session) {
       triage = this.#o.triage(s.triage_session, session);
       triage.adopt(s.triage_pane, s.triage_started);
       this.#triage.set(session.key, triage);
     }
+    return triage;
+  }
+
+  /**
+   * Sends one item. A running session gets it as input. A session with no pane (the first item
+   * after a person Start) opens with the item as its first input. A pane that exited is a stop:
+   * AW never opens it again by itself (openspec agent-session-link).
+   */
+  async #send(
+    source: SourceView,
+    session: PlannedSession,
+    state: CollectorState,
+    text: string,
+  ): Promise<void> {
+    const s = this.#session(state, session.key);
+    const triage = this.#triageOf(session, s);
     await this.#save();
     try {
-      await triage.send(text);
+      if (await triage.alive()) {
+        await triage.send(text);
+      } else if (s.triage_pane !== null) {
+        await this.#stopped(source, session, state, PANE_EXITED);
+        return;
+      } else {
+        await triage.open(s.triage_started ? "resume" : "new", text);
+      }
       s.triage_pane = triage.pane;
       s.triage_started = triage.started;
     } catch (error) {
-      state.error = `The Inbox session did not start: ${(error as Error).message}`;
-      this.#o.log.error({ err: error, session: session.key }, "The Inbox session did not start");
+      await this.#stopped(
+        source,
+        session,
+        state,
+        `The Inbox session did not start: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** The item in flight waits again: a batch goes back to the waiting messages, an ask is sent again. */
+  #requeue(state: CollectorState, s: SessionState): void {
+    const item = s.item;
+    if (!item) return;
+    if (item.kind === "batch") s.pending = [...item.messages, ...s.pending];
+    else state.asks = state.asks.filter((id) => id !== item.id);
+    s.item = null;
+  }
+
+  /** The session stopped by itself: the cause, one push, and no restart (openspec agent-session-link). */
+  async #stopped(
+    source: SourceView,
+    session: PlannedSession,
+    state: CollectorState,
+    cause: string,
+  ): Promise<void> {
+    const s = this.#session(state, session.key);
+    this.#requeue(state, s);
+    // Close the dead pane and revoke its token; a resume opens a new pane with a new token.
+    await this.#stopSession(state, session.key);
+    s.stopped_cause = cause;
+    this.#o.log.warn(
+      { source: source.source, topic: session.key, cause },
+      "The Inbox session stopped",
+    );
+    await this.#o
+      .pushStopped?.(source, `${session.topic.name}: ${cause}`)
+      .catch((error: unknown) => {
+        this.#o.log.warn({ err: error }, "The push of the Inbox session stop failed");
+      });
+  }
+
+  /** "Resume session" of a person: open the stopped session again with `--resume`. */
+  async #resume(source: SourceView, session: PlannedSession, state: CollectorState): Promise<void> {
+    const s = this.#session(state, session.key);
+    s.stopped_cause = null;
+    s.waiting_until = null;
+    const triage = this.#triageOf(session, s);
+    await this.#save();
+    try {
+      await triage.open(s.triage_started ? "resume" : "new", RESUME_INPUT);
+      s.triage_pane = triage.pane;
+      s.triage_started = triage.started;
+    } catch (error) {
+      await this.#stopped(
+        source,
+        session,
+        state,
+        `The Inbox session did not start: ${(error as Error).message}`,
+      );
     }
   }
 

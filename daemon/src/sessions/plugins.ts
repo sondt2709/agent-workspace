@@ -1,18 +1,21 @@
 // The one place where awd joins the bundled session plugins (design decision 1): the tmux host, the
-// optional Orca host (add-orca-session-host) and the Claude Code adapter. A plugin never imports another plugin, and the rest of awd (the hook and
+// optional Orca host (add-orca-session-host) and the registry of the agent plugins by name
+// (openspec agent-plugin-description). A plugin never imports another plugin, and the rest of awd (the hook and
 // launch binaries, the CLI) uses the plugins only through this file and the interfaces of
 // @aw/plugin-api.
 import { ClaudeAdapter, PLUGIN_DIR } from "@aw/agent-claude";
 import { OrcaHost } from "@aw/host-orca";
 import { findTmux, serverStartArgs, TmuxHost } from "@aw/host-tmux";
-import type { AgentRuntimeAdapter, SessionHost } from "@aw/plugin-api";
+import type { AgentInfo, AgentRuntimeAdapter, SessionHost } from "@aw/plugin-api";
 import { execa } from "execa";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { entryPath } from "../entry.ts";
 import type { Logger } from "../log.ts";
 import type { Settings } from "../settings.ts";
 import type { SessionTools } from "./manager.ts";
+import { launchFile, sessionPaths } from "./records.ts";
 
 export const AW_LAUNCH = fileURLToPath(new URL("../../bin/aw-launch", import.meta.url));
 export const AW_CLI = entryPath(import.meta.url, "../bin/aw");
@@ -92,12 +95,59 @@ export async function makeHost(settings: Settings, log?: Logger): Promise<TmuxHo
   });
 }
 
-/** The agent adapter of the sessions (Claude Code in phase 1). */
-export function makeAdapter(settings: Settings): AgentRuntimeAdapter {
-  return new ClaudeAdapter({
-    binary: settings.sessions.claude,
-    configDir: settings.sessions.claudeConfigDir,
-  });
+/**
+ * The agent plugins by agent name (openspec agent-plugin-description): the name of an assignee
+ * `<agent>@<device>` selects one. Only Claude Code exists in this phase.
+ */
+const AGENT_PLUGINS: Record<string, (settings: Settings) => AgentRuntimeAdapter> = {
+  claude: (settings) =>
+    new ClaudeAdapter({
+      binary: settings.sessions.claude,
+      configDir: settings.sessions.claudeConfigDir,
+    }),
+};
+
+/** The names of the registered agent plugins. */
+export function agentNames(): string[] {
+  return Object.keys(AGENT_PLUGINS);
+}
+
+/** The error of an agent name that has no registered plugin. */
+export class UnknownAgentError extends Error {
+  readonly agent: string;
+
+  constructor(agent: string) {
+    super(`no agent plugin ${agent}`);
+    this.name = "UnknownAgentError";
+    this.agent = agent;
+  }
+}
+
+/** The adapter of an agent by its name (default Claude Code). An unknown name throws. */
+export function makeAdapter(settings: Settings, name = "claude"): AgentRuntimeAdapter {
+  const make = Object.hasOwn(AGENT_PLUGINS, name) ? AGENT_PLUGINS[name] : undefined;
+  if (!make) throw new UnknownAgentError(name);
+  return make(settings);
+}
+
+/**
+ * The adapter of a session by the agent of its launch file (aw-launch, aw-hook, aw-statusline). A
+ * missing or unreadable launch file gives Claude Code; an unknown agent throws.
+ */
+export async function sessionAdapter(
+  settings: Settings,
+  session: string,
+): Promise<AgentRuntimeAdapter> {
+  let agent = "claude";
+  try {
+    const launch = launchFile.parse(
+      JSON.parse(await readFile(sessionPaths(settings.home, session).launch, "utf8")),
+    );
+    agent = launch.agent ?? agent;
+  } catch {
+    // The default agent.
+  }
+  return makeAdapter(settings, agent);
 }
 
 /**
@@ -117,12 +167,19 @@ export async function makeTools(
   host: TmuxHost,
   log?: Logger,
 ): Promise<SessionTools> {
-  const adapter = makeAdapter(settings);
+  // Each registered agent plugin with what its detect() found (device health `agents`).
+  const agents = new Map<string, { adapter: AgentRuntimeAdapter; info: AgentInfo }>();
+  for (const name of agentNames()) {
+    const adapter = makeAdapter(settings, name);
+    agents.set(name, { adapter, info: await adapter.detect() });
+  }
+  const main = agents.get("claude")!;
   return {
     host,
     hosts: new Map<string, SessionHost>([["orca", makeOrcaHost(settings, log)]]),
-    adapter,
-    agent: await adapter.detect(),
+    adapter: main.adapter,
+    agent: main.info,
+    agents,
     pluginDir: PLUGIN_DIR,
     awLaunch: AW_LAUNCH,
     awCli: AW_CLI,

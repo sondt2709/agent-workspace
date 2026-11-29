@@ -137,7 +137,7 @@ The Kotlin core runs the same fixture tests on the JVM. A nightly job runs the A
 ### 7.5 Session and continuity tests
 Run each test on `host-tmux` with awd and the fake agent. Run the same tests on `host-orca` where they apply: in CI against a fake `orca` CLI made from the recorded fixtures (7.1.6), and locally with `AW_E2E_ORCA=1` against the real Orca. The harness drives real binaries in a detached tmux on a private socket and waits for the screen text before it sends input. It never uses a tmux shim of another tool (it skips `/.orca/` paths); `AW_E2E_TMUX` selects the binary.
 1. Kill awd with `kill -9` during a session. Check that the session continues, that no hook event is lost and that no resume runs.
-2. Simulate a reboot: kill tmux and awd with SIGKILL, then start awd. Check the `--resume` call, the stored launch flags and the thread message.
+2. Simulate a reboot: kill tmux and awd with SIGKILL, then start awd. Check that awd opens no window and writes `session.ended {reason: crashed}` with the cause "the device restarted" and one push. Then write a person `session.resume_requested`. Check the `--resume` call, the stored launch flags and the thread message (`decisions/2026-11-29-agent-session-link.md`).
 3. **Resume message order.** Check that the continue message is the last argument after `--`, and that it is the first UserPromptSubmit after the SessionStart `resume`.
 4. **Process-group kill.** The agent starts a background command. Force a stop. Check that no process of the session group or its descendants is left.
 5. A first message with quotes, a backtick, `$(touch x)` and 3 lines. Check that no command runs and that the agent gets the text as is.

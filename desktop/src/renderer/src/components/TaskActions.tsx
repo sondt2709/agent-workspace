@@ -113,10 +113,6 @@ export function StopSessionDialog(props: {
       <DialogTitle id="stop-title">Stop the session on {props.device}?</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Typography variant="body2">
-            {props.device} stops the agent of {taskLabel(props.task)} when it syncs. AW starts no
-            new session until you start one with New session or Assign.
-          </Typography>
           {stop.isError && <Alert severity="error">{errorText(stop.error)}</Alert>}
         </Stack>
       </DialogContent>

@@ -16,7 +16,7 @@ data class ConfirmText(
 object TaskActions {
     /**
      * The start state of the task header (openspec restart-agent), shown in place of the queue chip:
-     * "Did not start on ubuntu-01: <cause>", or "Starting again on ubuntu-01…" after "Restart agent".
+     * "Did not start on ubuntu-01: <cause>", or "Starting again on ubuntu-01…" after a new person start.
      * Null when the task view has no start failure.
      */
     fun startText(task: TaskView): String? {
@@ -37,15 +37,6 @@ object TaskActions {
         return cause.replace(RETRY_SENTENCE, "").trim()
     }
 
-    /** "Restart agent" fits a task with an assignee and no running session (openspec restart-agent). */
-    fun canRestart(task: TaskView): Boolean = task.assignee != null && !ScreenStates.canMessage(task)
-
-    /** The header shows "Restart agent" after a start failure, until the person restarts the agent. */
-    fun showRestart(task: TaskView): Boolean {
-        val failure = task.startFailure ?: return false
-        return canRestart(task) && !failure.retrying
-    }
-
     /** The device of the running session, or null when no session runs. */
     fun runningDevice(task: TaskView): String? = task.session?.takeIf { ScreenStates.canMessage(task) }?.device
 
@@ -57,7 +48,7 @@ object TaskActions {
             title = "Stop the session on $device?",
             body =
                 "$device stops the agent of ${Texts.taskLabel(task.id, task.key)} when it syncs. " +
-                    "AW starts no new session until you start one with New session or Assign.",
+                    "AW starts no new session until a person starts one.",
             action = "Stop session",
         )
     }

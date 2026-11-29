@@ -89,7 +89,6 @@ export interface TestDaemonOptions {
   /** The environment of the settings (merged on AW_HOME and HOME). */
   env?: Record<string, string>;
   permissionTimeoutMs?: number;
-  startRetryMs?: number;
   prepareRetryMs?: number;
   /** The tools of the peer process check (default: the real lsof, ss and ps). */
   peerTools?: PeerTools;
@@ -131,7 +130,6 @@ export async function startTestDaemon(options: TestDaemonOptions = {}): Promise<
       ...(options.permissionTimeoutMs === undefined
         ? {}
         : { permissionTimeoutMs: options.permissionTimeoutMs }),
-      ...(options.startRetryMs === undefined ? {} : { startRetryMs: options.startRetryMs }),
       ...(options.prepareRetryMs === undefined ? {} : { prepareRetryMs: options.prepareRetryMs }),
       ...(options.peerTools ? { peerTools: options.peerTools } : {}),
       ...(options.hostNoticeMs === undefined ? {} : { hostNoticeMs: options.hostNoticeMs }),

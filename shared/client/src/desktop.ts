@@ -71,6 +71,15 @@ const orcaState = z.looseObject({
   reason: z.string().nullable(),
 });
 
+/** One option of an agent plugin description (openspec agent-session-link). */
+const pluginOptionReply = z.looseObject({
+  key: z.string(),
+  label: z.string(),
+  kind: z.enum(["boolean", "choice"]),
+  choices: z.array(z.looseObject({ value: z.string(), label: z.string() })).optional(),
+  default: z.union([z.string(), z.boolean()]),
+});
+
 export const sessionHostsReply = z
   .looseObject({
     device: z.string().describe("This device"),
@@ -94,6 +103,27 @@ export const sessionHostsReply = z
         orca: orcaState
           .nullable()
           .describe("The Orca detection of this device; null for another device (not known)"),
+        agents: z
+          .array(
+            z.looseObject({
+              name: z.string(),
+              label: z.string(),
+              options: z.array(pluginOptionReply),
+              link: z.array(z.looseObject({ key: z.string(), label: z.string() })),
+            }),
+          )
+          .nullable()
+          .describe("The agent plugins of health.yaml of the device; null: no health"),
+        hosts: z
+          .array(
+            z.looseObject({
+              name: z.string(),
+              label: z.string(),
+              link: z.array(z.looseObject({ key: z.string(), label: z.string() })),
+            }),
+          )
+          .nullable()
+          .describe("The session hosts of health.yaml of the device; null: no health"),
       }),
     ),
   })

@@ -1,8 +1,9 @@
 // An Inbox session of a workspace (openspec inbox-mattermost, design 6, and inbox-topics): one
 // agent session for a topic, in the session host tmux, in its own
 // folder, with its own MCP token of the kind `triage`. It is not a task: it has no task log and no
-// hooks (no AW_HOOK). awd sends one short input line for each item; the agent reads the messages
-// with the triage MCP tools.
+// hooks (no AW_HOOK). Only a person starts or resumes it (openspec agent-session-link). awd sends
+// one short input line for each item to the running session; the agent reads the messages with
+// the triage MCP tools.
 import type { PaneRef } from "@aw/plugin-api";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -150,22 +151,25 @@ export class TriageSession {
     }
   }
 
-  /**
-   * Sends one input line. A session that does not run starts with the line as its first input:
-   * `--resume` after an earlier start, else a new session (design 6).
-   */
+  /** Sends one input line to the running session. A session that does not run gets nothing. */
   async send(text: string): Promise<void> {
-    if (await this.alive()) {
-      const host = (await this.#need()).host;
-      if (host.submit) {
-        await host.submit(this.#pane!, text);
-      } else {
-        await host.paste(this.#pane!, text);
-        await host.keys(this.#pane!, ["Enter"]);
-      }
-      return;
+    if (!(await this.alive())) throw new Error("The Inbox session does not run");
+    const host = (await this.#need()).host;
+    if (host.submit) {
+      await host.submit(this.#pane!, text);
+    } else {
+      await host.paste(this.#pane!, text);
+      await host.keys(this.#pane!, ["Enter"]);
     }
-    await this.#open(this.#started ? "resume" : "new", text);
+  }
+
+  /**
+   * Opens the session after a person Start or Resume (openspec agent-session-link): `new` starts
+   * a new session, `resume` resumes the conversation of this session id with `--resume`. `text`
+   * is the first input.
+   */
+  open(mode: "new" | "resume", text: string): Promise<void> {
+    return this.#open(mode, text);
   }
 
   async #open(mode: "new" | "resume", text: string): Promise<void> {

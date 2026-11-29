@@ -103,6 +103,9 @@ describe("session hosts", () => {
       use_orca: true,
       checkouts: [{ project: "billing-api", session_host: "orca", has_commit: false }],
       orca: null,
+      // The health of an older awd has no agents and no hosts.
+      agents: null,
+      hosts: null,
     });
     expect(JSON.stringify(reply)).not.toContain("/srv/billing-api");
   });
