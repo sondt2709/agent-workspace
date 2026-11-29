@@ -15,26 +15,26 @@ The session device SHALL write `task.paused {cause, resumes_at, next_step, needs
 - **THEN** the task gets `task.paused device_restart` before the resume, and `task.resumed` and the comment "<device> restarted at <time>. AW resumed the session at <time>." after the SessionStart
 
 ### Requirement: Usage limits
-awd SHALL read the usage windows of the statusline (`rate_limits.five_hour` and `rate_limits.seven_day`, `used_percentage` and `resets_at` in Unix seconds) from `usage.json` of the session, which `aw-statusline` writes. A StopFailure with the error `rate_limit` SHALL pause the task: `usage_limit_weekly` when the 7-day window is at 100 % or the reset is more than 24 h away, else `usage_limit`, with `resumes_at` = the reset time when known. For a `usage_limit`, Claude Code continues by itself: AW SHALL write `task.resumed` at the Notification `quota_auto_resume_fired` or at the next prompt or tool event, and SHALL press Enter at `quota_auto_resume_stale` in tmux (for a host that sends no keys, such as Orca, AW SHALL continue at `resets_at` + 2 min). AW SHALL continue the session itself at `resets_at` + 2 min for a `usage_limit_weekly`, or for a `usage_limit` after `quota_auto_resume_disabled`, with a notice. After 3 continues of AW in one session, the next limit SHALL open the gate "Continue after usage limit" and the pause `continue_cap` (needs the human); AW SHALL paste no text of its answer into the agent. "Continue" SHALL reset the count and SHALL continue the session at `resets_at` + 2 min with a notice (at once when the reset passed), with the pause `usage_limit` until then. "Wait" SHALL keep the pause `continue_cap` until the next message of the person to the session. AW SHALL send no push for a usage pause.
+awd SHALL read the usage windows of the statusline (`rate_limits.five_hour` and `rate_limits.seven_day`, `used_percentage` and `resets_at` in Unix seconds) from `usage.json` of the session, which `aw-statusline` writes. A StopFailure with the error `rate_limit` SHALL pause the task: `usage_limit_weekly` when the 7-day window is at 100 % or the reset is more than 24 h away, else `usage_limit`, with `resumes_at` = the reset time when known. When Claude Code continues by itself (the Notification `quota_auto_resume_fired`, or the next prompt or tool event), AW SHALL write `task.resumed`. AW SHALL send no text and no key to the session for a usage limit: no continue notice and no Enter. At `resumes_at`, the owner device SHALL send one push "Usage limit reset: <key>" and the task SHALL show "Resume session". The gate "Continue after usage limit" and the pause `continue_cap` SHALL NOT be opened any more.
 
 #### Scenario: 5-hour limit
 - **WHEN** the statusline has `five_hour.used_percentage` 100 and `resets_at` in 2 h, and a StopFailure `rate_limit` arrives
-- **THEN** the task has the pause `usage_limit` with `resumes_at` at the reset, `needs_human` false, and AW sends no text at the reset
+- **THEN** the task has the pause `usage_limit` with `resumes_at` at the reset, and AW sends no text at the reset
 
 #### Scenario: Weekly limit
 - **WHEN** the 7-day window is at 100 % with a reset in 3 days, and a StopFailure `rate_limit` arrives
-- **THEN** the pause is `usage_limit_weekly`, and at the reset + 2 min the session gets one notice to continue
+- **THEN** the pause is `usage_limit_weekly`, at the reset the person gets one push, and the session gets no input until the person selects "Resume session"
 
-#### Scenario: Cap of 3 continues
-- **WHEN** AW continued a session 3 times after weekly limits and a 4th limit comes
-- **THEN** the gate "Continue after usage limit" opens and the pause is `continue_cap` with `needs_human` true
+#### Scenario: Stale auto resume
+- **WHEN** Claude Code sends the Notification `quota_auto_resume_stale` in tmux
+- **THEN** AW presses no key
 
 ### Requirement: Agent errors
-A StopFailure with another error SHALL pause the task `agent_error` with a retry at 1, 2 and 4 min; at the retry time AW SHALL send a notice to continue. A Stop SHALL reset the count. The 3rd failure in a row SHALL open the gate "Take over terminal" and set `needs_human`.
+A StopFailure with another error SHALL pause the task `agent_error` with `needs_human` true and SHALL send one push. AW SHALL send no retry notice. The task SHALL show "Resume session"; the resume SHALL deliver the continue notice of "Resume of a stopped session".
 
 #### Scenario: Server error
 - **WHEN** a StopFailure `server_error` arrives
-- **THEN** the task has the pause `agent_error` with `resumes_at` in 1 min, and one notice reaches the session after it
+- **THEN** the task has the pause `agent_error` with `needs_human` true, and no notice reaches the session before the person selects "Resume session"
 
 ### Requirement: Sign-in state
 awd SHALL run `claude auth status --json` at the start and once per hour and SHALL keep only `loggedIn`, `authMethod` and `loginExpiresAt`. When the login ended, each task with a running session SHALL get the pause `login_expired` (needs the human, one push) and AW SHALL start no new session. Less than 3 days before `loginExpiresAt`, each task with a running session SHALL get one comment, and the device SHALL send one push per login end date. A valid login SHALL write `task.resumed` for each `login_expired` pause.
@@ -97,3 +97,4 @@ Each session manager SHALL write `tasks/devices/<device>/health.yaml` at most on
 #### Scenario: Queue limits
 - **WHEN** awd runs with `AW_MAX_WORKING=3` and a valid sign-in
 - **THEN** `health.yaml` has `queue.max_working: 3`, `queue.disk_full_percent: 95` and `queue.login_valid: true`
+

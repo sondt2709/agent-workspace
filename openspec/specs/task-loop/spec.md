@@ -37,30 +37,26 @@ The owner device of a task SHALL write the stage changes of `docs/workflow.md` 3
 - **THEN** the session is `ended`, its agent process is gone, and its Orca terminal is closed
 
 ### Requirement: Subtasks
-`task_create` SHALL create a task whose parent is the session task, by the agent actor, with the project of the parent by default. `from_parent` SHALL copy the test server, the credential names and the links of the parent; explicit fields win. A new subtask SHALL have no assignee ("Needs you: assign"), unless the project switch "Assign new subtasks to the default device" is on: then the assignee SHALL be the default agent at the first online device of the project list. The switch SHALL not assign a subtask of a task that an agent created: an agent subtask never starts another subtask by itself (owner decision Q8). The switch SHALL not assign a subtask in another project than its parent either (final check fc1-13). `task_create` and `aw task create` in a session SHALL refuse (403 `refused`) a credential name that the session task does not have. A task with an open dependency SHALL not be claimed.
+`task_create` SHALL create a task whose parent is the session task, by the agent actor, with the project of the parent by default. `from_parent` SHALL copy the test server, the credential names and the links of the parent; explicit fields win. A new subtask SHALL have no assignee and SHALL show "No agent session" with "Start session…". An assignee in the input of an agent SHALL be ignored. `task_create` and `aw task create` in a session SHALL refuse (403 `refused`) a credential name that the session task does not have. A task with an open dependency SHALL not be claimed; a person start of such a task SHALL wait until the dependency is Done.
 
-#### Scenario: Subtask waits for assign
-- **WHEN** the agent of AW-12 creates a subtask with the switch off
-- **THEN** the subtask has the parent AW-12, no assignee, and the "Needs you" reason `assign`
+#### Scenario: Subtask waits for a person start
+- **WHEN** the agent of AW-12 creates a subtask
+- **THEN** the subtask has the parent AW-12, no assignee, and no session
 
 #### Scenario: Agent names a credential of its own choice
 - **WHEN** the agent of AW-12, which has no credentials, creates a subtask with the credential `prod-db`
 - **THEN** awd refuses it with 403 `refused`, and no subtask is created
 
-#### Scenario: Subtask of an agent subtask
-- **WHEN** the switch is on, the agent of AW-12 created AW-13, and the agent of AW-13 creates a subtask
-- **THEN** AW-13 got the default agent as its assignee, and the new subtask has no assignee
-
 #### Scenario: Dependency not done
-- **WHEN** a human assigns AW-14, which depends on AW-13 in Implement
+- **WHEN** a person starts a session of AW-14, which depends on AW-13 in Implement
 - **THEN** no device claims AW-14 until AW-13 is Done
 
 ### Requirement: Parent notice
-When a subtask is Done, the owner device of the parent SHALL deliver "Subtask <key> done" to the parent session once. When the parent session does not run and the parent is not Done, it SHALL start a new session with the notice as the first input, except when a person stopped that session (`aw session stop`): then AW SHALL start no session, and the notice SHALL go to the next session that the person starts.
+When a subtask is Done, the owner device of the parent SHALL deliver "Subtask <key> done" to the running parent session once. When the parent session does not run, AW SHALL start no session, and the notice SHALL go to the next session of the parent that a person starts or resumes.
 
 #### Scenario: Parent session ended
 - **WHEN** AW-13 is Done and the session of its parent AW-12 ended
-- **THEN** the device of AW-12 claims it again with a higher epoch and starts a session whose first input starts with the notice
+- **THEN** no device claims AW-12, and the next session of AW-12 that a person starts gets the notice
 
 ### Requirement: Notices
 A text of AW to a session SHALL be a `message.sent` by `aw@<device>`, delivered by the safe delivery with the prefix `[AW notice <id>]`. Its `message.human` SHALL have the source `notice` and the actor `aw@<device>`.

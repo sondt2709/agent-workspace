@@ -95,90 +95,13 @@ The task page SHALL show a header with Back, the key, the project, the state chi
 
 It SHALL have the tabs Activity (default), Session, Terminal and Files. When the task page without the task list is narrower than 1,000 px, it SHALL also have the tab Properties; from 1,000 px the properties SHALL show in a right panel of 280 px next to the tabs. The width SHALL be the width of the task page, not of the window. The content of the Activity and Session tabs and the message box SHALL have a maximum width of 840 px and SHALL be centred. Each task SHALL open on the Activity tab, also when the person opens another task from a task. Esc on the task page SHALL go back, except in a text field.
 
-The properties SHALL be read-only: the stage, the assignee with New session, the project, the proposal versions (latest and approved), the test server, the credential names, the queue, the parent, the subtasks and the dependencies, and the progress. The properties SHALL NOT show the first message, the session or the task id.
+The properties SHALL be read-only except the actions of the group "Agent session": the group "Agent session" first, then the group "Task" with the stage, the project, the proposal versions (latest and approved), the test server, the credential names, the queue, the parent, the subtasks and the dependencies, and the progress. The properties SHALL NOT show the first message or the task id.
 
-The Session tab SHALL show the session summary (the state, the device, the host, the claim epoch, the session id, the branch, the task id, and Stop session for a running session of this device), then the raw thread: each event of the thread window with its text, each message with its raw text, "Show older", and the original conversation of the ancestors. The Session tab SHALL show a row for each event type, also for an unknown type (principle 8). The Files tab SHALL show the read-only folder of the task and the text of a selected file. The tabs Session, Files and Properties SHALL show the line "<n> items need you" with the button "Show in Activity" when an open gate, Assign or a pause needs the person, so that a gate never hides behind a tab.
+The Session tab SHALL show the session summary (the state, the device, the host, the claim epoch, the session id, the branch, the task id, and the link fields), then the raw thread: each event of the thread window with its text, each message with its raw text, "Show older", and the original conversation of the ancestors. The Session tab SHALL show a row for each event type, also for an unknown type (principle 8). The Files tab SHALL show the read-only folder of the task and the text of a selected file. The tabs Session, Files and Properties SHALL show the line "<n> items need you" with the button "Show in Activity" when an open gate, a start, a stopped session or a pause needs the person, so that a gate never hides behind a tab.
 
-A `question` or `reply` gate SHALL show as an agent message with its options as buttons, and the message box is its free text ("Task activity"). An `approve_proposal` gate SHALL show as the proposal card ("Proposal card"). Each other open gate SHALL show as a gate card: Approve result (approve, or request changes with a required comment), Assign task (an `agent@device` choice), Approve command (Allow once, Allow for this task, Deny, a countdown from 120 s), Fix a file (its options), and other kinds with their options. A long Markdown text of a gate card SHALL show its first 240 px and "Show more"; "Show more" SHALL show the full text in the page, with no scroll box of its own. A message box SHALL send a message to the running session. It SHALL stay at the bottom of the Activity and Session tabs, outside the scroll area.
-
-#### Scenario: Approve command countdown
-- **WHEN** an Approve command gate opened 30 s ago
-- **THEN** the card shows "Denies in 90 s"; after 120 s it shows "Denied after 120 s" and a late "Allow once" still sends an answer
-
-#### Scenario: Request changes needs a comment
-- **WHEN** the person selects "Request changes" on Approve result with an empty comment
-- **THEN** the send button is disabled
-
-#### Scenario: Session tab keeps each event
-- **WHEN** the thread has one event of each type of `contracts/samples/schema-samples.json` and one unknown type
-- **THEN** the Session tab shows one row with text for each event
-
-#### Scenario: Another task opens on Activity
-- **WHEN** the person views the Files tab of AW-8 and opens AW-9
-- **THEN** AW-9 shows the Activity tab
-
-#### Scenario: A gate does not hide behind a tab
-- **WHEN** AW-12 has an open question gate and the person opens the Session tab
-- **THEN** the tab shows "1 item needs you" with "Show in Activity" and no gate card
-
-#### Scenario: Narrow task page
-- **WHEN** the task page is 900 px wide
-- **THEN** the task page shows the tabs Activity, Session, Terminal, Files and Properties, and no right panel
-
-#### Scenario: Wide task page
-- **WHEN** the task page is 1208 px wide and the task list is hidden
-- **THEN** the properties show in a right panel, the tab row has no Properties tab, and the Activity content is 840 px wide and centred
-
-#### Scenario: Need-you navigation
-- **WHEN** AW-1 and AW-4 need the person, in this Inbox order, and the person opens AW-1
-- **THEN** the header shows "1 of 2 need you", and Next opens AW-4 on its Activity tab
-
-#### Scenario: Task list on request
-- **WHEN** the task page is 1208 px wide and the person selects "Show list", then the row of AW-2
-- **THEN** a 300 px task list shows on the left with AW-1 and AW-4 first, and the page shows AW-2
-
-#### Scenario: Show more without a scroll box
-- **WHEN** the proposal of AW-12 has 60 lines and the person selects "Show more" on the proposal card
-- **THEN** the card shows the 60 lines in the page, and the text has no scroll bar of its own
-
-### Requirement: New task and New session
-The New task dialog SHALL have the first message (required), the project, the title (made from the first line of the first message when empty), the assignee (default none, so the task opens "Needs you: assign"), "Start the agent now", the test server, the credential names and the parent task, and SHALL call `createTask`. An empty select SHALL show its empty value ("None") under its label. "Start the agent now" SHALL set the assignee to the default agent of the project on the first device of the project. The credentials SHALL be chips from the credential list of the workspace. When the workspace has no open project, the dialog SHALL show "Add a project first" with the button "Add a project" and no form; after the add, New task SHALL open with the new project. The New session dialog SHALL select a task and an `agent@device` (a new task selection SHALL clear the agent and the host that the person picked for the task before), show the session host, and SHALL write a human `task.assigned` with the chosen `session_host`, so that the device of the agent claims the task with a higher epoch. Opened on a task page or with a selected task, New session SHALL start with that task, and the person SHALL be able to change it. New session SHALL show where the session works: for this device the checkout folder of the project; for another device whether it has a checkout of the project. When Orca is not turned on for this device, the dialog SHALL link to the Project settings of the project. The Orca choice SHALL be enabled only when the bindings of the device have `use_orca: true` and, for this device, awd found Orca; the dialog SHALL first select the `session_host` of the checkout of the project, else Orca when it is enabled, else tmux. While the host list of the session-hosts route loads, the dialog SHALL wait for it or for a host that the person picks; when the list fails and the person picked no host, the dialog SHALL send no `session_host`, and awd decides. A dialog of a workspace (New task, New session, Add a project, Pair, Assign to another device) SHALL keep the workspace of the moment it opened, and SHALL send each write to that workspace. A navigation to another workspace, for example a notification click, SHALL not change it. While one of these dialogs is open, the app SHALL ignore the commands of the app menu and the Tray that open a dialog (New Task, New Session, Sync now), so the open dialog and its draft stay.
-
-#### Scenario: Sync now while New task is open
-- **WHEN** the person writes a first message in New task and presses `CmdOrCtrl+R`
-- **THEN** the Sync dialog does not open, and New task keeps the first message
-
-#### Scenario: Navigation while New task is open
-- **WHEN** the person opens New task in `ws-1`, writes a first message, a notification click opens a task of `ws-2`, and the person selects "Create task"
-- **THEN** `createTask` gets `ws: ws-1`
-
-#### Scenario: Orca turned on for the device
-- **WHEN** the bindings of `ubuntu-01` have `use_orca: true` and the person starts a session for `claude@ubuntu-01`
-- **THEN** Orca is enabled and selected, the dialog says that the session runs in tmux when Orca is missing there, and `assignTask` gets `session_host: orca`
-
-#### Scenario: Orca not turned on
-- **WHEN** the bindings of `ubuntu-01` have no `use_orca`
-- **THEN** the Orca choice is disabled with "Orca · not turned on on ubuntu-01", and `assignTask` gets `session_host: tmux`
-
-#### Scenario: Title from the first message
-- **WHEN** the person writes the first message "/my-team:implement Add a CSV export" and leaves the title empty
-- **THEN** `createTask` gets the title "/my-team:implement Add a CSV export"
-
-#### Scenario: Start the agent now
-- **WHEN** the project `billing-api` has the default agent `claude` and the devices `macbook-pro`, `ubuntu-01`, and the person turns on "Start the agent now"
-- **THEN** `createTask` gets `assignee: claude@macbook-pro`
-
-#### Scenario: Credential chips
-- **WHEN** the workspace has the credentials `staging-db` and `github-token`, and the person selects the chip `staging-db`
-- **THEN** `createTask` gets `credentials: ["staging-db"]`
-
-#### Scenario: No project
-- **WHEN** the person opens New task in a workspace with no open project
-- **THEN** the dialog shows "Add a project first" and "Add a project", and after the add New task opens with the new project selected
-
-#### Scenario: New session on a task page
-- **WHEN** the person is on the page of `AW-1` and selects New session in the top bar
-- **THEN** the Task field shows `AW-1`, and the dialog shows the checkout folder of `billing-api` on this device
+#### Scenario: Properties of a running session
+- **WHEN** the task page of AW-2 is 1,200 px wide and its session runs in tmux
+- **THEN** the right panel starts with "Agent session" and the rows State, Agent, Device, Runs in, the link rows, Works in and Options, then the group "Task"
 
 ### Requirement: Learning step in the thread
 The thread of the task detail SHALL show `task.learned` as one line: "Nothing new learned by <by>" for `nothing_new: true`, and "Learned by <by>: <path>" for a learned item, with "waits for approval" for an item with a suggestion. A line with a change id SHALL have an Undo button that calls the knowledge Undo of that change and shows its result.
@@ -405,18 +328,15 @@ The bridge SHALL have the call `chooseFolder` with `purpose` (`checkout` or `wor
 - **THEN** `chooseFolder` returns `path: null`, and the field keeps its value
 
 ### Requirement: Top bar with no workspace
-The top bar SHALL show Sync, New session and New task only when a workspace exists.
+The top bar SHALL show Sync and New task only when a workspace exists. The top bar SHALL have no "New session" button.
 
 #### Scenario: First run
 - **WHEN** the app starts and awd has no workspace
-- **THEN** the top bar shows no Sync, New session or New task button
+- **THEN** the top bar shows no Sync or New task button
 
-### Requirement: Assign in one click
-The Assign card SHALL show the default agent of the project on its first device as one filled button "Assign to <agent>", the other agents of the project devices as outline buttons, and a free-text agent field only after "Other agent…".
-
-#### Scenario: Default agent
-- **WHEN** the task `AW-1` of `billing-api` (default agent `claude`, devices `macbook-pro`) has no assignee and the person selects "Assign to claude@macbook-pro"
-- **THEN** the app sends `assignTask` with `claude@macbook-pro`
+#### Scenario: Workspace
+- **WHEN** a workspace exists
+- **THEN** the top bar shows Sync now and New task, and no New session
 
 ### Requirement: Question details and context on gate cards
 A question message in Activity and in the Inbox detail SHALL show the gate title in bold and the gate text as Markdown when the gate has a body (the trimmed text is not empty and not the trimmed title). A body longer than 12 lines SHALL show its start and "Show more". A `question` or `reply` gate with no body SHALL show "Context": the `message.agent` texts after the last event by `human@…` before its `gate.opened`, oldest first, at most 5, each longer than 6 lines clamped with "Show more". With no such message, the question SHALL show no Context. An option with a description SHALL show the description under its label.
@@ -490,4 +410,45 @@ The text size control SHALL have A− and A+ and show the size. The size SHALL b
 #### Scenario: Limits
 - **WHEN** the size is 24 px and the person selects A+
 - **THEN** the size stays 24 px and A+ is disabled
+
+### Requirement: New task with an agent session section
+The New task dialog SHALL have 2 titled sections and no other explanation text:
+- "Task": the first message (required), the title (made from the first line of the first message when empty), the project, the parent task, the test server and the credentials (chips from the credential list).
+- "Agent session": the radio choice "Start a session now" or "Do not start a session". With "Start a session now", it SHALL show the fields of `AgentSessionFields`: Agent, Device, Runs in, Work in, then the options of the agent plugin (Permissions for each agent; for Claude Code: Model and Agent teams).
+
+The fields SHALL start with the last choices of the project. The main button SHALL always be "Create task". "Create task" SHALL call `createTask` with the assignee `<agent>@<device>`, the `session_host` and the `session_options` only for "Start a session now". An empty select SHALL show "None". With no open project, the dialog SHALL show "Add a project first" with the button "Add a project" and no form. A workspace dialog SHALL keep the workspace of the moment it opened. While it is open, the app SHALL ignore the commands of the app menu and the Tray that open a dialog.
+
+#### Scenario: Start a session now
+- **WHEN** the project billing-api has no task of a person, and the person writes a first message and selects "Create task"
+- **THEN** `createTask` gets the assignee `claude@macbook-pro`, `session_host: tmux` and `permission_mode: skip`
+
+#### Scenario: Do not start a session
+- **WHEN** the person selects "Do not start a session" and "Create task"
+- **THEN** `createTask` gets no assignee, and the button label stayed "Create task"
+
+#### Scenario: Agent decides the hosts
+- **WHEN** the health of macbook-pro has the hosts tmux and orca, and the person selects the device ubuntu-01, whose health has only tmux
+- **THEN** Runs in shows only tmux
+
+### Requirement: Start session dialog
+The task page, the phone task page and the Activity card SHALL open "Start session" with `AgentSessionFields` and the last choices of the project, and the buttons Cancel and "Start session". "Start session" SHALL write a person `task.assigned` with the assignee, the `session_host` and the `session_options`. "Start new session…" SHALL open the same dialog. The dialog SHALL keep the workspace of the moment it opened.
+
+#### Scenario: Start a session of a task with none
+- **WHEN** AW-1 has no session and the person selects "Start session…", then "Start session"
+- **THEN** the app sends `startSession` with the chosen `claude@<device>`, and the device of the agent claims AW-1
+
+### Requirement: Agent session on the task page
+The properties SHALL start with the group "Agent session":
+- with no session: "No session" and "Start session…";
+- with a session: the state (Running, or Stopped with the cause), Agent, Device, Runs in, each link field of the agent and the host plugins with its label, Works in, the options, and the actions. A running session has Open terminal (or Open in Orca) and Stop. A stopped session has "Resume session" and "Start new session…".
+
+Activity SHALL start with the card "No agent session" with "Start session…" when the task has no session, and with the card "Session stopped on <device>: <cause>" with "Resume session" and "Start new session…" when the current session ended with `crashed`, or the task has a pause that needs the person. A usage limit SHALL add the line "The limit resets at <time>." The header SHALL show the chip "Needs you: start a session" for a task with no session and no done stage.
+
+#### Scenario: Crashed session
+- **WHEN** the session of AW-2 ended with `crashed` on macbook-pro
+- **THEN** Activity shows "Session stopped on macbook-pro: the agent exited" with "Resume session", and "Resume session" sends `resumeSession` with the session id
+
+#### Scenario: Link of an Orca session
+- **WHEN** the session of AW-2 runs in Orca with `host_ref {worktree, terminal, orca_session}` and `agent_ref {session_id, name}`
+- **THEN** the group shows the rows "Orca worktree", "Orca terminal", "Orca session", "Claude session" and "Name"
 

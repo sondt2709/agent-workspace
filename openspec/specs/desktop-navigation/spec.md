@@ -26,15 +26,15 @@ The top bar SHALL show a breadcrumb: the workspace and the screen (Inbox, Tasks,
 - **THEN** the breadcrumb shows "Personal › billing-api › AW-7", and "billing-api" opens Tasks with the filter of `billing-api`
 
 ### Requirement: Command menu
-⌘K (Ctrl+K on other systems) SHALL open the command menu: a search field with the actions New task, New session, Sync now and Add a project, the screens, the projects and the tasks of the current workspace by key and title. Each action SHALL show its shortcut. When the search text is a task key, that task SHALL be the first row. Enter SHALL run the selected item, and Esc SHALL close the menu. ⌘1, ⌘2, ⌘3 and ⌘4 SHALL open Inbox, Tasks, Devices & sync and Settings. On macOS the keys SHALL use ⌘ only, so Ctrl+K stays "delete to the end of the line" in a text field. While another dialog is open, the keys SHALL do nothing.
+⌘K (Ctrl+K on other systems) SHALL open the command menu: a search field with the actions New task, Sync now and Add a project, the screens, the projects and the tasks of the current workspace by key and title. The menu SHALL have no action "New session". Each action SHALL show its shortcut. When the search text is a task key, that task SHALL be the first row. Enter SHALL run the selected item, and Esc SHALL close the menu. ⌘1, ⌘2, ⌘3 and ⌘4 SHALL open Inbox, Tasks, Devices & sync and Settings. On macOS the keys SHALL use ⌘ only, so Ctrl+K stays "delete to the end of the line" in a text field. While another dialog is open, the keys SHALL do nothing.
 
 #### Scenario: Open a task by key
 - **WHEN** the person presses ⌘K, types "AW-7" and presses Enter
 - **THEN** the app opens the task `AW-7`, also when the title of `AW-3` contains "AW-7"
 
-#### Scenario: Screen shortcut
-- **WHEN** the person presses ⌘2
-- **THEN** the app opens Tasks of the current workspace
+#### Scenario: No New session action
+- **WHEN** the person presses ⌘K and types "session"
+- **THEN** the menu shows no action "New session"
 
 ### Requirement: Folder missing page, Move and Change folder in Settings
 When the current workspace has `folder_problem`, the desktop main area SHALL show the page "The folder of <name> is missing" with the path, the cause, "Change folder…" and "Remove from this device…". "Change folder…" SHALL open a dialog with a Folder field and the folder picker, SHALL call the folder route, and SHALL show the error of the route. The workspace switcher SHALL show a warning icon next to a workspace with `folder_problem`, and SHALL have no folder action. Settings, "Workspaces on this computer", SHALL show for each workspace its folder and "Move…", or, for a workspace with `folder_problem`, a warning icon and "Change folder…". "Move…" SHALL open a dialog with a Location field and the folder picker. It SHALL show the new folder after the move. When sessions run, it SHALL list them under "Running sessions" (task key and title), show no CLI command, and replace "Move" with "Stop sessions and move", which stops the sessions and moves.
