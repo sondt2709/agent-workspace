@@ -163,9 +163,8 @@ describe("Collector triage session", () => {
     const { sessions, collector } = start();
     await collector.tick();
     expect(sessions.length).toBe(1);
-    expect(sessions[0]!.opened).toEqual([
-      { mode: "new", text: expect.stringMatching(/^\[AW triage batch /) },
-    ]);
+    expect(sessions[0]!.opened.map((o) => o.mode)).toEqual(["new"]);
+    expect(sessions[0]!.opened[0]!.text).toMatch(/^\[AW triage batch /);
     expect(collector.health()!.sessions[0]).toMatchObject({ state: "running", cause: null });
   });
 
