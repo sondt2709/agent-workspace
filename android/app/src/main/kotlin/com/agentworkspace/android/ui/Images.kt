@@ -242,12 +242,13 @@ private fun Thumb(
     // A tap on Download reads the state again until the file is on the phone.
     var asked by remember(owner, image.path) { mutableIntStateOf(0) }
     LaunchedEffect(owner, image.path, asked) {
-        // Read the state again while the image downloads; a local image gets its bitmap once.
-        var waiting = bitmap == null
+        // The row is read at least once, also with a cached bitmap: the tap of a thumbnail needs it.
+        // Then the state is read again while the image downloads; a local image gets its bitmap once.
+        var waiting = true
         while (waiting) {
             val now = source.row(owner, image)
             row = now
-            if (now?.state == ArtifactState.LOCAL) bitmap = source.bitmap(now, ImageReader.THUMB_PX)
+            if (now?.state == ArtifactState.LOCAL && bitmap == null) bitmap = source.bitmap(now, ImageReader.THUMB_PX)
             waiting =
                 now != null && now.state != ArtifactState.LOCAL && (now.state == ArtifactState.REQUESTED || asked > 0)
             if (waiting) delay(IMAGE_POLL_MS)

@@ -22,6 +22,7 @@ import type {
   TaskListQuery,
   TerminalAction,
 } from "../../shared/channels.ts";
+import { uploadImages, type PickedImage } from "./attachments.ts";
 import { call } from "./bridge.ts";
 import { WORK_TYPES } from "./model.ts";
 import { queueIndex } from "./queue-model.ts";
@@ -77,6 +78,9 @@ export const keys = {
   taskFiles: (ws: string, task: string) => ["aw", "ws", ws, "files", task] as const,
   terminal: (ws: string, task: string) => ["aw", "ws", ws, "terminal", task] as const,
   gateNotice: (ws: string, task: string) => ["aw", "ws", ws, "gate-notice", task] as const,
+  /** One image of a message (openspec image-attachments): `owner` is a task id or `inbox`. */
+  taskImage: (ws: string, owner: string, path: string) =>
+    ["aw", "ws", ws, "image", owner, path] as const,
   taskFile: (ws: string, task: string, path: string) =>
     ["aw", "ws", ws, "files", task, path] as const,
   // ---- openspec inbox-mattermost ----
@@ -318,10 +322,19 @@ export const useResumeSession = (ws: string) =>
     (args) => args.task,
   );
 
+/** A message to the session; main uploads the images first (openspec image-attachments). */
 export const useSendMessage = (ws: string, task: string) =>
   useTaskWrite(
     ws,
-    (text: string) => call("sendMessage", { ws, task, text }),
+    async (args: { text: string; images?: readonly PickedImage[] }) => {
+      const attachments = await uploadImages(ws, args.images ?? []);
+      return call("sendMessage", {
+        ws,
+        task,
+        text: args.text,
+        ...(attachments.length > 0 ? { attachments } : {}),
+      });
+    },
     () => task,
   );
 
@@ -340,10 +353,17 @@ export const useUnarchiveTask = (ws: string) =>
     (task) => task,
   );
 
+/** New task; the images of the first message are uploaded first (openspec image-attachments). */
 export const useCreateTask = (ws: string) =>
   useTaskWrite(
     ws,
-    (body: CreateTaskInput) => call("createTask", { ws, body }),
+    async (args: { body: CreateTaskInput; images?: readonly PickedImage[] }) => {
+      const attachments = await uploadImages(ws, args.images ?? []);
+      return call("createTask", {
+        ws,
+        body: { ...args.body, ...(attachments.length > 0 ? { attachments } : {}) },
+      });
+    },
     () => null,
   );
 
@@ -566,6 +586,17 @@ export const useTaskFile = (ws: string, task: string | null, path: string | null
     queryKey: keys.taskFile(ws, task ?? "", path ?? ""),
     queryFn: () => call("taskFile", { ws, task: task!, path: path! }),
     enabled: !!task && !!path,
+  });
+
+/**
+ * One image of a message as a `data:` URL. The file of another device can come later: while it is
+ * missing (null), the page asks again every 5 s.
+ */
+export const useTaskImage = (ws: string, owner: string, path: string) =>
+  useQuery({
+    queryKey: keys.taskImage(ws, owner, path),
+    queryFn: () => call("taskImage", { ws, owner, path }),
+    refetchInterval: (query) => (query.state.data === null ? 5_000 : false),
   });
 
 export const useRestoreDocument = (ws: string) =>

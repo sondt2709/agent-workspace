@@ -29,11 +29,14 @@ import {
 } from "@mui/material";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
+import { attachmentsOf } from "../../../shared/attachments.ts";
 import type { InboxCard } from "../../../shared/channels.ts";
+import { uploadImages, useAttachments, type PickedImage } from "../attachments.ts";
 import { call, errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
 import { useInboxCards, useInboxWrite, useProjects, useSources, useTask } from "../queries.ts";
 import { AgentSessionSection, SectionTitle, useAgentSession } from "./AgentSession.tsx";
+import { AttachButton, AttachmentBox, AttachmentThumbs } from "./Attachments.tsx";
 import { MarkdownText } from "./common.tsx";
 import { cardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
 
@@ -335,13 +338,28 @@ function Ask({
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const [text, setText] = useState("");
-  const ask = useInboxWrite(ws, (body: string) =>
-    call("askCard", { ws, card: card.card, text: body }),
-  );
+  const images = useAttachments();
+  const ask = useInboxWrite(ws, async (args: { text: string; images: readonly PickedImage[] }) => {
+    const attachments = await uploadImages(ws, args.images);
+    return call("askCard", {
+      ws,
+      card: card.card,
+      text: args.text,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    });
+  });
   const waiting = card.chat.some((c) => c.kind === "ask" && c.answered === false);
   const send = () => {
-    if (text.trim() === "") return;
-    ask.mutate(text.trim(), { onSuccess: () => setText("") });
+    if (text.trim() === "" || ask.isPending) return;
+    ask.mutate(
+      { text: text.trim(), images: images.items },
+      {
+        onSuccess: () => {
+          setText("");
+          images.clear();
+        },
+      },
+    );
   };
   return (
     <Section title="Ask the agent">
@@ -356,6 +374,9 @@ function Ask({
               {c.kind === "ask" ? "You" : "Agent"}
             </Typography>
             <MarkdownText text={c.text} breaks />
+            {c.kind === "ask" && (
+              <AttachmentThumbs ws={ws} owner="inbox" attachments={attachmentsOf(c.attachments)} />
+            )}
           </Stack>
         ))}
       {waiting && (
@@ -363,36 +384,39 @@ function Ask({
           The agent works on it…
         </Typography>
       )}
-      <Stack direction="row" spacing={1} sx={{ alignItems: "flex-end" }}>
-        <TextField
-          multiline
-          size="small"
-          fullWidth
-          placeholder="Ask about this card"
-          value={text}
-          inputRef={inputRef}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          slotProps={{ htmlInput: { "aria-label": "Ask the agent" } }}
-        />
-        <Tooltip title="Send (⌘↵)">
-          <span>
-            <IconButton
-              aria-label="Send the question"
-              color="primary"
-              disabled={text.trim() === "" || ask.isPending}
-              onClick={send}
-            >
-              <Send />
-            </IconButton>
-          </span>
-        </Tooltip>
-      </Stack>
+      <AttachmentBox attachments={images} disabled={ask.isPending}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "flex-end" }}>
+          <TextField
+            multiline
+            size="small"
+            fullWidth
+            placeholder="Ask about this card"
+            value={text}
+            inputRef={inputRef}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            slotProps={{ htmlInput: { "aria-label": "Ask the agent" } }}
+          />
+          <AttachButton attachments={images} disabled={ask.isPending} />
+          <Tooltip title="Send (⌘↵)">
+            <span>
+              <IconButton
+                aria-label="Send the question"
+                color="primary"
+                disabled={text.trim() === "" || ask.isPending}
+                onClick={send}
+              >
+                <Send />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </Stack>
+      </AttachmentBox>
       {ask.isError && <Alert severity="error">{errorText(ask.error)}</Alert>}
     </Section>
   );

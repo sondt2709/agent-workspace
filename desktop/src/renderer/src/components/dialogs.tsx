@@ -27,6 +27,7 @@ import { Controller, useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 import { z } from "zod";
 import type { Project, Task, WorkspaceSummary } from "../../../shared/channels.ts";
+import { useAttachments } from "../attachments.ts";
 import { errorText } from "../bridge.ts";
 import { taskLabel, titleFromFirstMessage } from "../model.ts";
 import { useCreateTask, useCredentials, useProjects, useTasks } from "../queries.ts";
@@ -36,6 +37,7 @@ import {
   StartSessionDialog,
   useAgentSession,
 } from "./AgentSession.tsx";
+import { AttachmentBox } from "./Attachments.tsx";
 import { PairDialog } from "./Pairing.tsx";
 import { AddProjectDialog } from "./ProjectCreate.tsx";
 import { SyncDialog } from "./SyncDialog.tsx";
@@ -215,6 +217,7 @@ export function NewTaskDialog(props: { ws: string; project: string | null; onClo
   const tasks = useTasks(props.ws);
   const credentials = useCredentials(props.ws);
   const create = useCreateTask(props.ws);
+  const images = useAttachments();
   const navigate = useNavigate();
   // An archived project gets no new tasks (gap-setup M3).
   const list = (projects.data ?? []).filter((p) => p.archived !== true);
@@ -269,7 +272,10 @@ export function NewTaskDialog(props: { ws: string; project: string | null; onClo
   const submit = handleSubmit((form) => {
     if (blocked) return;
     create.mutate(
-      { ...createTaskBody(form), ...(start ? session.body() : {}) },
+      {
+        body: { ...createTaskBody(form), ...(start ? session.body() : {}) },
+        images: images.items,
+      },
       {
         onSuccess: (reply) => {
           props.onClose();
@@ -285,22 +291,25 @@ export function NewTaskDialog(props: { ws: string; project: string | null; onClo
         <Stack spacing={4} sx={{ pt: 1 }}>
           <Stack spacing={2} component="section" aria-label="Task">
             <SectionTitle>Task</SectionTitle>
-            <Controller
-              name="first_message"
-              control={control}
-              render={({ field, fieldState }) => (
-                <TextField
-                  {...field}
-                  label="First message"
-                  multiline
-                  minRows={5}
-                  autoFocus
-                  placeholder="/my-team:implement Add a CSV export to the reports page."
-                  error={!!fieldState.error}
-                  helperText={fieldState.error?.message}
-                />
-              )}
-            />
+            <AttachmentBox attachments={images} attachButton disabled={create.isPending}>
+              <Controller
+                name="first_message"
+                control={control}
+                render={({ field, fieldState }) => (
+                  <TextField
+                    {...field}
+                    label="First message"
+                    multiline
+                    fullWidth
+                    minRows={5}
+                    autoFocus
+                    placeholder="/my-team:implement Add a CSV export to the reports page."
+                    error={!!fieldState.error}
+                    helperText={fieldState.error?.message}
+                  />
+                )}
+              />
+            </AttachmentBox>
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
               <Controller
                 name="title"
