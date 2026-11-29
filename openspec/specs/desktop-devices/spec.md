@@ -58,13 +58,6 @@ On a device with the master key, the app SHALL show the recovery phrase screen b
 - **WHEN** the phrase screen shows on the first run
 - **THEN** the Inbox shows no reminder line until the screen closes
 
-### Requirement: Assign to another device
-A paused task SHALL offer "Assign to another device…". The dialog SHALL list the `agent@device` choices of the project except the current device, with none selected, and SHALL write one human `task.assigned` for the chosen one. After a choice, it SHALL show the session host choice of the New session dialog and SHALL send the chosen `session_host`, with the same rule while the host list loads or fails.
-
-#### Scenario: Move a paused task
-- **WHEN** `AW-7` is paused with `device offline` on `macbook-pro` and the person selects `claude@ubuntu-01`
-- **THEN** the app sends `assignTask` with `claude@ubuntu-01` and `session_host: tmux`, and the dialog had no choice selected before
-
 ### Requirement: Credentials page
 The Credentials page SHALL list the credential names of the workspace with who added them and where they were imported. "Add" SHALL take a name and a value from a password field, send it once and clear the field; the app SHALL never read or show a value. "Remove" SHALL ask for a confirmation. With no credential, the page SHALL show "No credentials yet" and an "Add a credential" button.
 
@@ -102,3 +95,4 @@ The phrase screen SHALL show "Copy" and "Save to a file…" with the 24 words, a
 #### Scenario: Device with no master key
 - **WHEN** awd refuses the phrase (403)
 - **THEN** the app writes nothing to the clipboard or a file and shows the error
+

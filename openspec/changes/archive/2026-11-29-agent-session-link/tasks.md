@@ -81,7 +81,7 @@
 - [x] 8.5 JVM screenshot tests for the new screens (`task android:screenshots`); `ControlHeightTest` and `ScrollBackTest` on the changed screens
 - [x] 8.6 Check each changed screen on an own emulator with the fake agent, paired as Pixel 9 (`android layout --flat --no-metrics` and a screenshot)
 - [x] 8.7 Inbox header: one row "Session stopped: <topic>: <cause>" with "Resume session" for each stopped topic; a JVM layout test and a screenshot test
-- [ ] 8.8 Check the Inbox header row on a device (with the nuc check of 9.4)
+- [ ] 8.8 Check the Inbox header row on a device (with the nuc check of 9.4). Not verified at the archive: it runs on the nuc from `main` after the merge of #13 (decision of the person, 2026-11-29)
 
 ## 9. Shared folders
 
@@ -94,5 +94,5 @@
 - [x] 9.1 `task check` and `task leakcheck` pass on the last commit
 - [x] 9.2 e2e (`task e2e`): create with "Start a session now", kill the agent, see "Session stopped", resume from the second device by the event
 - [x] 9.3 Desktop screenshots before and after (local-desktop-seed), with the same seed
-- [ ] 9.4 Real Orca: a session with Runs in Orca becomes an Orca agent tab (`agentIdentity: claude`) and gets `orca_session` (nuc-remote with haiku, or this Mac with approval)
+- [ ] 9.4 Real Orca: a session with Runs in Orca becomes an Orca agent tab (`agentIdentity: claude`) and gets `orca_session` (nuc-remote with haiku, or this Mac with approval). Not verified at the archive: it runs on the nuc from `main` after the merge of #13 (decision of the person, 2026-11-29)
 - [x] 9.5 Read the full diff of each non-code file

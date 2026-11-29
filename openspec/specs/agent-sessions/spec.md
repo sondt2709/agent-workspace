@@ -4,30 +4,30 @@
 The agent sessions of a device in `daemon/src/sessions/`: claims, start, resume, stop, the hook spool, the thread from hooks, gates from hooks, safe delivery, the permission gate and the 1-second log buffer.
 ## Requirements
 ### Requirement: Claim before a session
-awd SHALL start or resume a session of a task only after it wrote `task.claimed {epoch, device, session, based_on}` with an epoch 1 above the highest epoch that it knows, and only when the merge applied that claim. awd SHALL claim only a task whose assignee is `claude@<this device>`, that is not archived or done, and that has no accepted claim, or whose newest accepted `task.assigned` sorts after the accepted claim, or whose accepted claim is on another device that released it. awd SHALL never claim because another device is offline, and SHALL never claim for another device.
+awd SHALL start or resume a session of a task only after it wrote `task.claimed {epoch, device, session, based_on}` with an epoch 1 above the highest epoch that it knows, and only when the merge applied that claim. awd SHALL claim only a task whose assignee is `<agent>@<this device>` for a registered agent plugin, whose assignee comes from a person event (a person `task.assigned`, or a person `task.created` with an assignee), that is not archived or done, and that has no accepted claim, or whose newest accepted person `task.assigned` sorts after the accepted claim. awd SHALL never claim because another device is offline, SHALL never claim for another device, and SHALL never claim again by itself after its session ended.
 
-#### Scenario: Assignment starts a session
-- **WHEN** a human assigns a task to `claude@macbook-pro` and awd runs on macbook-pro
+#### Scenario: Person start starts a session
+- **WHEN** a person starts a session of a task for `claude@macbook-pro` and awd runs on macbook-pro
 - **THEN** awd writes `task.claimed` with epoch 1, the merge applies it, and a tmux window `aw-<task-id>` runs the agent
 
 #### Scenario: Task of another device
 - **WHEN** a task is assigned to `claude@ubuntu-01` and awd runs on macbook-pro
 - **THEN** awd writes no claim and starts no session
 
+#### Scenario: Session ended
+- **WHEN** the session of AW-7 ended with `crashed` and no person event follows
+- **THEN** awd writes no new claim for AW-7
+
 ### Requirement: Stop when the task moves
-When the assignee device or the accepted claim of a task is not this device and session any more, awd SHALL stop the running session of this device by its process group and SHALL write `session.ended {reason: moved}` and `task.released`. When a person assigns the task again on this device (another agent, or the same agent after the claim), awd SHALL stop the session with `session.ended {reason: replaced}` and `task.released` before a new session claims the task. A task whose session cannot start SHALL get one comment with the cause, SHALL be tried again after 60 s, and SHALL NOT stop the other sessions of the workspace. A checkout that is not a git repository SHALL get no session (AW runs a session only in a git worktree that it creates). When the window of a new session does not open, awd SHALL forget that session, so the next try writes a new claim.
+When the assignee device or the accepted claim of a task is not this device and session any more, awd SHALL stop the running session of this device by its process group and SHALL write `session.ended {reason: moved}` and `task.released`. When a person starts a new session of the task on this device, awd SHALL stop the session with `session.ended {reason: replaced}` and `task.released` before the new session claims the task. A task whose session cannot start SHALL get one comment with the cause, SHALL NOT be tried again until a person starts it again, and SHALL NOT stop the other sessions of the workspace. A checkout that is not a git repository SHALL get no session. When the window of a new session does not open, awd SHALL forget that session and write the comment, so the next person start writes a new claim.
 
 #### Scenario: Human moves the task
-- **WHEN** a session of AW-7 runs on macbook-pro and a human assigns AW-7 to `claude@ubuntu-01`
+- **WHEN** a session of AW-7 runs on macbook-pro and a person starts a session of AW-7 for `claude@ubuntu-01`
 - **THEN** macbook-pro stops the session, no process of its process group is left, and its log has `session.ended` with reason `moved` and `task.released`
-
-#### Scenario: Another agent on the same device
-- **WHEN** a session of AW-7 runs on macbook-pro and a human assigns AW-7 to `codex@macbook-pro`
-- **THEN** macbook-pro stops the session and writes `session.ended` with reason `replaced` and `task.released`
 
 #### Scenario: A task that cannot start
 - **WHEN** `git worktree add` fails for AW-1 and AW-2 asks a question
-- **THEN** AW-1 gets one comment "The session did not start", and the answer to AW-2 reaches its session
+- **THEN** AW-1 gets one comment "The session did not start", awd does not try AW-1 again, and the answer to AW-2 reaches its session
 
 #### Scenario: Checkout that is not a git repository
 - **WHEN** the bound checkout of the project is a plain folder
@@ -35,7 +35,7 @@ When the assignee device or the accepted claim of a task is not this device and 
 
 #### Scenario: Window did not open
 - **WHEN** tmux fails to open the window of a new session once
-- **THEN** the task gets the comment "The session did not start", the next try writes a claim with epoch 2, and that session runs
+- **THEN** the task gets the comment "The session did not start", and only the next person start writes a claim with epoch 2
 
 ### Requirement: Session files and first input
 awd SHALL write the first input to `~/.aw/sessions/<session>/first-input.md` and SHALL never put user text in a command line, a window name or a shell string. The folder SHALL have mode 0700 and its files mode 0600. The first input of a session with no approved proposal SHALL be the first message as is. With an approved proposal or a parent, it SHALL be the first message, the approved proposal word for word, and "Read `aw thread <key> --ancestors` before you act.". A session that starts at Ready (a subtask with the approved proposal of its parent) SHALL also get the ready step: "Run `aw ready <key>` … and end your turn".
@@ -154,49 +154,31 @@ awd SHALL write the session events of the agent commands (`message.agent`, `task
 - **THEN** the log has `message.agent` before `gate.opened`, and both lines are on disk when `aw ask` returns
 
 ### Requirement: Reconcile and resume
-At start and every 5 s, awd SHALL match its session records to the tmux panes by the stored pane pid, never by a process search. A session that holds the accepted claim and has no live process SHALL be resumed in a new window with `--resume <uuid>`, the stored launch flags, and a continue message after `--` that names the interrupted step. awd SHALL write `session.resumed`. A forced stop SHALL send SIGTERM to the process group, SIGKILL after 5 s, then SIGKILL to each remaining descendant. A resume SHALL signal no process when the session host does not list the stored pane with the stored pid. A session whose agent has no conversation yet (it stopped before its first prompt, so it has no transcript) SHALL start again with `--session-id` and the first input, not with `--resume`, at most 3 times; such a start SHALL NOT count as a resume.
-
-The resume count SHALL reset only after progress: a Stop or a PostToolUse hook after the window opened, or 10 min alive. A SessionStart alone SHALL NOT reset it. After 2 resumes with no progress, or 5 resumes in one hour, the session SHALL become `failed` with the comment "Resume failed" and the gate "Take over terminal". When the task shows this session and this device is the owner, awd SHALL then write `session.ended` with the reason `crashed` (no person stopped it). The answer "Resume again" SHALL set the session running and SHALL write `session.resumed` for a session that the task shows as ended. A dead agent that AW resumes SHALL NOT get a `session.ended`. A dead pane with the exit status 3 (aw-launch: awd was not ready) SHALL open again after 30 s with no count, at most 20 times in a row. When a resume would fail and the agent has no conversation while a prompt reached it before (a lost transcript), awd SHALL start the session again with `--session-id`, the first input and the note "the earlier conversation of this session was lost; read `aw thread <key>`". A resume of a session whose first input never reached the agent SHALL send the first input as the message. Before a resume opens a window, awd SHALL adopt a live window `aw-<task>` whose process has the session id in its arguments, and SHALL stop any other live window with that name.
+At start and every 5 s, awd SHALL match its session records to the panes by the stored pane pid, never by a process search. A session that holds the accepted claim and has no live process SHALL NOT be resumed by awd: the owner device SHALL write `session.ended {reason: crashed}` with a comment that names the cause ("the agent exited", or "the device restarted" after a reboot), and SHALL send the push "Session stopped on <device>: <cause>". Only a person `session.resume_requested` SHALL resume it ("Resume of a stopped session" of agent-session-control). A resume SHALL open a new window with `--resume <uuid>`, the stored launch flags, and a continue message after `--` that names the interrupted step, and SHALL write `session.resumed`. A forced stop SHALL send SIGTERM to the process group, SIGKILL after 5 s, then SIGKILL to each remaining descendant. A resume SHALL signal no process when the session host does not list the stored pane with the stored pid. A resume of a session whose agent has no conversation yet SHALL start again with `--session-id` and the first input. A dead pane with the exit status 3 (aw-launch: awd was not ready) during the start that a person requested SHALL open again after 30 s, at most 20 times in a row; this is part of that start. When a resume finds no conversation while a prompt reached the agent before (a lost transcript), awd SHALL start the session with `--session-id`, the first input and the note "the earlier conversation of this session was lost; read `aw thread <key>`". Before a resume opens a window, awd SHALL adopt a live window `aw-<task>` whose process has the session id in its arguments, and SHALL stop any other live window with that name.
 
 #### Scenario: Agent process killed
 - **WHEN** the claude process of a session gets SIGKILL
+- **THEN** awd opens no window, the thread has `session.ended` with the reason `crashed`, and the task shows "Session stopped on macbook-pro: the agent exited" with "Resume session"
+
+#### Scenario: Resume by the person
+- **WHEN** the person selects "Resume session" for that session
 - **THEN** awd starts a new window with `--resume` and the same session id, and the first input after SessionStart `resume` is the continue message
 
-#### Scenario: Agent killed after the resume limit
-- **WHEN** the claude process of a session gets SIGKILL 3 times with no progress
-- **THEN** the first 2 kills give a resume and no `session.ended`, and the third kill gives `session.ended` with the reason `crashed`, the comment "Resume failed" and the gate "Take over terminal"
-
-#### Scenario: Resume again after a crash
-- **WHEN** a person answers "Resume again" to the gate of a crashed session
-- **THEN** awd writes `session.resumed`, the task shows the session running, and the next check resumes it
-
-#### Scenario: Agent stops before its first prompt
-- **WHEN** the agent of a new session exits before SessionStart
-- **THEN** awd opens a new window with `--session-id` and the first input, the thread has one `message.human` with source `first`, and no `session.resumed`
-
 #### Scenario: Window gone after a reboot
-- **WHEN** the window of a session is gone and its stored pid is now the pid of another program
-- **THEN** awd resumes the session, and the other program keeps running
+- **WHEN** the window of a session is gone after a reboot
+- **THEN** awd writes `session.ended` with the cause "the device restarted", sends one push, and opens no window
 
 #### Scenario: awd restart with a live session
 - **WHEN** awd gets SIGKILL and starts again while the agent runs
 - **THEN** the tmux window still runs the same pid, and awd does not resume it
 
-#### Scenario: Crash after SessionStart
-- **WHEN** the agent dies after each SessionStart, before any Stop or PostToolUse
-- **THEN** the session is `failed` after 2 resumes, not resumed forever
-
 #### Scenario: awd not ready
-- **WHEN** the pane of a session ends with the exit status 3
-- **THEN** awd opens it again after 30 s, and the resume count does not change
+- **WHEN** the pane of a new session ends with the exit status 3
+- **THEN** awd opens it again after 30 s
 
 #### Scenario: Lost transcript
-- **WHEN** a prompt reached the agent, its transcript is gone, and the resumes fail
+- **WHEN** a prompt reached the agent, its transcript is gone, and the person resumes the session
 - **THEN** awd starts the session with `--session-id`, and the first input with the note about the lost conversation
-
-#### Scenario: Unknown window of the same task
-- **WHEN** a live window `aw-<task>` runs the session id that the record does not store
-- **THEN** awd adopts that window and opens no second one
 
 ### Requirement: Session token lifetime
 awd SHALL mint the session token before the first window of a session opens, SHALL keep it over each resume and each new start of the same session, and SHALL revoke it when the session state becomes `stopped`, `moved`, `replaced`, `ended` or `failed`. A session record that runs with no token file SHALL get a token at its next window open.
@@ -309,19 +291,27 @@ Each writer that shortens agent text or screen text SHALL redact the full text w
 - **THEN** the title and the text of "Approve command" have no prefix of the value
 
 ### Requirement: Working folder of a session
-A new session SHALL work in the folder of the effective `work_in`. `worktree`: the folder that the task used before, else a new git worktree `<AW_HOME>/worktrees/aw-<key>` (tmux, with `-<n>` when the name is taken) or the Orca worktree `aw-<key>`. `checkout`: the project checkout with `aw/<key>` checked out by `git switch`; at most one running session per checkout. `checkout` with `switch_branch: false`: the project checkout as it is, with no branch, no `git switch`, no checkpoint push and no commit of unpushed work on a move; at most one running session per checkout. `folder`: the absolute folder as it is, with no branch, no checkpoint push and no commit of unpushed work on a move; awd SHALL refuse a missing folder, a folder in AW_HOME or in a workspace folder, a folder that holds AW_HOME or a workspace folder, and a folder that is in, or holds, the folder of a running session of another task. Each refusal SHALL be one thread comment, and the task SHALL get no session.
+A new session SHALL work in the folder of the effective `work_in`. `worktree`: the folder that the task used before, else a new git worktree `<AW_HOME>/worktrees/aw-<key>` (tmux, with `-<n>` when the name is taken) or the Orca worktree `aw-<key>`. `checkout`: the project checkout with `aw/<key>` checked out by `git switch`; awd SHALL refuse the start when a running session of another task works in the checkout, in a folder in it, or in a folder that holds it, because the switch changes the files under that session. `checkout` with `switch_branch: false`: the project checkout as it is, with no branch, no `git switch`, no checkpoint push and no commit of unpushed work on a move; running sessions of other tasks MAY work in the same checkout. `folder`: the absolute folder as it is, with no branch, no checkpoint push and no commit of unpushed work on a move; running sessions of other tasks MAY work in the same folder, in a folder in it, or in a folder that holds it; awd SHALL refuse a missing folder, a folder in AW_HOME or in a workspace folder, and a folder that holds AW_HOME or a workspace folder. Each refusal SHALL be one thread comment, and the task SHALL get no session.
 
 #### Scenario: Worktree named by key
 - **WHEN** the first session of AW-1 starts in tmux
 - **THEN** its folder is `<AW_HOME>/worktrees/aw-AW-1` on the branch `aw/AW-1`
 
-#### Scenario: Second session in the checkout
-- **WHEN** AW-1 runs in the project checkout and AW-2 asks for the checkout
-- **THEN** AW-2 gets the comment that the checkout has the session of AW-1, and no session
+#### Scenario: Branch switch in a checkout with a session
+- **WHEN** AW-1 runs in the project checkout and AW-2 asks for the checkout with "Switch to the task branch" on
+- **THEN** AW-2 gets the comment that the checkout has the session of AW-1, with the fixes "stop that session", "turn off Switch to the task branch" and "use Separate worktree", and no session
+
+#### Scenario: Second session in a checkout with no branch switch
+- **WHEN** AW-1 runs in the project checkout and AW-2 starts with `work_in: checkout` and `switch_branch: false`
+- **THEN** AW-2 gets a session in the checkout, and the branch of the checkout does not change
 
 #### Scenario: Checkout with no branch switch
 - **WHEN** the checkout has `main` checked out and AW-1 starts with `work_in: checkout` and `switch_branch: false`
 - **THEN** the session works in the checkout, the checkout still has `main`, no branch `aw/AW-1` exists, and `session.started` has no branch
+
+#### Scenario: Second session in another folder
+- **WHEN** AW-1 runs in the folder `/srv/service` and AW-2 starts with `work_in: folder` and the folder `/srv/service` or `/srv`
+- **THEN** AW-2 gets a session in that folder
 
 ### Requirement: Stop on request
 The session device SHALL stop a running session named by an applied `session.stop_requested` with the reason `stopped`, once.
@@ -355,25 +345,6 @@ awd SHALL run each git command that checks out files in a checkout of the person
 - **WHEN** the agent asks with 40,000 characters of details
 - **THEN** `artifacts/<device>/text-<gate>.md` has the 40,000 characters, and the gate text has the first 16,384 characters and the file name
 
-### Requirement: Turn with no update
-At each Stop, awd SHALL check the events of the session after the start of the turn: the last `message.human` or `session.resumed` of the session. The turn SHALL have an update when the agent actor wrote `message.agent` with source `tool`, `gate.opened`, `proposal.proposed`, `task.ready`, `result.posted`, `task.done` or `task.learned` in that range. When the turn has no update, no gate of the task is open (a person already has an item to act on), the Stop opened no Reply gate, the task is not done, the turn did not start with a nudge notice, and the turn did not start with a `message.human` of source `typed` with no delivery id, awd SHALL write one notice `message.sent` with `kind: nudge` by `aw@<device>`. The text SHALL be "Your turn ended with no AW update, and the human reads only AW. Send the update now: `message` (short), or `ask`, `proposal`, `result` or `gate`. Then end your turn." A retry of the Stop spool file SHALL NOT write a second notice.
-
-#### Scenario: Turn with only text
-- **WHEN** the agent gets "[AW message <id> from pixel-9] Status?" and ends the turn with a text and no AW call
-- **THEN** the thread has one `message.sent` with `kind: nudge`, and the agent gets it as `[AW notice <id>] Your turn ended with no AW update…`
-
-#### Scenario: Turn with a message
-- **WHEN** the agent runs `aw message AW-7 "Tests pass"` and ends the turn in the same second
-- **THEN** the thread has no nudge notice
-
-#### Scenario: No second notice
-- **WHEN** the agent gets a nudge notice and ends that turn with text only
-- **THEN** the thread has no second nudge notice
-
-#### Scenario: Person at the terminal
-- **WHEN** a person types "explain the diff" in the terminal and the agent answers with text only
-- **THEN** the thread has no nudge notice
-
 ### Requirement: Hook session check
 The adapter SHALL return the `session_id` of each hook event. When it is not empty and not the AW session id, awd SHALL write the comment "Hook events of another Claude session (<first 8 characters of the id>) arrive in this session. AW keeps them. Check the terminal of this task." once for each foreign id of the session, and SHALL handle the event as before. The session record SHALL keep the foreign ids, so a restart of awd does not write the comment again.
 
@@ -386,22 +357,26 @@ The adapter SHALL return the `session_id` of each hook event. When it is not emp
 - **THEN** awd writes no comment
 
 ### Requirement: Session link data
-`session.started` SHALL have `name` (the `-n` value of the launch, or null) and `terminal {window, pane}` from the pane record of the session host (each null when not known). The `session.resumed` of an `[AW resume]` input SHALL have the `terminal` and the `pids` of the new pane.
+`session.started` SHALL have `name` (the `-n` value of the launch, or null), `terminal {window, pane}`, `agent_ref` and `host_ref`. `agent_ref` and `host_ref` SHALL be maps of strings that the agent plugin and the host plugin fill with the keys of their `describe().link`. When a plugin learns a value after the start, awd SHALL write `session.linked {session, agent_ref?, host_ref?}`; the newest value of each key SHALL win. The `session.resumed` of an `[AW resume]` input SHALL have the `terminal` and the `pids` of the new pane, and SHALL update `host_ref`. The desktop and the phone SHALL show each link field with the label of `describe().link`.
 
 #### Scenario: tmux session
 - **WHEN** a session of AW-7 starts in the tmux window `aw-<task-id>`
-- **THEN** `session.started` has the name `AW-7`, and `terminal` with that window and the pane id
+- **THEN** `session.started` has the name `AW-7`, `agent_ref {session_id, name: "AW-7"}` and `host_ref {window, pane}`
+
+#### Scenario: Orca session id later
+- **WHEN** host-orca finds the Orca session id of the terminal of AW-7 after the first hook
+- **THEN** awd writes one `session.linked` with `host_ref.orca_session`, and the task page shows "Orca session"
 
 ### Requirement: A worktree needs a commit
-Before AW makes a worktree (tmux or Orca), awd SHALL check that the `HEAD` of the checkout names a commit. When it names none, the start SHALL fail before any `git worktree` or Orca call, with one comment: "The session did not start on <device>: <checkout> has no commit yet. AW makes the worktree of a session from a commit: make a first commit there, or start a session with "Project checkout". AW tries again in 60 s." The same cause SHALL give no second comment. After a first commit, the next start try SHALL start the session with no new assignment.
+Before AW makes a worktree (tmux or Orca), awd SHALL check that the `HEAD` of the checkout names a commit. When it names none, the start SHALL fail before any `git worktree` or Orca call, with one comment: "The session did not start on <device>: <checkout> has no commit yet. Make a first commit there, or start a session with "Project checkout"." After a first commit, the session SHALL start only at the next person start.
 
 #### Scenario: Repository with no commit
 - **WHEN** the checkout of billing-api is a git repository with no commit and AW-1 asks for a worktree
 - **THEN** the task gets one comment that says "has no commit yet", the host gets no call, and no session runs
 
 #### Scenario: First commit later
-- **WHEN** the person makes a first commit in that checkout
-- **THEN** a session of AW-1 starts within the start retry wait, with no new assignment
+- **WHEN** the person makes a first commit in that checkout and no person starts AW-1 again
+- **THEN** no session of AW-1 starts
 
 ### Requirement: Host of a session in the project checkout
 A session with `work_in: checkout` SHALL get its host by the rules of "Session host choice", as a worktree session does: with the choice `orca`, it SHALL run in Orca in the main folder of the checkout. A session with `work_in: folder` SHALL run in tmux, with the one comment of today when the choice is `orca`.
@@ -411,13 +386,17 @@ A session with `work_in: checkout` SHALL get its host by the rules of "Session h
 - **THEN** the session runs in Orca in the checkout, and `session.started` has `host: orca`
 
 ### Requirement: Start again after a person assignment
-awd SHALL write the comment of a failed start with `kind: "start_failed"`. When the newest applied person `task.assigned` of a task is newer than the last failed start of that task on this device, awd SHALL try the start at its next check, with no start retry wait, and a new failure SHALL write its comment again, also for the same cause. With no newer person assignment, the start retry wait and the "one comment for each cause" rule SHALL stay.
+awd SHALL write the comment of a failed start with `kind: "start_failed"` and `start`, the id of the person start that failed. A person start SHALL count as failed only by a comment whose `start` is its id; a comment with no `start` (an older awd) SHALL count for each person start before it. So a newer person start that merges while AW tries an older one SHALL NOT be blocked. When the newest applied person `task.assigned` of a task is newer than the last failed start of that task on this device, awd SHALL try the start at its next check, and a new failure SHALL write its comment again, also for the same cause. With no newer person start, awd SHALL NOT try the start again.
 
 #### Scenario: Restart after a failed start
-- **WHEN** the start of AW-1 failed, and a person assigns AW-1 again to the same agent 1 s later
+- **WHEN** the start of AW-1 failed, and a person starts AW-1 again with the same agent 1 s later
 - **THEN** awd tries the start within 5 s, and the thread gets a second "The session did not start" comment
 
-#### Scenario: No person assignment
-- **WHEN** the start of AW-1 failed, and no person assigns it again
-- **THEN** awd tries again only after the start retry wait, and writes no second comment for the same cause
+#### Scenario: No person start
+- **WHEN** the start of AW-1 failed, and no person starts it again
+- **THEN** awd does not try again and writes no second comment
+
+#### Scenario: A newer start merges during a failed start
+- **WHEN** awd tries the start of AW-1 for `codex@macbook-pro`, a person start for `claude@macbook-pro` merges, and then the codex start fails with a comment that is newer than the claude start
+- **THEN** the comment names the codex start, and awd starts the claude session at its next check
 
