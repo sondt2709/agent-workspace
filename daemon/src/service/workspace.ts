@@ -79,6 +79,11 @@ export interface WorkspaceServiceOptions {
   /** Called after each write of the files layer: the targeted scan and the write journal. */
   onWrite?: WriteHook;
   /**
+   * Called when the files layer refuses a write because the folder has no
+   * `tasks/workspace.yaml` (openspec workspace-move): the folder was moved or removed.
+   */
+  onRootMissing?: () => void;
+  /**
    * True when this device holds the master key: it may write device records. A function is read at
    * each write (the master key can arrive after the open: the first init).
    */
@@ -261,6 +266,7 @@ export class WorkspaceService {
   readonly #log: Logger;
   readonly #onChange: ((change: WorkspaceChange) => void) | undefined;
   readonly #onWrite: WriteHook | undefined;
+  readonly #onRootMissing: (() => void) | undefined;
   readonly #hasMasterKey: boolean | (() => boolean);
   readonly #verifyDeviceRecord: ((raw: unknown) => boolean) | undefined;
   /** Writes and refreshes run one at a time (design decision 5). */
@@ -306,6 +312,7 @@ export class WorkspaceService {
     this.#log = options.log.child({ workspace: options.id });
     this.#onChange = options.onChange;
     this.#onWrite = options.onWrite;
+    this.#onRootMissing = options.onRootMissing;
     this.#hasMasterKey = options.hasMasterKey ?? false;
     this.#verifyDeviceRecord = options.verifyDeviceRecord;
   }
@@ -464,6 +471,9 @@ export class WorkspaceService {
       clock: this.#clock,
       taskOwner: (task) => engine.taskOwner(task),
       ...(this.#onWrite ? { onWrite: this.#onWrite } : {}),
+      // No write may create a stub workspace at the path of a moved folder (workspace-move).
+      requireRoot: true,
+      ...(this.#onRootMissing ? { onRootMissing: this.#onRootMissing } : {}),
     });
     this.#applySecrets();
     await this.#queue.add(async () => {
@@ -1360,6 +1370,24 @@ export class WorkspaceService {
   lastValidDocument(path: string): { kind: string; value: unknown } | null {
     const doc = (this.#engine?.documents() ?? []).find((d) => d.path === path);
     return doc ? { kind: doc.kind, value: doc.value } : null;
+  }
+
+  /**
+   * The workspace name from the local index, with no read of the folder: for a workspace whose
+   * folder is missing (openspec workspace-move). Null when the index has no name.
+   */
+  indexedName(): string | null {
+    let index: WorkspaceIndex | null = null;
+    try {
+      index = new WorkspaceIndex(indexPath(this.#stateDir, this.id));
+      const doc = index.documents().find((d) => d.path === "tasks/workspace.yaml");
+      const name = (doc?.value as { name?: unknown } | undefined)?.name;
+      return typeof name === "string" ? name : null;
+    } catch {
+      return null;
+    } finally {
+      index?.close();
+    }
   }
 
   summary() {

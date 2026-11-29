@@ -6,7 +6,12 @@ import { execa, type ResultPromise } from "execa";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import pRetry, { AbortError } from "p-retry";
-import { prepareEngineHome, type EngineConfigInput, type EngineIdentity } from "./config.ts";
+import {
+  pauseMissingFolders,
+  prepareEngineHome,
+  type EngineConfigInput,
+  type EngineIdentity,
+} from "./config.ts";
 import { EngineRest } from "./rest.ts";
 
 /** The health check period. */
@@ -259,6 +264,17 @@ export class EngineSupervisor {
   async #spawn(): Promise<void> {
     const { binary, config, logFile } = this.#options;
     if (this.#stopping) throw new AbortError("awd stops the sync engine");
+    // A workspace folder that was moved or removed while the engine was down: the engine must not
+    // start it with an empty path (openspec workspace-move).
+    const paused = await pauseMissingFolders(join(config.home, "config.xml")).catch(
+      (error: unknown) => {
+        this.#options.log.warn({ err: error }, "The folders with a missing path were not paused");
+        return [];
+      },
+    );
+    if (paused.length > 0) {
+      this.#options.log.warn({ folders: paused }, "Paused the engine folders with a missing path");
+    }
     this.#stderr = "";
     const child = execa(
       binary,

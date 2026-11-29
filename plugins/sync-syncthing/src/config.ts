@@ -43,6 +43,47 @@ function unescapeXml(value: string): string {
   });
 }
 
+/** The id of an engine folder of a workspace (not of a pairing). */
+const WORKSPACE_FOLDER_ID = /^aw-(?!pair-).+-(tasks|knowledge|secure)$/;
+
+/**
+ * Pauses in config.xml each workspace folder whose path is not a folder, before the engine
+ * starts (openspec workspace-move). Else the engine starts the folder, makes its path with a
+ * `.stfolder` marker, finds no file, and can send a delete of each file to the peers. awd resumes
+ * a folder when its workspace opens. Returns the paused folder ids.
+ */
+export async function pauseMissingFolders(file: string): Promise<string[]> {
+  const text = await readFile(file, "utf8").catch(() => null);
+  if (text === null) return [];
+  const paused: string[] = [];
+  const folder = /(<folder id="([^"]*)"[^>]*\bpath="([^"]*)"[^>]*>)([\s\S]*?)(<\/folder>)/g;
+  const parts: string[] = [];
+  let last = 0;
+  for (const match of text.matchAll(folder)) {
+    const [whole, open, id, path, body, close] = match as unknown as string[];
+    if (!WORKSPACE_FOLDER_ID.test(id!) || !body!.includes("<paused>false</paused>")) continue;
+    const isFolder = await stat(unescapeXml(path!)).then(
+      (info) => info.isDirectory(),
+      () => false,
+    );
+    if (isFolder) continue;
+    parts.push(
+      text.slice(last, match.index),
+      open!,
+      body!.replace("<paused>false</paused>", "<paused>true</paused>"),
+      close!,
+    );
+    last = match.index + whole!.length;
+    paused.push(id!);
+  }
+  if (paused.length === 0) return [];
+  parts.push(text.slice(last));
+  const temp = `${file}.aw-new`;
+  await writeFile(temp, parts.join(""), { mode: 0o600 });
+  await rename(temp, file);
+  return paused;
+}
+
 /** A new random API key: 32 bytes, base64url. */
 export function newApiKey(): string {
   return randomBytes(32).toString("base64url");

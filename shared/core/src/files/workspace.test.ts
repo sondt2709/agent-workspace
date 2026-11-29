@@ -2,13 +2,13 @@
 // rules: the write guard, the redaction and the HLC of new events.
 import { eventV1, schemaEntries, type DeviceRole } from "@aw/schema";
 import { FIXTURE_TASK_ID, fixtureFiles, readFixtureText } from "@aw/schema/testing";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { FakeClock } from "../clock.ts";
-import { NewerVersionError, SchemaError, WriteRefusedError } from "./errors.ts";
+import { NewerVersionError, RootMissingError, SchemaError, WriteRefusedError } from "./errors.ts";
 import { classifyPath } from "./ownership.ts";
 import { openWorkspace, type WorkspaceFiles, type WriteHook } from "./workspace.ts";
 
@@ -484,6 +484,65 @@ describe("WorkspaceFiles", () => {
       } as never),
     ).rejects.toMatchObject({ code: "schema_error" });
     await expect(ws.readText("tasks/workspace.yaml")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("root guard (openspec workspace-move)", () => {
+  const guarded = (at: string) =>
+    openWorkspace({ root: at, device: "macbook-pro", role: "local", clock, requireRoot: true });
+  const missing = (path: string) =>
+    lstat(path).then(
+      () => false,
+      () => true,
+    );
+
+  it("refuses a document, a log line and a removal when the root has no workspace.yaml", async () => {
+    const gone = join(root, "moved-away");
+    const ws = guarded(gone);
+    const heartbeat = "tasks/devices/macbook-pro/heartbeat/2026-11-22.jsonl";
+    await expect(
+      ws.writeEvent(heartbeat, "device.heartbeat", { boot_time: "2026-11-22T08:00:00.000Z" }),
+    ).rejects.toBeInstanceOf(RootMissingError);
+    await expect(
+      ws.writeDocument("tasks/devices/macbook-pro/bindings.yaml", {
+        kind: "bindings",
+        schema: 1,
+        device: "macbook-pro",
+        may_run: true,
+      }),
+    ).rejects.toBeInstanceOf(RootMissingError);
+    await expect(ws.removeHeartbeatLog(heartbeat)).rejects.toBeInstanceOf(RootMissingError);
+    // No write created a folder at the old path.
+    expect(await missing(gone)).toBe(true);
+  });
+
+  it("writes as before when the root has tasks/workspace.yaml", async () => {
+    await mkdir(join(root, "tasks"), { recursive: true });
+    await writeFile(join(root, "tasks", "workspace.yaml"), "kind: workspace\n");
+    const ws = guarded(root);
+    await ws.writeEvent(
+      "tasks/devices/macbook-pro/heartbeat/2026-11-22.jsonl",
+      "device.heartbeat",
+      {
+        boot_time: "2026-11-22T08:00:00.000Z",
+      },
+    );
+    expect(await missing(join(root, "tasks/devices/macbook-pro/heartbeat/2026-11-22.jsonl"))).toBe(
+      false,
+    );
+  });
+
+  it("does not check the root without the option (the first write of an init)", async () => {
+    const fresh = join(root, "new");
+    const ws = openWorkspace({ root: fresh, device: "macbook-pro", role: "local", clock });
+    await ws.writeEvent(
+      "tasks/devices/macbook-pro/heartbeat/2026-11-22.jsonl",
+      "device.heartbeat",
+      {
+        boot_time: "2026-11-22T08:00:00.000Z",
+      },
+    );
+    expect(await missing(fresh)).toBe(false);
   });
 });
 

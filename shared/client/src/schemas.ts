@@ -173,6 +173,14 @@ export const noticeView = z.looseObject({
   at: z.string(),
 });
 
+/** Why the folder of a workspace on this device is not valid (openspec workspace-move). */
+export const workspaceFolderProblem = z
+  .object({
+    code: z.enum(["missing", "not_a_folder", "no_workspace_file", "other_workspace", "unreadable"]),
+    message: z.string(),
+  })
+  .meta({ id: "WorkspaceFolderProblem" });
+
 export const workspaceSummary = z
   .looseObject({
     id: z.string(),
@@ -187,6 +195,11 @@ export const workspaceSummary = z
     last_hlc: z.string().nullable(),
     /** The permission mode of new projects (openspec permissions-default); null before the load. */
     new_project_permission_mode: permissionMode.nullable().optional(),
+    /**
+     * The state "folder missing" (openspec workspace-move): awd writes nothing in the folder until
+     * the person changes the folder or removes the workspace. Null for a valid folder.
+     */
+    folder_problem: workspaceFolderProblem.nullable().optional(),
   })
   .meta({ id: "WorkspaceSummary" });
 

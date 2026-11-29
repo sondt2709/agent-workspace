@@ -49,6 +49,20 @@ export const useRemoveWorkspace = () =>
     () => [keys.workspaces(), keys.status()],
   );
 
+/** "Change folder" (openspec workspace-move): the folder where the files are now. */
+export const useSetWorkspaceFolder = () =>
+  useWrite(
+    (args: { ws: string; path: string }) => call("setWorkspaceFolder", args),
+    () => [keys.workspaces(), keys.status()],
+  );
+
+/** "Move folder" (openspec workspace-move): AW moves the files into the location. */
+export const useMoveWorkspace = () =>
+  useWrite(
+    (args: { ws: string; parent: string; stop_sessions?: boolean }) => call("moveWorkspace", args),
+    () => [keys.workspaces(), keys.status()],
+  );
+
 export const useAddProject = (ws: string) =>
   useWrite(
     (body: { slug: string; name?: string }) => call("addProject", { ws, body }),

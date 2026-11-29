@@ -26,6 +26,11 @@ export interface FolderSpec {
   path: string;
   /** Ignore patterns of this device. Ignores do not sync, so each device sets them. */
   ignore: string[];
+  /**
+   * Keep the folder paused: the workspace folder of this device is missing (openspec
+   * workspace-move). The engine keeps its index and shares nothing until awd resumes it.
+   */
+  paused?: boolean;
 }
 
 /** The way a peer is connected. `internet` is a direct connection outside the LAN. */

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   checkJoinFolder,
+  checkWorkspaceFolder,
   chooseWorkspaceFolder,
   folderName,
   type FolderContext,
@@ -272,5 +273,40 @@ describe("folderName", () => {
     expect(folderName("../a/b", "x")).toBe("a-b");
     expect(folderName("...", "fallback")).toBe("fallback");
     expect(folderName("Side projects", "x")).toBe("Side projects");
+  });
+});
+
+describe("checkWorkspaceFolder (openspec workspace-move)", () => {
+  it("accepts the folder of the same workspace", async () => {
+    await workspaceIn(join(work, "demo"), WS);
+    expect(await checkWorkspaceFolder(join(work, "demo"), WS)).toBeNull();
+  });
+
+  it("gives a code for each problem", async () => {
+    const code = async (root: string) => (await checkWorkspaceFolder(root, WS))?.code;
+    expect(await code(join(work, "gone"))).toBe("missing");
+    await fileIn(join(work, "a-file"));
+    expect(await code(join(work, "a-file"))).toBe("not_a_folder");
+    expect(await code(join(work, "a-file", "below"))).toBe("missing");
+    await mkdir(join(work, "empty"), { recursive: true });
+    expect(await code(join(work, "empty"))).toBe("no_workspace_file");
+    await workspaceIn(join(work, "other"), OTHER);
+    expect(await code(join(work, "other"))).toBe("other_workspace");
+    await mkdir(join(work, "bad", "tasks"), { recursive: true });
+    await writeFile(join(work, "bad", "tasks", "workspace.yaml"), "a: [\n");
+    expect(await code(join(work, "bad"))).toBe("unreadable");
+    await workspaceIn(join(work, "locked"), WS);
+    await chmod(join(work, "locked", "tasks"), 0o000);
+    try {
+      expect(await code(join(work, "locked"))).toBe("unreadable");
+    } finally {
+      await chmod(join(work, "locked", "tasks"), 0o755);
+    }
+  });
+
+  it("names the path in the message", async () => {
+    expect((await checkWorkspaceFolder(join(work, "gone"), WS))?.message).toBe(
+      `The folder ${join(work, "gone")} does not exist`,
+    );
   });
 });

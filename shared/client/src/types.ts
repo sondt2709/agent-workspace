@@ -42,6 +42,16 @@ export interface WorkspaceSummary {
   last_hlc: string | null;
   /** The permission mode of new projects (openspec permissions-default); null before the load. */
   new_project_permission_mode?: "default" | "accept_edits" | "skip" | null;
+  /**
+   * The folder of the workspace on this device is not valid (openspec workspace-move): awd writes
+   * nothing in it until the person changes the folder or removes the workspace.
+   */
+  folder_problem?: WorkspaceFolderProblem | null;
+}
+
+export interface WorkspaceFolderProblem {
+  code: "missing" | "not_a_folder" | "no_workspace_file" | "other_workspace" | "unreadable";
+  message: string;
 }
 
 export interface StatusReply {

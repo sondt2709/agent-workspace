@@ -87,7 +87,7 @@ function matches(
 }
 
 /** True when `folder` is `root` or a folder inside it. Both paths are absolute. */
-function isInside(folder: string, root: string): boolean {
+export function isInside(folder: string, root: string): boolean {
   const rel = relative(root, folder);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
@@ -337,4 +337,66 @@ export async function checkJoinFolder(
     }
   }
   await checkFolderSafety(root, context, workspace);
+}
+
+/** Why a registered workspace folder is not valid (openspec workspace-move). */
+export type FolderProblemCode =
+  "missing" | "not_a_folder" | "no_workspace_file" | "other_workspace" | "unreadable";
+
+export interface FolderProblem {
+  code: FolderProblemCode;
+  /** One sentence for the person, with the path. */
+  message: string;
+}
+
+/**
+ * Checks the folder of a registered workspace: it is a folder, and its `tasks/workspace.yaml` is
+ * readable, valid YAML and has the id `id`. Returns null for a valid folder.
+ */
+export async function checkWorkspaceFolder(
+  root: string,
+  id: string,
+): Promise<FolderProblem | null> {
+  const info = await stat(root).catch((error: NodeJS.ErrnoException) => error);
+  if (info instanceof Error) {
+    if (info.code === "ENOENT" || info.code === "ENOTDIR") {
+      return { code: "missing", message: `The folder ${root} does not exist` };
+    }
+    if (denied(info)) return { code: "unreadable", message: `AW cannot read the folder ${root}` };
+    throw info;
+  }
+  if (!info.isDirectory()) {
+    return { code: "not_a_folder", message: `${root} is a file, not a folder` };
+  }
+  let doc: Awaited<ReturnType<typeof workspaceAt>>;
+  try {
+    doc = await workspaceAt(root);
+  } catch (error) {
+    if (denied(error) || (error as NodeJS.ErrnoException).code === "EISDIR") {
+      return {
+        code: "unreadable",
+        message: `AW cannot read ${join(root, "tasks", "workspace.yaml")}`,
+      };
+    }
+    throw error;
+  }
+  if (doc === null) {
+    return {
+      code: "no_workspace_file",
+      message: `The folder ${root} has no tasks/workspace.yaml`,
+    };
+  }
+  if (doc.id === undefined) {
+    return {
+      code: "unreadable",
+      message: `${join(root, "tasks", "workspace.yaml")} is not valid: it has no id`,
+    };
+  }
+  if (doc.id !== id) {
+    return {
+      code: "other_workspace",
+      message: `The folder ${root} has the workspace ${doc.name ?? doc.id}, not ${id}`,
+    };
+  }
+  return null;
 }

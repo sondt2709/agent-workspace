@@ -12,8 +12,8 @@ import type {
   SyncResult,
   SyncTransport,
 } from "@aw/plugin-api";
-import { readdir, readFile } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { readdir, readFile, rmdir, stat } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
 import PQueue from "p-queue";
 import { sha256Hex, WriteJournal } from "./journal.ts";
 import {
@@ -94,6 +94,13 @@ export interface SyncthingTransportOptions {
    */
   persistPeers?: boolean;
 }
+
+/** True when the path is a folder that exists. */
+const isFolder = (path: string) =>
+  stat(path).then(
+    (info) => info.isDirectory(),
+    () => false,
+  );
 
 interface FolderEntry extends FolderSpec {
   id: string;
@@ -267,6 +274,7 @@ export class SyncthingTransport implements SyncTransport {
     if (!this.#persist) await this.#removeOtherDevices(rest);
     for (const folder of this.#folders.values()) await this.#ensureFolder(rest, folder);
     await this.#removeOtherFolders(rest);
+    await this.#removeEmptyPausedPaths();
     if (this.#paused) await rest.pause();
     this.#connected = new Set(
       Object.entries(await rest.connections())
@@ -274,6 +282,22 @@ export class SyncthingTransport implements SyncTransport {
         .map(([id]) => id),
     );
     void this.sweep();
+  }
+
+  /**
+   * The engine makes the path of each folder at its start, also of a paused folder. For a paused
+   * folder of a missing workspace folder, awd removes these empty folders again, and the workspace
+   * root when it is empty (openspec workspace-move). `rmdir` removes only an empty folder, so a
+   * file is never removed.
+   */
+  async #removeEmptyPausedPaths(): Promise<void> {
+    const roots = new Set<string>();
+    for (const folder of this.#folders.values()) {
+      if (!folder.paused) continue;
+      await rmdir(folder.path).catch(() => undefined);
+      roots.add(dirname(folder.path));
+    }
+    for (const root of roots) await rmdir(root).catch(() => undefined);
   }
 
   /**
@@ -333,7 +357,7 @@ export class SyncthingTransport implements SyncTransport {
       fsWatcherDelayS: 1,
       rescanIntervalS: 3600,
       maxConflicts: 10,
-      paused: false,
+      paused: folder.paused ?? false,
       versioning: computer
         ? {
             type: "simple",
@@ -369,7 +393,11 @@ export class SyncthingTransport implements SyncTransport {
     );
   }
 
-  async #ensureFolder(rest: EngineRest, folder: FolderEntry): Promise<void> {
+  async #ensureFolder(rest: EngineRest, entry: FolderEntry): Promise<void> {
+    // A folder whose path does not exist stays paused: a started folder with no path makes its
+    // path with a `.stfolder` marker, finds no file, and sends a delete of each file
+    // (openspec workspace-move).
+    const folder = (await isFolder(entry.path)) ? entry : { ...entry, paused: true };
     const wanted = this.#wantedFolder(folder);
     const current = await rest.folder(folder.id);
     if (!current || !SyncthingTransport.folderMatches(current, wanted)) {
@@ -377,6 +405,10 @@ export class SyncthingTransport implements SyncTransport {
       await rest.putFolder(current ? { ...current, ...wanted } : wanted);
       this.#o.log.info({ folder: folder.id, created: !current }, "Sync folder config written");
     }
+    // The engine writes `.stignore` into the folder path, and makes the path when it is missing:
+    // a paused folder, or a folder whose workspace folder was moved, must not create the old path
+    // again (openspec workspace-move). The resume at a valid path writes them.
+    if (folder.paused) return;
     const ignores = await rest.ignores(folder.id);
     if (JSON.stringify(ignores) !== JSON.stringify(folder.ignore)) {
       await rest.setIgnores(folder.id, folder.ignore);
@@ -395,10 +427,24 @@ export class SyncthingTransport implements SyncTransport {
     if (rest) await this.#ensureFolder(rest, entry);
   }
 
-  /** Adds the 3 folders of a workspace folder `<root>/{tasks,knowledge,secure}`. */
-  async addWorkspace(workspace: string, root: string): Promise<void> {
+  /**
+   * Adds the 3 folders of a workspace folder `<root>/{tasks,knowledge,secure}`. For a known
+   * workspace, a new root changes the path of each folder in place (the same folder id, so the
+   * engine keeps its index), and `paused` pauses or resumes them (openspec workspace-move).
+   */
+  async addWorkspace(
+    workspace: string,
+    root: string,
+    options: { paused?: boolean } = {},
+  ): Promise<void> {
     for (const kind of KINDS) {
-      await this.addFolder({ workspace, kind, path: join(root, kind), ignore: DEFAULT_IGNORES });
+      await this.addFolder({
+        workspace,
+        kind,
+        path: join(root, kind),
+        ignore: DEFAULT_IGNORES,
+        ...(options.paused ? { paused: true } : {}),
+      });
     }
   }
 

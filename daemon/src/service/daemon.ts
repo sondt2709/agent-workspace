@@ -3,9 +3,9 @@
 import { assigneeDevice, openWorkspace, systemClock, type Clock } from "@aw/core";
 import { newId } from "@aw/schema";
 import { EventEmitter } from "node:events";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { uptime } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import PQueue from "p-queue";
 import { HEALTHY_AFTER_MS, markStarted } from "../continuity/update.ts";
 import { InboxManager, type InboxManagerOptions } from "../inbox/manager.ts";
@@ -30,11 +30,22 @@ import { readBindings } from "./setup.ts";
 import { SyncService } from "./sync.ts";
 import {
   checkFolderSafety,
+  checkWorkspaceFolder,
   chooseWorkspaceFolder,
   folderName,
+  isInside,
+  realOf,
   workspaceAt,
   type FolderContext,
+  type FolderProblem,
 } from "./workspace-folder.ts";
+import {
+  moveFolder,
+  readJournals,
+  recoverMove,
+  removeJournal,
+  type MoveFs,
+} from "./workspace-move.ts";
 import { copySchemaFiles, WorkspaceService, type WorkspaceChange } from "./workspace.ts";
 
 /** The heartbeat period (docs/phase-1.md 3.1: 1 line per 30 s). */
@@ -56,6 +67,8 @@ export interface DaemonOptions {
   settings: Settings;
   log: Logger;
   clock?: Clock;
+  /** The rename of a folder move: tests give one that fails with EXDEV (openspec workspace-move). */
+  moveFs?: MoveFs;
   /** The Inbox: a fake source for tests (openspec inbox-mattermost). Default: the plugins. */
   openSource?: InboxManagerOptions["openSource"];
   /** The step time of the Inbox loop (tests give a short one). */
@@ -85,7 +98,15 @@ export type BusMessage =
 interface WorkspaceSlot {
   entry: WorkspaceEntry;
   service: WorkspaceService;
+  /** Why the workspace is not open: an open error, or the message of `folderProblem`. */
   error: string | null;
+  /**
+   * The folder of the workspace is not valid (openspec workspace-move). awd writes nothing in it,
+   * the sessions are detached and the engine folders are paused.
+   */
+  folderProblem: FolderProblem | null;
+  /** The workspace name of the last open, or from the local index: the summary of a closed slot. */
+  name: string | null;
   /** The open attempt that runs now: one at a time per slot. */
   opening: Promise<boolean> | null;
   retrying: boolean;
@@ -133,6 +154,7 @@ export class Daemon {
   #started = false;
   #stopped = false;
   readonly #watch: boolean;
+  readonly #moveFs: MoveFs | undefined;
   readonly #heartbeat: boolean;
   #lastRetentionDay: string | null = null;
   /** Workspace init runs one at a time, so 2 inits of one new folder make one id. */
@@ -143,6 +165,7 @@ export class Daemon {
     this.log = options.log;
     this.clock = options.clock ?? systemClock;
     this.#watch = options.watch ?? true;
+    this.#moveFs = options.moveFs;
     this.#heartbeat = options.heartbeat ?? true;
     this.startedAt = this.clock.now();
     const boot = Math.floor((this.clock.now() - uptime() * 1000) / 1000) * 1000;
@@ -353,6 +376,7 @@ export class Daemon {
       device: { slug: this.#config.device.slug, role: this.#config.device.role },
       community: this.communitySetting().community,
     });
+    await this.#recoverMoves();
     for (const entry of this.#config.workspaces) await this.#open(entry);
     // After the open: the engine shares only folders of open workspaces. awd does not wait for
     // the engine: a slow or broken engine must not keep /readyz at 503 or stop the heartbeat.
@@ -371,6 +395,29 @@ export class Daemon {
     void this.#markStarted();
   }
 
+  /**
+   * Finishes or rolls back each move that stopped (openspec workspace-move), before the
+   * workspaces open: `config.yaml` then names the folder that has the files.
+   */
+  async #recoverMoves(): Promise<void> {
+    for (const journal of await readJournals(this.settings.home)) {
+      try {
+        const recovery = await recoverMove(this.settings.home, journal);
+        const path = recovery.result === "finished" ? recovery.to : recovery.from;
+        const config = this.config;
+        if (config.workspaces.some((w) => w.id === journal.id && w.path !== path)) {
+          config.workspaces = config.workspaces.map((w) =>
+            w.id === journal.id ? { id: w.id, path } : w,
+          );
+          await saveConfig(this.settings, config);
+        }
+        this.log.info({ workspace: journal.id, ...recovery }, "A stopped folder move ended");
+      } catch (error) {
+        this.log.error({ err: error, workspace: journal.id }, "A stopped folder move did not end");
+      }
+    }
+  }
+
   #newService(entry: WorkspaceEntry): WorkspaceService {
     return new WorkspaceService({
       id: entry.id,
@@ -383,6 +430,7 @@ export class Daemon {
       log: this.log,
       onChange: (change) => this.#publish(change),
       ...(this.#sync ? { onWrite: this.#sync.writeHook(entry.id) } : {}),
+      onRootMissing: () => void this.#checkFolder(entry.id),
       // Read at each use: createMaster() and adopt() change the identity of open workspaces too.
       ...(this.#identity ? this.#identityOptions(this.#identity) : {}),
     });
@@ -403,6 +451,8 @@ export class Daemon {
       entry,
       service: this.#newService(entry),
       error: null,
+      folderProblem: null,
+      name: null,
       opening: null,
       retrying: false,
     };
@@ -420,6 +470,28 @@ export class Daemon {
     const attempt = (async () => {
       if (fresh) slot.service = this.#newService(slot.entry);
       const service = slot.service;
+      // The folder check before each open (openspec workspace-move): a missing folder never
+      // becomes an empty workspace.
+      const problem = await checkWorkspaceFolder(slot.entry.path, slot.entry.id).catch(
+        (error: unknown): FolderProblem => ({
+          code: "unreadable",
+          message: `AW cannot check the folder ${slot.entry.path}: ${(error as Error).message}`,
+        }),
+      );
+      if (problem !== null) {
+        await this.#folderMissing(slot, problem);
+        return false;
+      }
+      // A valid folder can miss `knowledge` or `secure` (a folder that another device synced,
+      // with only `tasks`; `secure/keys` comes only after the engine folders are added). The
+      // engine keeps a folder with no path paused, so awd makes them before the open
+      // (e2e sync.docker.test.ts, step 3).
+      for (const kind of this.config.device.role === "mobile"
+        ? ["knowledge"]
+        : ["knowledge", "secure"]) {
+        // Not recursive: a root that went away since the check is not made again.
+        await mkdir(join(slot.entry.path, kind)).catch(() => undefined);
+      }
       try {
         await service.open();
         if (this.#watch) await service.watch();
@@ -433,6 +505,8 @@ export class Daemon {
         this.log.info({ workspace: slot.entry.id }, "The workspace opened after a failed open");
       }
       slot.error = null;
+      slot.folderProblem = null;
+      slot.name = service.summary().name;
       await this.#sync?.addWorkspace(service);
       await this.#afterOpen(service);
       await this.sessions?.attach(service).catch((error: unknown) => {
@@ -472,6 +546,50 @@ export class Daemon {
     })();
   }
 
+  /**
+   * The state "folder missing" (openspec workspace-move): the session manager stops (the sessions
+   * keep running in tmux), the workspace closes, and its engine folders pause. The entry of
+   * `config.yaml` stays. The retry loop checks the folder again.
+   */
+  async #folderMissing(slot: WorkspaceSlot, problem: FolderProblem): Promise<void> {
+    const first = slot.folderProblem === null;
+    slot.name = slot.service.summary().name ?? slot.name ?? slot.service.indexedName();
+    slot.folderProblem = problem;
+    slot.error = problem.message;
+    if (!first) return;
+    this.log.warn(
+      { workspace: slot.entry.id, root: slot.entry.path, code: problem.code },
+      "The workspace folder is not valid: AW writes nothing in it",
+    );
+    await this.sessions?.detach(slot.entry.id).catch((error: unknown) => {
+      this.log.warn({ err: error, workspace: slot.entry.id }, "The sessions did not detach");
+    });
+    await slot.service.close().catch(() => undefined);
+    await this.#sync?.pauseWorkspace(slot.entry.id, slot.entry.path);
+    this.bus.emit("message", {
+      type: "changed",
+      workspace: slot.entry.id,
+      tasks: [],
+      workspace_changed: true,
+      documents_changed: false,
+      full: true,
+    });
+  }
+
+  /**
+   * Checks the folder of an open workspace: from the heartbeat loop and after a write that the
+   * files layer refused. A problem gives the state "folder missing".
+   */
+  async #checkFolder(id: string): Promise<boolean> {
+    const slot = this.#slots.get(id);
+    if (!slot || slot.error !== null || slot.opening !== null) return slot?.error === null;
+    const problem = await checkWorkspaceFolder(slot.entry.path, id).catch(() => null);
+    if (problem === null || this.#slots.get(id) !== slot || slot.error !== null) return true;
+    await this.#folderMissing(slot, problem);
+    this.#scheduleRetry(slot);
+    return false;
+  }
+
   #publish(change: WorkspaceChange): void {
     const { notices, ...rest } = change;
     this.bus.emit("message", { type: "changed", ...rest });
@@ -491,8 +609,9 @@ export class Daemon {
   async heartbeatOnce(): Promise<void> {
     const day = new Date(this.clock.now()).toISOString().slice(0, 10);
     const retention = this.#lastRetentionDay !== day;
-    for (const slot of this.#slots.values()) {
+    for (const slot of [...this.#slots.values()]) {
       try {
+        if (!(await this.#checkFolder(slot.entry.id))) continue;
         await this.#beat(slot.service);
         if (retention && slot.service.ready) {
           const removed = await slot.service.removeExpiredHeartbeats();
@@ -596,8 +715,10 @@ export class Daemon {
       // is ready only when the attempt cleared its error.
       return {
         ...summary,
+        name: summary.name ?? slot.name,
         ready: summary.ready && slot.error === null,
         error: slot.error ?? slot.service.lastError,
+        folder_problem: slot.folderProblem,
       };
     });
   }
@@ -752,6 +873,213 @@ export class Daemon {
     if (slot.error !== null) throw notOpen(id, slot.error);
     this.log.info({ workspace: id, root, created }, "Workspace registered");
     return { created, workspace: slot.service.summary(), folder_note: note };
+  }
+
+  /**
+   * "Change folder" (openspec workspace-move): registers the folder where the files of a workspace
+   * are now, after a plain move. Only for a workspace in the state "folder missing". awd moves no
+   * file: it writes the new path, changes the engine folder paths in place and opens the workspace.
+   */
+  setWorkspaceFolder(
+    selector: string,
+    path: string,
+  ): Promise<{ workspace: ReturnType<WorkspaceService["summary"]>; message: string }> {
+    return this.#initQueue.add(async () => {
+      const slot = this.#slot(selector);
+      const id = slot.entry.id;
+      await slot.opening?.catch(() => false);
+      if (!isAbsolute(path)) throw invalid(`Give an absolute path, not ${path}`);
+      const root = resolve(path);
+      const current = await checkWorkspaceFolder(slot.entry.path, id).catch(() => null);
+      if (slot.folderProblem === null || current === null) {
+        throw new ServiceError(
+          "conflict",
+          `The folder ${slot.entry.path} of the workspace is valid. To move the files, run: aw workspace move ${root}`,
+        );
+      }
+      const problem = await checkWorkspaceFolder(root, id);
+      if (problem !== null) {
+        throw new ServiceError(
+          "conflict",
+          `${problem.message}: give the folder that has the files of this workspace`,
+          { code: problem.code },
+        );
+      }
+      await checkFolderSafety(root, await this.folderContext(), id);
+      const old = slot.entry.path;
+      const config = this.config;
+      config.workspaces = config.workspaces.map((w) => (w.id === id ? { id, path: root } : w));
+      await saveConfig(this.settings, config);
+      slot.entry = { id, path: root };
+      this.log.info({ workspace: id, from: old, to: root }, "The workspace folder changed");
+      if (!(await this.#tryOpen(slot, true))) {
+        this.#scheduleRetry(slot);
+        throw notOpen(id, slot.error ?? "the open failed");
+      }
+      return {
+        workspace: this.workspaces().find((w) => w.id === id)!,
+        message: `The workspace ${slot.name ?? id} uses the folder ${root} now.`,
+      };
+    });
+  }
+
+  /**
+   * "Move folder" (openspec workspace-move): moves the files of a valid workspace to a new folder
+   * (`path`) or into a location (`parent`), also to another disk. It refuses while a session of
+   * the workspace runs on this device.
+   */
+  moveWorkspace(
+    selector: string,
+    input: {
+      path?: string | undefined;
+      parent?: string | undefined;
+      /** Stop the running sessions of the workspace on this device first. */
+      stop_sessions?: boolean | undefined;
+    },
+  ): Promise<{
+    workspace: ReturnType<WorkspaceService["summary"]>;
+    message: string;
+    folder_note: string | null;
+  }> {
+    return this.#initQueue.add(async () => {
+      const slot = this.#slot(selector);
+      const id = slot.entry.id;
+      await slot.opening?.catch(() => false);
+      if (slot.folderProblem !== null) {
+        throw new ServiceError(
+          "conflict",
+          `${slot.folderProblem.message}. Give the folder that has the files with: aw workspace set-folder <path>`,
+        );
+      }
+      if (slot.error !== null) throw notOpen(id, slot.error);
+      if ((input.path === undefined) === (input.parent === undefined)) {
+        throw invalid("Give a path or a location (parent), not both and not neither");
+      }
+      const given = (input.path ?? input.parent)!;
+      if (!isAbsolute(given)) throw invalid(`Give an absolute path, not ${given}`);
+      const from = slot.entry.path;
+      const context = await this.folderContext();
+      let to: string;
+      let note: string | null = null;
+      if (input.parent !== undefined) {
+        const name = slot.name ?? slot.service.summary().name ?? id;
+        const choice = await chooseWorkspaceFolder(
+          { parent: input.parent, name: folderName(name, id), match: { id } },
+          context,
+        );
+        to = choice.root;
+        note = choice.note;
+      } else {
+        to = resolve(input.path!);
+        const names = await readdir(to).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return [];
+          throw invalid(`${to} is not a folder that AW can read: ${error.message}`);
+        });
+        if (names.some((n) => n !== ".DS_Store")) {
+          throw new ServiceError(
+            "conflict",
+            `The folder ${to} is not empty: give a missing or empty folder, or a location with --in`,
+          );
+        }
+      }
+      const realFrom = await realOf(from);
+      const realTo = await realOf(to);
+      if (realTo === realFrom) {
+        throw new ServiceError("conflict", `The workspace is in ${from} already`);
+      }
+      if (isInside(realTo, realFrom)) {
+        throw new ServiceError("conflict", `${to} is inside the workspace folder ${from}`);
+      }
+      await checkFolderSafety(to, context, id);
+      // The running sessions: the person sees them by task and stops them with the move
+      // (`stop_sessions`), or the move does not start.
+      const sessions = this.#runningSessions(slot);
+      if (sessions.length > 0 && input.stop_sessions !== true) {
+        throw new ServiceError(
+          "conflict",
+          `Sessions of the workspace run on this device: ${sessions.map((s) => s.key ?? s.task).join(", ")}. Stop them to move the folder.`,
+          { sessions },
+        );
+      }
+      for (const session of sessions) {
+        await this.sessions?.stopSession(session.id).catch((error: unknown) => {
+          throw new ServiceError(
+            "conflict",
+            `The session of ${session.key ?? session.task} did not stop: ${(error as Error).message}`,
+          );
+        });
+      }
+      // The manager stops first: a session start in its queue ends before the check.
+      const running = (await this.sessions?.detach(id)) ?? [];
+      if (running.length > 0) {
+        await this.sessions?.attach(slot.service);
+        throw new ServiceError(
+          "conflict",
+          `A session of the workspace started on this device during the move. Try the move again.`,
+          {
+            sessions: running.map((session) => ({
+              id: session,
+              task: null,
+              key: null,
+              title: null,
+            })),
+          },
+        );
+      }
+      slot.error = "The workspace folder moves now";
+      await this.#sync?.pauseWorkspace(id, from);
+      await slot.service.close().catch(() => undefined);
+      this.log.info({ workspace: id, from, to }, "The workspace folder moves");
+      let moved = false;
+      try {
+        await mkdir(dirname(to), { recursive: true });
+        await moveFolder(this.settings.home, { id, from, to }, this.#moveFs);
+        moved = true;
+        const config = this.config;
+        config.workspaces = config.workspaces.map((w) => (w.id === id ? { id, path: to } : w));
+        await saveConfig(this.settings, config);
+        slot.entry = { id, path: to };
+        await removeJournal(this.settings.home, id);
+      } catch (error) {
+        this.log.error({ err: error, workspace: id, from, to }, "The folder move failed");
+        if (!moved) await removeJournal(this.settings.home, id);
+        if (!(await this.#tryOpen(slot, true))) this.#scheduleRetry(slot);
+        throw new ServiceError(
+          "conflict",
+          `The move to ${to} failed: ${(error as Error).message}. The workspace stays in ${slot.entry.path}.`,
+        );
+      }
+      if (!(await this.#tryOpen(slot, true))) {
+        this.#scheduleRetry(slot);
+        throw notOpen(id, slot.error ?? "the open failed");
+      }
+      return {
+        workspace: this.workspaces().find((w) => w.id === id)!,
+        message: `Moved the workspace ${slot.name ?? id} to ${to}`,
+        folder_note: note,
+      };
+    });
+  }
+
+  /** The running sessions of a workspace on this device, with the task key and title. */
+  #runningSessions(slot: WorkspaceSlot): {
+    id: string;
+    task: string;
+    key: string | null;
+    title: string | null;
+  }[] {
+    const tasks = slot.error === null ? slot.service.view.tasks : [];
+    return (this.sessions?.list() ?? [])
+      .filter((s) => s.workspace === slot.entry.id && s.state === "running")
+      .map((s) => {
+        const task = tasks.find((t) => t.id === s.task);
+        return {
+          id: s.id,
+          task: s.task,
+          key: task?.key ?? s.key ?? null,
+          title: task?.title ?? null,
+        };
+      });
   }
 
   /**

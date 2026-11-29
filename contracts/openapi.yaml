@@ -161,6 +161,32 @@ components:
             required:
               - project
               - path
+    SetWorkspaceFolderInput:
+      type: object
+      properties:
+        path:
+          type: string
+          minLength: 1
+          description: The absolute folder that has the files of this workspace (its
+            tasks/workspace.yaml)
+      required:
+        - path
+    MoveWorkspaceInput:
+      type: object
+      properties:
+        path:
+          description: "The new workspace folder itself: missing or empty"
+          type: string
+          minLength: 1
+        parent:
+          description: "The location that holds the new folder: <parent>/<name>, or
+            <name>-aw1 when that name is in use"
+          type: string
+          minLength: 1
+        stop_sessions:
+          description: Stop the running sessions of the workspace on this device first.
+            Without it, a running session gives 409 with details.sessions
+          type: boolean
     AskReply:
       type: object
       properties:
@@ -945,6 +971,23 @@ components:
         - links
         - tasks
       additionalProperties: {}
+    WorkspaceFolderProblem:
+      type: object
+      properties:
+        code:
+          type: string
+          enum:
+            - missing
+            - not_a_folder
+            - no_workspace_file
+            - other_workspace
+            - unreadable
+        message:
+          type: string
+      required:
+        - code
+        - message
+      additionalProperties: false
     WorkspaceSummary:
       type: object
       properties:
@@ -1005,6 +1048,10 @@ components:
                 - default
                 - accept_edits
                 - skip
+            - type: "null"
+        folder_problem:
+          anyOf:
+            - $ref: "#/components/schemas/WorkspaceFolderProblem"
             - type: "null"
       required:
         - id
@@ -3044,6 +3091,51 @@ components:
         - files
         - warnings
         - budget
+      additionalProperties: {}
+    SetWorkspaceFolder:
+      type: object
+      properties:
+        path:
+          type: string
+          minLength: 1
+          description: The absolute folder that has the files of this workspace (its
+            tasks/workspace.yaml)
+      required:
+        - path
+      additionalProperties: false
+    MoveWorkspace:
+      type: object
+      properties:
+        path:
+          description: "The new workspace folder itself: missing or empty"
+          type: string
+          minLength: 1
+        parent:
+          description: "The location that holds the new folder: <parent>/<name>, or
+            <name>-aw1 when that name is in use"
+          type: string
+          minLength: 1
+        stop_sessions:
+          description: Stop the running sessions of the workspace on this device first.
+            Without it, a running session gives 409 with details.sessions
+          type: boolean
+      additionalProperties: false
+    WorkspaceFolder:
+      type: object
+      properties:
+        workspace:
+          $ref: "#/components/schemas/WorkspaceSummary"
+        message:
+          type: string
+        folder_note:
+          default: null
+          type:
+            - string
+            - "null"
+      required:
+        - workspace
+        - message
+        - folder_note
       additionalProperties: {}
     WorkspaceRemove:
       type: object
@@ -9997,6 +10089,150 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkspaceRemove"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/folder:
+    put:
+      operationId: setWorkspaceFolder
+      summary: "Change folder: register the folder where the files of the workspace
+        are now, after a plain move. Only when the current folder is not valid
+        (folder_problem). AW moves no file."
+      tags:
+        - workspaces
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetWorkspaceFolderInput"
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceFolder"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/move:
+    post:
+      operationId: moveWorkspace
+      summary: "Move folder: move the files of the workspace to a new folder (path) or
+        into a location (parent), also to another disk. 409 while a session of
+        the workspace runs here."
+      tags:
+        - workspaces
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveWorkspaceInput"
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceFolder"
         "400":
           description: Default Response
           content:

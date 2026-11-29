@@ -14,6 +14,7 @@ import type {
   EditProjectInput,
   EditWorkspaceInput,
   SyncSettingsView,
+  WorkspaceFolderReply,
   WorkspaceRemoveReply,
 } from "@aw/client/views";
 
@@ -27,6 +28,13 @@ export interface SetupCallMap {
   renameWorkspace: { args: Ws & { name: string }; result: WorkspaceSummary };
   editWorkspace: { args: Ws & { body: EditWorkspaceInput }; result: WorkspaceSummary };
   removeWorkspace: { args: Ws; result: WorkspaceRemoveReply };
+  /** "Change folder" (openspec workspace-move). */
+  setWorkspaceFolder: { args: Ws & { path: string }; result: WorkspaceFolderReply };
+  /** "Move folder" (openspec workspace-move): a location. */
+  moveWorkspace: {
+    args: Ws & { parent: string; stop_sessions?: boolean };
+    result: WorkspaceFolderReply;
+  };
   addProject: { args: Ws & { body: AddProjectInput }; result: Project };
   editProject: { args: Ws & { project: string; body: EditProjectInput }; result: Project };
   projectRemoval: { args: Ws & { project: string }; result: ProjectRemovalView };
@@ -45,6 +53,8 @@ export const SETUP_CALLS: readonly SetupCallMethod[] = [
   "renameWorkspace",
   "editWorkspace",
   "removeWorkspace",
+  "setWorkspaceFolder",
+  "moveWorkspace",
   "addProject",
   "editProject",
   "projectRemoval",

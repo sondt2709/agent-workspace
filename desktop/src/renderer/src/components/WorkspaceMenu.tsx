@@ -1,7 +1,9 @@
 // Create, rename and remove a workspace (openspec gap-setup, prd WS-01): the first-start screen
 // and the workspace switcher of the navigation (openspec navigation-prototype).
+import type { MoveSessionView } from "@aw/client/views";
 import Check from "@mui/icons-material/CheckOutlined";
 import ExpandMore from "@mui/icons-material/ExpandMoreOutlined";
+import FolderOff from "@mui/icons-material/FolderOffOutlined";
 import {
   Alert,
   Box,
@@ -13,6 +15,8 @@ import {
   DialogTitle,
   Divider,
   Link,
+  List,
+  ListItem,
   ListItemText,
   ListSubheader,
   Menu,
@@ -25,11 +29,16 @@ import {
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { WorkspaceSummary } from "../../../shared/channels.ts";
-import { errorText } from "../bridge.ts";
+import { BridgeCallError, errorText } from "../bridge.ts";
 import { ADD_LOCATION_HELP, BAD_LOCATION } from "../create-model.ts";
 import { initial, workspaceName } from "../nav-model.ts";
 import { useStatus, useTasks, useWorkspaces } from "../queries.ts";
-import { useInitWorkspace, useRemoveWorkspace, useRenameWorkspace } from "../setup-queries.ts";
+import {
+  useInitWorkspace,
+  useMoveWorkspace,
+  useRemoveWorkspace,
+  useRenameWorkspace,
+} from "../setup-queries.ts";
 import { useDialogs } from "./dialogs.tsx";
 import { JoinWorkspaceDialog } from "./Pairing.tsx";
 import { FolderField } from "./ProjectCreate.tsx";
@@ -213,6 +222,121 @@ export function RenameDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: (
   );
 }
 
+/**
+ * "Move…" in Settings, Workspaces on this computer (openspec workspace-move): AW moves the files of
+ * the workspace into a location, also on another disk. awd refuses while a session of the workspace
+ * runs on this device.
+ */
+/** The running sessions of a refused move (409 `details.sessions`), or null for another error. */
+export function moveSessions(error: unknown): MoveSessionView[] | null {
+  if (!(error instanceof BridgeCallError) || error.code !== "conflict") return null;
+  const sessions = (error.details as { sessions?: unknown } | null)?.sessions;
+  return Array.isArray(sessions) && sessions.length > 0 ? (sessions as MoveSessionView[]) : null;
+}
+
+export function MoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () => void }) {
+  const move = useMoveWorkspace();
+  const [path, setPath] = useState("");
+  const sessions = moveSessions(move.error);
+  const clean = path.trim();
+  const bad = clean.length > 0 && !clean.startsWith("/");
+  if (move.data) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="ws-move-title">
+        <DialogTitle id="ws-move-title">Folder moved</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Alert severity="success">Moved to {move.data.workspace.path}</Alert>
+            {move.data.folder_note && (
+              <Typography variant="body2" color="text.secondary">
+                {move.data.folder_note}
+              </Typography>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={onClose}>
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="ws-move-title">
+      <DialogTitle id="ws-move-title">Move the folder of {workspaceName(ws)}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          <Typography
+            variant="body2"
+            sx={{ fontFamily: "var(--aw-font-mono)", wordBreak: "break-all" }}
+          >
+            {ws.path}
+          </Typography>
+          <FolderField
+            label="Location"
+            purpose="workspace"
+            placeholder="/Users/example/Work"
+            value={path}
+            onChange={(value) => {
+              setPath(value);
+              move.reset();
+            }}
+            onPick={(folder) => {
+              setPath(folder.path);
+              move.reset();
+            }}
+            error={bad}
+            {...(bad ? { helperText: BAD_LOCATION } : {})}
+            autoFocus
+          />
+          {sessions ? (
+            <Box component="section" aria-labelledby="ws-move-sessions">
+              <Typography id="ws-move-sessions" variant="subtitle2">
+                Running sessions
+              </Typography>
+              <List dense disablePadding>
+                {sessions.map((s) => (
+                  <ListItem key={s.id} disableGutters>
+                    <ListItemText
+                      primary={s.key ?? s.task ?? s.id}
+                      secondary={s.title}
+                      slotProps={{ primary: { sx: { fontFamily: "var(--aw-font-mono)" } } }}
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            </Box>
+          ) : (
+            move.isError && <Alert severity="error">{errorText(move.error)}</Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        {sessions ? (
+          <Button
+            variant="contained"
+            color="error"
+            disabled={move.isPending}
+            onClick={() => move.mutate({ ws: ws.id, parent: clean, stop_sessions: true })}
+          >
+            Stop sessions and move
+          </Button>
+        ) : (
+          <Button
+            variant="contained"
+            disabled={clean.length === 0 || bad || move.isPending}
+            onClick={() => move.mutate({ ws: ws.id, parent: clean })}
+          >
+            Move
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export function RemoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () => void }) {
   const remove = useRemoveWorkspace();
   const navigate = useNavigate();
@@ -384,6 +508,11 @@ export function WorkspaceSwitcher({
                 secondary: { noWrap: true, sx: { fontFamily: "var(--aw-font-mono)" } },
               }}
             />
+            {w.folder_problem && (
+              <Tooltip title="The folder is missing">
+                <FolderOff fontSize="small" color="warning" aria-label="The folder is missing" />
+              </Tooltip>
+            )}
             {w.id === current.id && <Check fontSize="small" aria-label="Current workspace" />}
           </MenuItem>
         ))}

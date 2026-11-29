@@ -161,10 +161,10 @@ describe("SettingsPage", () => {
     renderApp(<SettingsPage />);
     const section = await screen.findByRole("region", { name: "Workspaces on this computer" });
     expect((await within(section).findByRole("group", { name: "demo" })).textContent).toBe(
-      "demo/Users/example/Work/demo-aw1",
+      "demo/Users/example/Work/demo-aw1Move…",
     );
     expect(within(section).getByRole("group", { name: "Personal" }).textContent).toBe(
-      "Personal/Users/example/AW/Personal",
+      "Personal/Users/example/AW/PersonalMove…",
     );
   });
 

@@ -55,6 +55,8 @@ export class SyncService {
   #stopped = false;
   #events: AsyncIterator<SyncEvent> | null = null;
   readonly #workspaces = new Map<string, WorkspaceService>();
+  /** The roots of the workspaces whose folder is missing: their engine folders stay paused. */
+  readonly #pausedRoots = new Map<string, string>();
   #device: { slug: string; role: SyncDeviceRole };
   /** The peers from the signed device records (awd gives them, design decision 9). */
   #recordPeers: PeerRecord[] = [];
@@ -205,6 +207,7 @@ export class SyncService {
     await this.#transport.setPeers(this.#peers);
     // The folders first: the first engine start applies them with the options and the peers.
     for (const service of this.#workspaces.values()) await this.#addFolders(service);
+    for (const [ws, root] of this.#pausedRoots) await this.#pauseFolders(ws, root);
     await this.#transport.start();
     if (this.#stopped) {
       // awd stopped during the start: stop what the start made.
@@ -249,13 +252,33 @@ export class SyncService {
 
   /** Registers an open workspace and shares its 3 folders. */
   async addWorkspace(service: WorkspaceService): Promise<void> {
+    this.#pausedRoots.delete(service.id);
     this.#workspaces.set(service.id, service);
     if (this.#transport) await this.#addFolders(service);
+  }
+
+  /**
+   * Pauses the 3 engine folders of a workspace whose folder is missing (openspec workspace-move).
+   * They stay in the engine with their index, so a removed-folder cleanup does not delete them.
+   */
+  async pauseWorkspace(workspace: string, root: string): Promise<void> {
+    this.#workspaces.delete(workspace);
+    this.#pausedRoots.set(workspace, root);
+    if (this.#transport) await this.#pauseFolders(workspace, root);
+  }
+
+  async #pauseFolders(workspace: string, root: string): Promise<void> {
+    try {
+      await this.#transport!.addWorkspace(workspace, root, { paused: true });
+    } catch (error) {
+      this.#o.log.error({ err: error, workspace }, "The sync folders were not paused");
+    }
   }
 
   /** Stops the sync of an unregistered workspace: its 3 engine folders go (gap-setup). */
   async unregister(workspace: string): Promise<void> {
     this.#workspaces.delete(workspace);
+    this.#pausedRoots.delete(workspace);
     await this.#transport?.removeWorkspace(workspace);
   }
 
