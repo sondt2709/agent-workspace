@@ -22,7 +22,7 @@ Phase 1 is complete. The repository has these parts:
 - `plugins/host-tmux` and `plugins/host-orca` (the optional Orca session host and its fake CLI).
 - `plugins/agent-claude`: the AW plugin for Claude Code with its `.mcp.json`, and the fake agent.
 - `plugins/push-webpush`: the Web Push sender (VAPID and RFC 8291).
-- `plugins/source-mattermost`: the Mattermost source of the Inbox, and the Inbox collector and triage session in `daemon/src/inbox/`.
+- `plugins/source-mattermost`: the Mattermost source of the Inbox, and the Inbox collector and the Inbox session of each topic in `daemon/src/inbox/`.
 - `desktop/`: the Electron main process with the notifications, the menu bar Tray and the login item, and the preload bridge.
 - The React + MUI renderer of `desktop/`: the Inbox of cards with the card dialog, Tasks (Needs you, Working, All) with the project filter, Projects, Sources, the Board, the List, the task detail, the gate cards, New task and Start session with the section "Agent session", Devices & sync, pairing, Knowledge, Files, Credentials, Settings, the project Settings and the workspace menu.
 - The Docker e2e setup (`e2e/compose.yaml`).

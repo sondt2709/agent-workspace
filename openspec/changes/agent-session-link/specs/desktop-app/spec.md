@@ -41,13 +41,6 @@ Activity SHALL start with the card "No agent session" with "Start session…" wh
 - **WHEN** the session of AW-2 runs in Orca with `host_ref {worktree, terminal, orca_session}` and `agent_ref {session_id, name}`
 - **THEN** the group shows the rows "Orca worktree", "Orca terminal", "Orca session", "Claude session" and "Name"
 
-### Requirement: Agent session in Sources
-Sources SHALL have the section "Agent session" between the source and "Triage": the state, Agent, Device (the collecting device), Runs in, the agent options, the link when it runs, and "Start session", "Resume session" or "Stop session". Each action SHALL write `inbox.session_requested`. The section "Triage" SHALL keep the schedule, the instruction, Save and "Run now". "Run now" SHALL be off while no session runs. The switch "Paused" SHALL be removed.
-
-#### Scenario: Start the triage session
-- **WHEN** the triage session is stopped and the person selects "Start session"
-- **THEN** the app writes `inbox.session_requested {action: start}`, and Sources shows Running when the health of the collecting device says so
-
 ## MODIFIED Requirements
 
 ### Requirement: Top bar with no workspace
