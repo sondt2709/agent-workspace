@@ -12,7 +12,7 @@ A person cannot move a workspace folder. `aw workspace init <new path>` refuses 
 - "Remove from this device" also works in the state "folder missing".
 - CLI: `aw workspace move <path>` or `--in <location>`, and `aw workspace set-folder <path>`. `aw status` shows the state with the 2 commands.
 - API: `POST /v1/workspaces/{ws}/move` and `PUT /v1/workspaces/{ws}/folder`. The workspace summary gets `folder_problem`.
-- Desktop: a "folder missing" page with "Change folder…" and "Remove from this device…". A "Move folder…" item in the workspace switcher.
+- Desktop: a "folder missing" page with "Change folder…" and "Remove from this device…". In Settings, "Workspaces on this computer": "Move…" for each workspace, and "Change folder…" for a folder that is missing.
 - The decision `2026-11-24-workspace-folder.md` gets an amendment: the move is in scope now.
 
 ## Capabilities
@@ -24,7 +24,7 @@ None.
 - `workspace-folder`: the folder check at each open, the state "folder missing", "Change folder" and "Move folder".
 - `workspace-files`: the files layer refuses a write when the root has no `tasks/workspace.yaml`.
 - `sync-transport`: pause the folders of one workspace, and change the path of a folder in place.
-- `desktop-navigation`: the "folder missing" page and the "Move folder…" item.
+- `desktop-navigation`: the "folder missing" page, and "Move…" and "Change folder…" in Settings.
 
 ## Impact
 

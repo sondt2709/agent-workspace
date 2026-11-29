@@ -220,8 +220,9 @@ export function RenameDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: (
 }
 
 /**
- * "Move folder" (openspec workspace-move): AW moves the files of the workspace into a location,
- * also on another disk. awd refuses while a session of the workspace runs on this device.
+ * "Move…" in Settings, Workspaces on this computer (openspec workspace-move): AW moves the files of
+ * the workspace into a location, also on another disk. awd refuses while a session of the workspace
+ * runs on this device.
  */
 export function MoveDialog({ ws, onClose }: { ws: WorkspaceSummary; onClose: () => void }) {
   const move = useMoveWorkspace();
@@ -385,7 +386,7 @@ export function WorkspaceSwitcher({
   const workspaces = useWorkspaces().data ?? [current];
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const name = workspaceName(current);
-  const pick = (next: "rename" | "move" | "remove" | "add" | "project") => {
+  const pick = (next: "rename" | "remove" | "add" | "project") => {
     setAnchor(null);
     if (next === "project") dialogs.addProject(current.id);
     else if (next === "add") dialogs.workspace("add");
@@ -473,7 +474,6 @@ export function WorkspaceSwitcher({
         <MenuItem onClick={() => pick("add")}>Add a workspace…</MenuItem>
         <Divider />
         <MenuItem onClick={() => pick("rename")}>Rename…</MenuItem>
-        {!current.folder_problem && <MenuItem onClick={() => pick("move")}>Move folder…</MenuItem>}
         <MenuItem onClick={() => pick("remove")}>Remove from this device…</MenuItem>
       </Menu>
     </>

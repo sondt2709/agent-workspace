@@ -69,7 +69,7 @@ Evidence of the current behavior is on `main` at `01a8c0b1`: a plain `mv`, then 
    - "Change folder…" opens the folder picker, then calls the folder route.
    - "Remove from this device…" opens the current `RemoveDialog`.
 
-   The switcher shows a warning icon next to the workspace, and has "Move folder…" with a Location field and the picker. The move dialog shows the session error with the session list.
+   The switcher shows a warning icon next to the workspace, and has no folder action (the person asked for the folder actions in Settings). Settings, "Workspaces on this computer", shows each folder with "Move…", or a warning icon and "Change folder…" for a missing folder. "Move…" opens a dialog with a Location field and the picker. The move dialog shows the session error.
 9. **CLI text.** `aw status` shows `Folder missing: <path> (<cause>)`, then `Run: aw workspace set-folder <new path>, or aw workspace remove`.
 
 ## Risks / Trade-offs

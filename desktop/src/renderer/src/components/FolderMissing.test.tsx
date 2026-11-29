@@ -1,10 +1,11 @@
 // The page "folder missing", Change folder and Move folder (openspec workspace-move).
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkspaceSummary } from "../../../shared/channels.ts";
 import { FakeCallError, installBridge, renderApp } from "../testing.tsx";
 import { AppShell } from "./AppShell.tsx";
+import { SettingsPage } from "./Settings.tsx";
 
 afterEach(cleanup);
 
@@ -84,18 +85,23 @@ describe("folder missing page", () => {
     expect(await screen.findByRole("dialog", { name: /Remove Personal/ })).toBeTruthy();
   });
 
-  it("marks the workspace in the switcher, with no Move folder", async () => {
+  it("marks the workspace in the switcher", async () => {
     installBridge({ workspaces: () => [MISSING] });
     shell();
     await screen.findByRole("heading", { name: /is missing/ });
     await userEvent.click(screen.getAllByRole("button", { name: "Switch workspace" })[0]!);
     expect(await screen.findByLabelText("The folder is missing")).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Move folder…" })).toBeNull();
   });
 });
 
-describe("Move folder", () => {
-  it("moves the folder into a location, and shows the new folder", async () => {
+describe("Workspaces on this computer in Settings", () => {
+  const row = async (name: string) =>
+    within(await screen.findByRole("region", { name: "Workspaces on this computer" })).findByRole(
+      "group",
+      { name },
+    );
+
+  it("moves the folder into a location with Move…, and shows the new folder", async () => {
     const call = installBridge({
       workspaces: () => [WS],
       moveWorkspace: () => ({
@@ -104,9 +110,8 @@ describe("Move folder", () => {
         folder_note: null,
       }),
     });
-    shell();
-    await userEvent.click((await screen.findAllByRole("button", { name: "Switch workspace" }))[0]!);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Move folder…" }));
+    renderApp(<SettingsPage />);
+    await userEvent.click(within(await row("Personal")).getByRole("button", { name: "Move…" }));
     await userEvent.type(screen.getByLabelText("Location"), "/Users/example/Work");
     await userEvent.click(screen.getByRole("button", { name: "Move" }));
     expect(await screen.findByText("Moved to /Users/example/Work/Personal")).toBeTruthy();
@@ -126,12 +131,39 @@ describe("Move folder", () => {
         );
       },
     });
-    shell();
-    await userEvent.click((await screen.findAllByRole("button", { name: "Switch workspace" }))[0]!);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Move folder…" }));
+    renderApp(<SettingsPage />);
+    await userEvent.click(within(await row("Personal")).getByRole("button", { name: "Move…" }));
     await userEvent.type(screen.getByLabelText("Location"), "/Users/example/Work");
     await userEvent.click(screen.getByRole("button", { name: "Move" }));
     expect(await screen.findByText(/session\(s\) of the workspace run/)).toBeTruthy();
     expect(screen.getByRole("dialog", { name: /Move the folder of Personal/ })).toBeTruthy();
+  });
+
+  it("offers Change folder… in place of Move… for a missing folder", async () => {
+    const call = installBridge({
+      workspaces: () => [MISSING],
+      setWorkspaceFolder: () => ({ workspace: WS, message: "ok", folder_note: null }),
+    });
+    renderApp(<SettingsPage />);
+    const missing = await row("Personal");
+    expect(within(missing).getByLabelText("The folder is missing")).toBeTruthy();
+    expect(within(missing).queryByRole("button", { name: "Move…" })).toBeNull();
+    await userEvent.click(within(missing).getByRole("button", { name: "Change folder…" }));
+    await userEvent.type(screen.getByLabelText("Folder"), "/Users/example/Work/Personal");
+    await userEvent.click(screen.getByRole("button", { name: "Use this folder" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("setWorkspaceFolder", {
+        ws: "ws-1",
+        path: "/Users/example/Work/Personal",
+      }),
+    );
+  });
+
+  it("has no Move folder in the workspace switcher", async () => {
+    installBridge({ workspaces: () => [WS] });
+    shell();
+    await userEvent.click((await screen.findAllByRole("button", { name: "Switch workspace" }))[0]!);
+    await screen.findByRole("menuitem", { name: "Rename…" });
+    expect(screen.queryByRole("menuitem", { name: /Move/ })).toBeNull();
   });
 });

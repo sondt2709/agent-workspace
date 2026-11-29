@@ -2,6 +2,7 @@
 // Settings page (New projects of openspec permissions-default, Appearance, Open at login,
 // notifications, sync, setup check; openspec screens-align) and the recovery phrase gate of the
 // app start.
+import FolderOff from "@mui/icons-material/FolderOffOutlined";
 import Key from "@mui/icons-material/KeyOutlined";
 import {
   Alert,
@@ -27,7 +28,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useParams } from "react-router";
-import type { AppSettings, Appearance } from "../../../shared/channels.ts";
+import type { AppSettings, Appearance, WorkspaceSummary } from "../../../shared/channels.ts";
 import { call, errorText } from "../bridge.ts";
 import {
   keys,
@@ -41,8 +42,10 @@ import {
 } from "../queries.ts";
 import { Empty, LoadingRows, PageHeader, PropertyRow, Section } from "./common.tsx";
 import { CommunityCard } from "./CommunityCard.tsx";
+import { ChangeFolderDialog } from "./FolderMissing.tsx";
 import { NewProjectsCard } from "./NewProjectsCard.tsx";
 import { RecoveryPhraseDialog, usePhraseScreenOpen } from "./Pairing.tsx";
+import { MoveDialog } from "./WorkspaceMenu.tsx";
 
 const NAME = /^[a-z0-9]+(?:[-_.][a-z0-9]+)*$/;
 
@@ -297,12 +300,15 @@ export function SettingsPage() {
 }
 
 /**
- * "Workspaces on this computer" (openspec workspace-folder): the folder of each workspace on this
- * device. The folder stays on this computer: awd does not sync it.
+ * "Workspaces on this computer" (openspec workspace-folder, workspace-move): the folder of each
+ * workspace on this device, with "Move…" (AW moves the files) or, for a folder that is missing,
+ * "Change folder…" (AW uses the folder where the files are now). awd does not sync the folder.
  */
 function WorkspaceFolders() {
   const workspaces = useWorkspaces();
   const list = workspaces.data ?? [];
+  const [moving, setMoving] = useState<WorkspaceSummary | null>(null);
+  const [changing, setChanging] = useState<WorkspaceSummary | null>(null);
   return (
     <Section
       title="Workspaces on this computer"
@@ -318,16 +324,38 @@ function WorkspaceFolders() {
         <Box>
           {list.map((w) => (
             <PropertyRow key={w.id} label={w.name ?? w.id}>
-              <Box
-                component="span"
-                sx={{ fontFamily: "var(--aw-font-mono)", wordBreak: "break-all" }}
-              >
-                {w.path}
-              </Box>
+              {/* Baseline: the path text sets the baseline of the row, also with the icon. */}
+              <Stack direction="row" spacing={2} sx={{ alignItems: "baseline" }}>
+                {w.folder_problem && (
+                  <FolderOff
+                    fontSize="small"
+                    color="warning"
+                    aria-label="The folder is missing"
+                    sx={{ alignSelf: "center" }}
+                  />
+                )}
+                <Box
+                  component="span"
+                  sx={{ flex: 1, fontFamily: "var(--aw-font-mono)", wordBreak: "break-all" }}
+                >
+                  {w.path}
+                </Box>
+                {w.folder_problem ? (
+                  <Button size="small" sx={{ flex: "none" }} onClick={() => setChanging(w)}>
+                    Change folder…
+                  </Button>
+                ) : (
+                  <Button size="small" sx={{ flex: "none" }} onClick={() => setMoving(w)}>
+                    Move…
+                  </Button>
+                )}
+              </Stack>
             </PropertyRow>
           ))}
         </Box>
       )}
+      {moving && <MoveDialog ws={moving} onClose={() => setMoving(null)} />}
+      {changing && <ChangeFolderDialog ws={changing} onClose={() => setChanging(null)} />}
     </Section>
   );
 }

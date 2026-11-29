@@ -66,7 +66,7 @@ import {
   SkipWarning,
 } from "./SessionOptions.tsx";
 import { AssignDeviceDialog, SyncDialog } from "./SyncDialog.tsx";
-import { CreateWorkspaceDialog, MoveDialog, RemoveDialog, RenameDialog } from "./WorkspaceMenu.tsx";
+import { CreateWorkspaceDialog, RemoveDialog, RenameDialog } from "./WorkspaceMenu.tsx";
 
 /** What the app opens after "Add a project": the Board, or New task with the project. */
 export type AfterProject = "board" | "task";
@@ -121,8 +121,8 @@ type Open =
   | { kind: "workspace"; action: WorkspaceAction; target: WorkspaceSummary | null }
   | null;
 
-/** The workspace dialogs: Add a workspace, Rename, Move folder, Remove from this device. */
-export type WorkspaceAction = "add" | "rename" | "move" | "remove";
+/** The workspace dialogs: Add a workspace, Rename, Remove from this device. */
+export type WorkspaceAction = "add" | "rename" | "remove";
 
 export function DialogsProvider({ ws, children }: { ws: string | undefined; children: ReactNode }) {
   const [open, setOpenState] = useState<Open>(null);
@@ -184,9 +184,6 @@ export function DialogsProvider({ ws, children }: { ws: string | undefined; chil
       )}
       {open?.kind === "workspace" && open.action === "rename" && open.target && (
         <RenameDialog ws={open.target} onClose={close} />
-      )}
-      {open?.kind === "workspace" && open.action === "move" && open.target && (
-        <MoveDialog ws={open.target} onClose={close} />
       )}
       {open?.kind === "workspace" && open.action === "remove" && open.target && (
         <RemoveDialog ws={open.target} onClose={close} />

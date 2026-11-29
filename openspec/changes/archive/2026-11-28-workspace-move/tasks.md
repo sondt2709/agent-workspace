@@ -34,6 +34,7 @@
 - [x] 6.1 Add `setWorkspaceFolder` and `moveWorkspace` to `desktop/src/main/setup-calls.ts`, the preload bridge and `setup-queries.ts`.
 - [x] 6.2 Add the page "The folder of <name> is missing" with "Change folder…" and "Remove from this device…", and the warning icon in the switcher. Add tests.
 - [x] 6.3 Add "Move folder…" to the switcher, with the Location field, the picker, the result and the session error. Add tests.
+- [x] 6.4 Move the folder actions to Settings, "Workspaces on this computer": "Move…", or "Change folder…" for a missing folder. Remove "Move folder…" from the switcher. Add tests.
 
 ## 7. Documents
 
