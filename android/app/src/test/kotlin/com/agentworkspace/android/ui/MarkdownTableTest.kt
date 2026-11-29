@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -102,6 +103,23 @@ class MarkdownTableTest {
     }
 
     @Test
+    fun aWideTableScrollsHorizontally() {
+        val wide = "| A | B | C | Last |\n|---|---|---|---|\n| $note | $note | $note | end |"
+        compose.setContent { AwTheme { Surface { MarkdownText(wide) } } }
+        compose.waitForIdle()
+        val width =
+            compose
+                .onRoot()
+                .fetchSemanticsNode()
+                .size.width
+        assertTrue("the last column starts off the screen", left("Last") > width)
+
+        compose.onNodeWithText("Last", substring = true, useUnmergedTree = true).performScrollTo()
+        compose.waitForIdle()
+        assertTrue("the last column is on the screen after the scroll", left("Last") < width)
+    }
+
+    @Test
     fun aColumnHasTheWidthOfItsWidestCellFromMinToMax() {
         // 2 columns, 3 rows: the cells need 10 and 100, 30 and 500, 20 and 200 px on one line.
         val widths = TableColumns.widths(listOf(10, 100, 30, 500, 20, 200), columns = 2, min = 48, max = 240)
@@ -138,7 +156,7 @@ class MarkdownTableTest {
         compose
             .onNodeWithText(text, substring = true, useUnmergedTree = true)
             .fetchSemanticsNode()
-            .boundsInRoot.left
+            .positionInRoot.x
 
     private fun layout(text: String): TextLayoutResult {
         val node = compose.onNodeWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNode()
