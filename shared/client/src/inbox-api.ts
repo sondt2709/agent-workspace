@@ -6,9 +6,9 @@
 // @aw/schema (common.ts).
 import type { NoProjectInbox, ProjectInbox } from "@aw/schema";
 import { z } from "zod";
+import { attachmentIds } from "./attachments.ts";
 import { inboxPlan } from "./inbox-plan.ts";
 import type { AwClient } from "./index.ts";
-import { attachmentIds } from "./schemas.ts";
 
 const selector = z.string().min(1).max(128);
 /** `agent@device`: the rule of `agentRef` of @aw/schema. */

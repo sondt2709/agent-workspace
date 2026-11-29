@@ -9,7 +9,6 @@ import {
   deviceSlug,
   entryName,
   keyPrefix,
-  MAX_ATTACHMENTS,
   permissionMode,
   projectSlug,
   sessionHost,
@@ -17,6 +16,7 @@ import {
   workIn,
 } from "@aw/schema";
 import { z } from "zod";
+import { attachmentIds } from "./attachments.ts";
 
 // ---- Common -------------------------------------------------------------------------------
 
@@ -380,11 +380,7 @@ export const sessionChoicesReply = z
   })
   .meta({ id: "SessionChoices" });
 
-/** The upload ids of the images of a message (openspec image-attachments). */
-export const attachmentIds = z
-  .array(z.uuidv7())
-  .max(MAX_ATTACHMENTS)
-  .describe("The ids of POST /v1/workspaces/{ws}/attachments. awd moves each image to the task.");
+export { attachmentIds } from "./attachments.ts";
 
 /** The query of the attachment upload: the file name. The body is the raw image. */
 export const uploadQuery = z.object({ name: z.string().max(255).default("image") });
