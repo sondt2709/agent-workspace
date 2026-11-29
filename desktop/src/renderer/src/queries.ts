@@ -200,6 +200,24 @@ export const useWorkEvents = (ws: string | undefined, task: string | undefined) 
     enabled: !!ws && !!task,
   });
 
+/**
+ * The `task.created` row of a task: the images of the first message (openspec image-attachments).
+ * One query of its type, so a long thread with the row before the newest page still has it.
+ */
+export const useTaskCreated = (ws: string | undefined, task: string | undefined) =>
+  useQuery({
+    queryKey: [...keys.thread(ws ?? "", task ?? ""), "created"],
+    queryFn: async () => {
+      const reply = await call("thread", {
+        ws: ws!,
+        task: task!,
+        query: { limit: 1, types: "task.created" },
+      });
+      return reply.events.find((r) => r.type === "task.created") ?? null;
+    },
+    enabled: !!ws && !!task,
+  });
+
 /** The events that the context of a gate reads: the 200 before its `gate.opened` (gate-context). */
 export const CONTEXT_EVENTS = 200;
 

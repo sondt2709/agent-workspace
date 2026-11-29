@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { InboxCard } from "../../../shared/channels.ts";
 import { eventRow, installBridge, makeTask, PROJECT, renderApp } from "../testing.tsx";
 import { CardDialog } from "./CardDialog.tsx";
-import { NewTaskDialog } from "./dialogs.tsx";
+import { DialogsProvider, NewTaskDialog } from "./dialogs.tsx";
+import { TaskDetail } from "./TaskDetail.tsx";
 import { Composer, Thread } from "./Thread.tsx";
 
 afterEach(cleanup);
@@ -315,5 +316,46 @@ describe("AttachmentThumbs and ImageViewer in the thread", () => {
     renderApp(<Thread ws="ws-1" task={makeTask({ id: TASK_ID })} />);
     expect(await screen.findByText("Waiting for the image")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open photo.png" })).toBeNull();
+  });
+});
+
+describe("The images of the first message in the Activity tab", () => {
+  it("shows them under the Description, also when task.created is older than the newest page", async () => {
+    const created = withTask(
+      eventRow(
+        "task.created",
+        { first_message: "Fix this layout", attachments: [image("first.png")] },
+        1,
+      ),
+    );
+    const later = withTask(eventRow("message.agent", { text: "I read it." }, 2));
+    const task = makeTask({ id: TASK_ID, first_message: "Fix this layout" });
+    const page = (events: unknown[]) => ({
+      task: { id: TASK_ID, key: "AW-3", title: null },
+      events,
+      next: null,
+      prev: null,
+      ancestors: [],
+    });
+    const call = installBridge({
+      task: () => task,
+      tasks: () => [task],
+      // The newest page has no task.created: only the query of its type returns it.
+      thread: (args: { query?: { types?: string } }) =>
+        page(args.query?.types === "task.created" ? [created] : [later]),
+      taskImage: () => DATA_URL,
+    });
+    renderApp(
+      <DialogsProvider ws="ws-1">
+        <TaskDetail ws="ws-1" taskId={TASK_ID} />
+      </DialogsProvider>,
+    );
+    const description = await screen.findByRole("region", { name: "Description" });
+    expect(await within(description).findByRole("button", { name: "Open first.png" })).toBeTruthy();
+    expect(call).toHaveBeenCalledWith("taskImage", {
+      ws: "ws-1",
+      owner: TASK_ID,
+      path: "artifacts/macbook-pro/first.png",
+    });
   });
 });

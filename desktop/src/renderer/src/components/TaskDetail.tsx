@@ -28,6 +28,7 @@ import {
 } from "@mui/material";
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
+import { attachmentsOf } from "../../../shared/attachments.ts";
 import type { Task } from "../../../shared/channels.ts";
 import { sessionCard } from "../agent-session-model.ts";
 import { errorText } from "../bridge.ts";
@@ -48,10 +49,11 @@ import {
   taskPageLayout,
   type Stage,
 } from "../model.ts";
-import { useQueues, useTask, useTasks, useWorkEvents } from "../queries.ts";
+import { useQueues, useTask, useTaskCreated, useTasks, useWorkEvents } from "../queries.ts";
 import { queueLine } from "../queue-model.ts";
 import { startFailureOf, startFailureText } from "../start-failure-model.ts";
 import { AgentSessionCard, AgentSessionGroup } from "./AgentSession.tsx";
+import { AttachmentThumbs } from "./Attachments.tsx";
 import { Empty, LoadingRows, MarkdownText, RawText, TaskChips } from "./common.tsx";
 import { useDialogs } from "./dialogs.tsx";
 import { FileText, TaskTree } from "./Files.tsx";
@@ -255,9 +257,11 @@ function Properties({ ws, task }: { ws: string; task: Task }) {
 }
 
 /** The first message, once, as the description: Markdown, or the exact text with "Show raw". */
-export function Description({ task }: { task: Task }) {
+export function Description({ ws, task }: { ws: string; task: Task }) {
   const [raw, setRaw] = useState(false);
   const text = task.first_message ?? "";
+  const created = useTaskCreated(ws, task.id);
+  const images = attachmentsOf(created.data?.event.data.attachments);
   return (
     <Stack spacing={1} component="section" aria-label="Description">
       <Stack direction="row" sx={{ alignItems: "center" }}>
@@ -288,6 +292,7 @@ export function Description({ task }: { task: Task }) {
           <MarkdownText text={text} />
         </Box>
       )}
+      <AttachmentThumbs ws={ws} owner={task.id} attachments={images} />
     </Stack>
   );
 }
@@ -605,7 +610,7 @@ export function TaskDetail({
       activity: (
         <Stack spacing={4}>
           <NeedsYouCards ws={ws} task={task} />
-          <Description task={task} />
+          <Description ws={ws} task={task} />
           <Stack spacing={1}>
             <Typography variant="subtitle2" color="text.secondary">
               Activity
