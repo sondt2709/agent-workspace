@@ -112,7 +112,7 @@ export function formatNetwork(s: SyncNetworkView): string {
     lines.push(
       s.routes.length > 0
         ? `Routes: ${s.routes.map((r) => r.address).join(", ")}`
-        : "Routes: none yet (the engine has not joined the relay)",
+        : "Routes: none yet (the engine does not listen on the relay yet)",
     );
   }
   if (s.env_override) lines.push("AW_SYNC_COMMUNITY=off: this device uses no Syncthing server.");

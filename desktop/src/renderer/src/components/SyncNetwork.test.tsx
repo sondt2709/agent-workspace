@@ -88,7 +88,7 @@ describe("Network rows", () => {
     ).toBeTruthy();
   });
 
-  it("shows the relay state: not joined, then each joined route", async () => {
+  it("shows the relay state: not listening, then each route", async () => {
     let routes: SyncNetworkView["routes"] = [];
     installBridge({
       syncNetwork: () =>
@@ -96,14 +96,14 @@ describe("Network rows", () => {
     });
     const first = renderRows();
     const state = await screen.findByRole("group", { name: "Relay state" });
-    expect(within(state).getByText("Not joined yet")).toBeTruthy();
+    expect(within(state).getByText("Not listening yet")).toBeTruthy();
     first.unmount();
     routes = [{ kind: "own", address: RELAY }];
     renderRows();
     const joined = await screen.findByRole("group", { name: "Relay state" });
-    expect(within(joined).getByText(/Joined:/)).toBeTruthy();
+    expect(within(joined).getByText(/Listening:/)).toBeTruthy();
     expect(within(joined).getByText(RELAY)).toBeTruthy();
-    expect(within(joined).queryByText("Not joined yet")).toBeNull();
+    expect(within(joined).queryByText("Not listening yet")).toBeNull();
   });
 
   it("shows no relay state when the relay is None", async () => {

@@ -139,12 +139,12 @@ export function NetworkRows({ ws }: { ws: string }) {
               // The relay routes of this engine now (routes.yaml), with no token.
               <PropertyRow label="Relay state">
                 {data.routes.length === 0 ? (
-                  "Not joined yet"
+                  "Not listening yet"
                 ) : (
                   <Stack spacing={0.5}>
                     {data.routes.map((r) => (
                       <span key={r.address}>
-                        Joined:{" "}
+                        Listening:{" "}
                         <Box component="span" sx={mono}>
                           {r.address}
                         </Box>
