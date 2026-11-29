@@ -582,10 +582,10 @@ class AppViewModel(
         mobileData = on
     }
 
-    /** Download: the network rule, then the request and the new ignore list of the engine. */
-    /** The download of the image source: the same request as an artifact Download. */
+    // The download of the image source: the same request as an artifact Download.
     private fun requestDownload(row: ArtifactRow): Boolean = download(row)
 
+    /** Download: the network rule, then the request and the new ignore list of the engine. */
     fun download(row: ArtifactRow): Boolean {
         val ws = workspaceId.value ?: return false
         val refused = ArtifactRule.check(graph.network.metered(), graph.mobileData.allowed())
