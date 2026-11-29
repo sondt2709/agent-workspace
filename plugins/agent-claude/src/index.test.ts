@@ -38,6 +38,7 @@ import {
   transcriptPath,
   trustWorktree,
   UNTRUSTED_MCP_TOOLS,
+  UNTRUSTED_MODEL,
   untrustedMcpConfig,
 } from "./index.ts";
 import { capturedPayloads, payload } from "./testing/index.ts";
@@ -194,8 +195,9 @@ describe("Claude adapter", () => {
       mcpConfigFile: "/opt/aw/triage-mcp.json",
       readDirs: ["/srv/aw/Personal/knowledge"],
     };
+    // No model from AW: the plugin selects a small model (openspec inbox-topics, design 5).
     const argv = launchArgv(
-      { ...launch, mode: "new", model: "haiku", untrusted },
+      { ...launch, mode: "new", model: null, untrusted },
       "[AW triage batch b1]",
     );
     for (const flag of argv.filter((a) => /^-{1,2}[a-zA-Z]/.test(a))) {
@@ -203,6 +205,7 @@ describe("Claude adapter", () => {
     }
     const value = (flag: string) => argv[argv.indexOf(flag) + 1];
     expect(value("--permission-mode")).toBe("dontAsk");
+    expect(value("--model")).toBe(UNTRUSTED_MODEL);
     expect(help).toContain('"dontAsk"');
     expect(value("--setting-sources")).toBe("project");
     expect(argv).toContain("--strict-mcp-config");
@@ -218,7 +221,7 @@ describe("Claude adapter", () => {
     const config = JSON.parse(untrustedMcpConfig()) as { mcpServers: Record<string, unknown> };
     expect(Object.keys(config.mcpServers)).toEqual(["aw"]);
     // A resume keeps the flags.
-    const resume = launchArgv({ ...launch, mode: "resume", model: "haiku", untrusted }, "next");
+    const resume = launchArgv({ ...launch, mode: "resume", model: null, untrusted }, "next");
     expect(resume.slice(2, -2)).toEqual(argv.slice(2, -2));
   });
 

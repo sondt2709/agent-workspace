@@ -1,11 +1,19 @@
 // The collector of one workspace on the collecting device (openspec inbox-mattermost, design 4 to
-// 7): it reads the source with the read levels, keeps the waiting messages and the cursors in its
-// state folder, sends the batches and the asks to the triage session one at a time, and posts the
-// replies of the person once.
+// 7, and inbox-topics): it reads the source for the started topic sessions, keeps the waiting
+// messages of each session and the cursors in its state folder, sends the batches and the asks to
+// each session one at a time, and posts the replies of the person once.
 import { fenceText } from "@aw/client/inbox";
+import {
+  DIRECT_TOPIC,
+  inboxPlan,
+  topicOn,
+  type InboxPlan,
+  type TopicInbox,
+  type TopicSession,
+} from "@aw/client/inbox-plan";
 import type { CardView, Clock, SourceView } from "@aw/core";
 import type { Source, SourceConversation, SourceMessage } from "@aw/plugin-api";
-import { newId, type CardMessage, type HealthInbox } from "@aw/schema";
+import { newId, type CardMessage, type HealthInbox, type HealthInboxSession } from "@aw/schema";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -21,8 +29,10 @@ export const ITEM_TIMEOUT_MS = 10 * 60_000;
 export const FIRST_READ_BACK_MS = 24 * 60 * 60_000;
 /** The most messages of one batch. */
 export const MAX_BATCH_MESSAGES = 200;
-/** The most waiting messages: older ones go first. */
+/** The most waiting messages of one session: older ones go first. */
 const MAX_PENDING = 2000;
+/** The most cards whose session the state keeps. */
+const MAX_CARD_SESSIONS = 5000;
 /** A new list of the conversations after this time. */
 const CONVERSATIONS_TTL_MS = 10 * 60_000;
 
@@ -52,39 +62,65 @@ const itemSchema = z.object({
 });
 export type TriageItem = z.infer<typeof itemSchema>;
 
+const paneSchema = z
+  .object({
+    host: z.string(),
+    window: z.string(),
+    pane: z.string(),
+    pid: z.number(),
+    pgid: z.number(),
+    opened: z.number().optional(),
+    instance: z.string().optional(),
+  })
+  .nullable()
+  .default(null);
+
+/** The state of one Inbox session: its waiting list, its item and its Claude Code session. */
+const sessionSchema = z.object({
+  pending: z.array(pendingMessage).default([]),
+  item: itemSchema.nullable().default(null),
+  last_batch_at: z.number().nullable().default(null),
+  waiting_until: z.number().nullable().default(null),
+  triage_session: z.string().nullable().default(null),
+  triage_started: z.boolean().default(false),
+  triage_pane: paneSchema,
+});
+export type SessionState = z.infer<typeof sessionSchema>;
+
 const stateSchema = z.object({
   source: z.string().nullable().default(null),
   started_at: z.number().nullable().default(null),
   cursor: z.record(z.string(), z.number()).default({}),
-  /** The read level of each conversation at its last read: a change reads its last day again. */
+  /**
+   * The read level of each session for each conversation at its last read, as
+   * `<session>|<conversation>`: a new level reads the last day again. Only the levels that are on.
+   */
   levels: z.record(z.string(), z.string()).default({}),
-  pending: z.array(pendingMessage).default([]),
-  item: itemSchema.nullable().default(null),
+  /** True after the first read with the plan: before, `levels` has the keys of the old form. */
+  planned: z.boolean().default(false),
+  sessions: z.record(z.string(), sessionSchema).default({}),
+  /** The session of each card that this collector added. */
+  card_sessions: z.record(z.string(), z.string()).default({}),
   /** The asks that awd sent (or gave up). */
   asks: z.array(z.string()).default([]),
   /** The reply ids with a post attempt: a retry looks for the post first (design 7). */
   attempted: z.array(z.string()).default([]),
   handled_run: z.string().nullable().default(null),
   last_read_at: z.number().nullable().default(null),
-  last_batch_at: z.number().nullable().default(null),
-  waiting_until: z.number().nullable().default(null),
-  triage_session: z.string().nullable().default(null),
-  triage_started: z.boolean().default(false),
-  triage_pane: z
-    .object({
-      host: z.string(),
-      window: z.string(),
-      pane: z.string(),
-      pid: z.number(),
-      pgid: z.number(),
-      opened: z.number().optional(),
-      instance: z.string().optional(),
-    })
-    .nullable()
-    .default(null),
   error: z.string().nullable().default(null),
+  // The one triage session of the old form: the first step stops it and routes its messages.
+  pending: z.array(pendingMessage).default([]),
+  item: itemSchema.nullable().default(null),
+  triage_session: z.string().nullable().default(null),
+  triage_pane: paneSchema,
 });
 export type CollectorState = z.infer<typeof stateSchema>;
+
+/** The session of a started topic: its key (the topic id) and its topic. */
+export interface PlannedSession {
+  key: string;
+  topic: TopicInbox;
+}
 
 export interface CollectorOptions {
   service: WorkspaceService;
@@ -93,15 +129,18 @@ export interface CollectorOptions {
   stateDir: string;
   /** The source of the configuration, with the token of its credential. */
   openSource: (source: SourceView) => Promise<Source>;
-  /** The triage session of this workspace (made at the first item). */
-  triage: (session: string, source: SourceView) => TriageSession;
+  /** An Inbox session of this workspace (made at its first item). */
+  triage: (id: string, session: PlannedSession) => TriageSession;
   /** Sends the push of a card with urgency high. */
   pushHigh?: (card: CardView) => Promise<void>;
 }
 
-/** True when the schedule of the source allows a batch now (local time of this device). */
-export function scheduleAllows(source: SourceView, now: number, lastBatch: number | null): boolean {
-  const t = source.triage;
+/** True when the schedule of a session allows a batch now (local time of this device). */
+export function scheduleAllows(
+  t: Pick<TopicSession, "every_min" | "days" | "from" | "to">,
+  now: number,
+  lastBatch: number | null,
+): boolean {
   if (lastBatch !== null && now - lastBatch < t.every_min * 60_000) return false;
   const date = new Date(now);
   const day = date.getDay() === 0 ? 7 : date.getDay();
@@ -119,41 +158,86 @@ export function scheduleAllows(source: SourceView, now: number, lastBatch: numbe
   return true;
 }
 
-type ReadLevel = SourceView["conversations"][number]["read"];
+type Level = "all" | "tagged";
+
+/** The sessions of the started topics (design 3). */
+export function plannedSessions(plan: InboxPlan): PlannedSession[] {
+  return plan.topics.filter(topicOn).map((topic) => ({ key: topic.id, topic }));
+}
+
+/** A started session that reads a conversation, with its level. */
+export interface Target {
+  key: string;
+  level: Level;
+}
 
 /**
- * The read level of a conversation (design 5): its own; else `tagged` for a direct message or a
- * group, and for a channel the channel mode: `off` in `selected`, `tagged` in `all`.
+ * The started topics that read a conversation (spec inbox-sources "Collect with read levels"):
+ * each started topic with the conversation in its list, with "Direct messages and groups" for a
+ * direct message or a group, or with "Mentions in other channels" for a channel of no topic.
  */
-export function levelOf(
-  source: SourceView,
+export function targetsOf(
+  plan: InboxPlan,
   conversation: { id: string; kind: SourceConversation["kind"] },
-): ReadLevel {
-  const own = source.conversations.find((c) => c.id === conversation.id)?.read;
-  if (own) return own;
-  if (conversation.kind !== "channel") return "tagged";
-  return source.channels === "all" ? "tagged" : "off";
+): Target[] {
+  const inTopic = plan.topics.some((t) => t.channels.some((c) => c.id === conversation.id));
+  const out: Target[] = [];
+  for (const t of plan.topics) {
+    if (!topicOn(t)) continue;
+    const row = t.channels.find((c) => c.id === conversation.id);
+    if (row) out.push({ key: t.id, level: row.read });
+    else if (conversation.kind !== "channel" && t.direct) out.push({ key: t.id, level: "all" });
+    else if (conversation.kind === "channel" && t.mentions && !inTopic) {
+      out.push({ key: t.id, level: "tagged" });
+    }
+  }
+  return out;
 }
 
 /** True when a message passes the read level (spec inbox-sources "Collect with read levels"). */
 export function passes(
-  level: ReadLevel,
+  level: Level,
   kind: SourceConversation["kind"],
-  message: SourceMessage,
+  message: Pick<SourceMessage, "mine" | "mentions_me" | "my_thread">,
 ): boolean {
-  if (message.mine || level === "off") return false;
+  if (message.mine) return false;
   if (level === "all" || kind !== "channel") return true;
   return message.mentions_me || message.my_thread;
+}
+
+/**
+ * The topic of a card (design 4): the topic that added it, else a topic that reads its
+ * conversation with its project, else a topic with its project, else a topic that reads its
+ * conversation, else "Direct messages".
+ */
+export function cardSession(
+  card: CardView,
+  known: Readonly<Record<string, string>>,
+  plan: InboxPlan,
+): string {
+  const own = known[card.card];
+  if (own !== undefined && plan.topics.some((t) => t.id === own)) return own;
+  const reads = (t: TopicInbox) =>
+    t.channels.some((c) => c.id === card.conversation.id) ||
+    (card.conversation.kind !== "channel" && t.direct);
+  const fits = (t: TopicInbox) =>
+    card.project === null ? t.projects.length === 0 : t.projects.includes(card.project);
+  const topic =
+    plan.topics.find((t) => reads(t) && fits(t)) ??
+    (card.project === null ? undefined : plan.topics.find(fits)) ??
+    plan.topics.find(reads);
+  return topic?.id ?? own ?? DIRECT_TOPIC;
 }
 
 /** The text of the batch tool: the messages by conversation and thread, as YAML in a fence. */
 export function batchText(
   item: TriageItem,
   cards: readonly CardView[],
-  source: SourceView,
+  source: string,
+  projects: readonly string[],
 ): { text: string; threads: BatchThread[] } {
   const threads = batchThreads(item.messages, cards, source);
-  const yaml = JSON.stringify({ batch: item.id, threads }, null, 2);
+  const yaml = JSON.stringify({ batch: item.id, projects, threads }, null, 2);
   return {
     threads,
     text: [
@@ -169,16 +253,18 @@ export function batchText(
 export interface BatchThread {
   conversation: { id: string; name: string; kind: string };
   thread: string | null;
-  /** The projects of the conversation: the card gets one of them or none. */
-  projects: string[];
   card: { card: string; title: string; category: string; urgency: string; summary: string } | null;
   messages: { id: string; author: string; at: string; text: string; quote: string | null }[];
 }
 
+/**
+ * The threads of a batch. `cards` are the cards of the session only: a thread has at most one
+ * card for each project (spec inbox-triage "Batches").
+ */
 export function batchThreads(
   messages: readonly PendingMessage[],
   cards: readonly CardView[],
-  source: SourceView,
+  source: string,
 ): BatchThread[] {
   const groups = new Map<string, BatchThread>();
   for (const m of messages) {
@@ -190,14 +276,13 @@ export function batchThreads(
       const card =
         cards.find(
           (c) =>
-            c.source === source.source &&
+            c.source === source &&
             c.conversation.id === m.conversation &&
             (c.thread === thread || c.messages.some((x) => x.id === thread)),
         ) ?? null;
       group = {
         conversation: { id: m.conversation, name: m.conversation_name, kind: m.conversation_kind },
         thread,
-        projects: [...(source.conversations.find((c) => c.id === m.conversation)?.projects ?? [])],
         card: card && {
           card: card.card,
           title: card.title,
@@ -254,7 +339,7 @@ export class Collector {
   #sourceKey: string | null = null;
   #conversations: SourceConversation[] = [];
   #conversationsAt = 0;
-  #triage: TriageSession | null = null;
+  readonly #triage = new Map<string, TriageSession>();
   #high = new Set<string>();
   /** False until the first look at the cards: a start only learns the cards that are high. */
   #primed = false;
@@ -271,7 +356,7 @@ export class Collector {
     return this.#state;
   }
 
-  /** Reads the state file (the triage session of an earlier awd keeps its id and pane). */
+  /** Reads the state file (the sessions of an earlier awd keep their ids and panes). */
   load(): Promise<CollectorState> {
     return this.#load();
   }
@@ -293,9 +378,56 @@ export class Collector {
     if (this.#state) await writePrivate(this.#file, `${JSON.stringify(this.#state)}\n`);
   }
 
-  /** The item that waits for the end of the agent, or null (the MCP tools read it). */
-  item(): TriageItem | null {
-    return this.#state?.item ?? null;
+  /** The Claude session ids of the sessions in the state, also of the old triage session. */
+  sessionIds(): string[] {
+    const state = this.#state;
+    if (!state) return [];
+    const ids = Object.values(state.sessions).map((s) => s.triage_session);
+    return [...ids, state.triage_session].filter((id): id is string => id !== null);
+  }
+
+  /** The session key of a Claude session id, or null. */
+  sessionOf(id: string): string | null {
+    for (const [key, s] of Object.entries(this.#state?.sessions ?? {})) {
+      if (s.triage_session === id) return key;
+    }
+    return null;
+  }
+
+  /** The plan of the source of this device, or null. */
+  #plan(): InboxPlan | null {
+    const source = collectedHere(this.#o.service);
+    return source ? inboxPlan(source) : null;
+  }
+
+  /** The topic of a session key in the current plan, or null (a deleted topic). */
+  topic(key: string): TopicInbox | null {
+    return this.#plan()?.topics.find((t) => t.id === key) ?? null;
+  }
+
+  /** The item of a session that waits for the end of the agent, or null (the MCP tools read it). */
+  item(key: string): TriageItem | null {
+    return this.#state?.sessions[key]?.item ?? null;
+  }
+
+  /** The cards of a session (design 4). */
+  cardsOf(key: string): CardView[] {
+    const known = this.#state?.card_sessions ?? {};
+    const plan = this.#plan() ?? { topics: [] };
+    return this.#o.service.view.cards.filter((c) => cardSession(c, known, plan) === key);
+  }
+
+  /** A session added a card: the card belongs to it. */
+  async own(card: string, key: string): Promise<void> {
+    const state = await this.#load();
+    state.card_sessions[card] = key;
+    const keys = Object.keys(state.card_sessions);
+    if (keys.length > MAX_CARD_SESSIONS) {
+      for (const old of keys.slice(0, keys.length - MAX_CARD_SESSIONS)) {
+        delete state.card_sessions[old];
+      }
+    }
+    await this.#save();
   }
 
   /** The `inbox` part of the health of this device, or null when this device collects nothing. */
@@ -304,19 +436,40 @@ export class Collector {
     if (!state?.source) return null;
     const source = collectedHere(this.#o.service);
     const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+    const plan = source ? inboxPlan(source) : null;
+    const planned = plan ? plannedSessions(plan) : [];
+    const sessions: HealthInboxSession[] = [];
+    for (const t of plan?.topics ?? []) {
+      const paused = !planned.some((x) => x.key === t.id);
+      const s = state.sessions[t.id];
+      sessions.push({
+        topic: t.id,
+        state: paused
+          ? "paused"
+          : s?.waiting_until != null
+            ? "waiting"
+            : s?.triage_started
+              ? "running"
+              : "stopped",
+        waiting: s?.pending.length ?? 0,
+        last_batch_at: iso(s?.last_batch_at ?? null),
+      });
+    }
+    const batches = sessions.map((s) => s.last_batch_at).filter((t): t is string => t !== null);
     return {
       source: state.source,
       last_read_at: iso(state.last_read_at),
-      last_batch_at: iso(state.last_batch_at),
-      waiting: state.pending.length,
-      triage: source?.triage.paused
-        ? "paused"
-        : state.waiting_until !== null
+      last_batch_at: batches.length > 0 ? batches.sort().at(-1)! : null,
+      waiting: sessions.reduce((n, s) => n + s.waiting, 0),
+      triage: sessions.some((s) => s.state === "running")
+        ? "running"
+        : sessions.some((s) => s.state === "waiting")
           ? "waiting"
-          : state.triage_started
-            ? "running"
+          : sessions.every((s) => s.state === "paused")
+            ? "paused"
             : "stopped",
       error: state.error,
+      sessions,
     };
   }
 
@@ -345,6 +498,9 @@ export class Collector {
         }
       }
     }
+    const plan = inboxPlan(source);
+    await this.#stopOldTriage(state, plan);
+    await this.#dropGone(state, plan);
     const run =
       source.run_requested !== null && source.run_requested.event !== state.handled_run
         ? source.run_requested.event
@@ -355,7 +511,7 @@ export class Collector {
         state.last_read_at === null ||
         now - state.last_read_at >= source.read_every_s * 1000
       ) {
-        await this.#read(source, state, now);
+        await this.#read(source, plan, state, now);
       }
       await this.#replies(source, state);
       state.error = null;
@@ -363,10 +519,70 @@ export class Collector {
       state.error = (error as Error).message;
       this.#o.log.warn({ err: error, source: source.source }, "The source read failed");
     }
-    await this.#triageStep(source, state, now, run !== null);
+    const planned = plannedSessions(plan);
+    for (const key of Object.keys(state.sessions)) {
+      if (!planned.some((p) => p.key === key)) await this.#stopSession(state, key);
+    }
+    for (const session of planned) {
+      await this.#sessionStep(session, state, now, run !== null);
+    }
     if (run) state.handled_run = run;
     await this.#pushHigh();
     await this.#save();
+  }
+
+  #session(state: CollectorState, key: string): SessionState {
+    state.sessions[key] ??= sessionSchema.parse({});
+    return state.sessions[key];
+  }
+
+  /**
+   * The old form had one triage session: stop it, revoke its token, and route its waiting
+   * messages again with the plan (design, risks).
+   */
+  async #stopOldTriage(state: CollectorState, plan: InboxPlan): Promise<void> {
+    if (state.triage_session === null && state.pending.length === 0 && state.item === null) return;
+    if (state.triage_session !== null) {
+      const old = this.#o.triage(state.triage_session, stopOnly("triage"));
+      old.adopt(state.triage_pane, true);
+      await old.stop();
+    }
+    const messages = [
+      ...(state.item?.kind === "batch" ? state.item.messages : []),
+      ...state.pending,
+    ];
+    // Each of these messages passed the old level: each session of its conversation gets it.
+    for (const m of messages) {
+      for (const t of targetsOf(plan, { id: m.conversation, kind: m.conversation_kind })) {
+        this.#session(state, t.key).pending.push(m);
+      }
+    }
+    state.triage_session = null;
+    state.triage_pane = null;
+    state.pending = [];
+    state.item = null;
+    await this.#save();
+  }
+
+  /**
+   * A session whose topic is gone (a deleted topic, or the key `_none` of an earlier build): stop
+   * it, and route its waiting messages again with the plan, so no message is lost (design 2).
+   */
+  async #dropGone(state: CollectorState, plan: InboxPlan): Promise<void> {
+    const ids = new Set(plan.topics.map((t) => t.id));
+    for (const [key, s] of Object.entries(state.sessions)) {
+      if (ids.has(key)) continue;
+      await this.#stopSession(state, key);
+      const messages = [...(s.item?.kind === "batch" ? s.item.messages : []), ...s.pending];
+      delete state.sessions[key];
+      for (const m of messages) {
+        for (const t of targetsOf(plan, { id: m.conversation, kind: m.conversation_kind })) {
+          const target = this.#session(state, t.key);
+          if (!target.pending.some((x) => x.id === m.id)) target.pending.push(m);
+        }
+      }
+      await this.#save();
+    }
   }
 
   async #open(source: SourceView): Promise<Source> {
@@ -379,50 +595,75 @@ export class Collector {
     return this.#source;
   }
 
-  async #read(source: SourceView, state: CollectorState, now: number): Promise<void> {
+  async #read(
+    source: SourceView,
+    plan: InboxPlan,
+    state: CollectorState,
+    now: number,
+  ): Promise<void> {
     const api = await this.#open(source);
     if (now - this.#conversationsAt > CONVERSATIONS_TTL_MS) {
       this.#conversations = await api.conversations();
       this.#conversationsAt = now;
     }
-    const read = this.#conversations.filter((c) => levelOf(source, c) !== "off");
-    // A new read level (for example "tagged" to "all") reads the last day of the conversation
-    // again; the message ids that cards or the waiting list have are skipped below.
-    const since = (c: (typeof read)[number]) => {
+    const targets = new Map(this.#conversations.map((c) => [c.id, targetsOf(plan, c)]));
+    const read = this.#conversations.filter((c) => targets.get(c.id)!.length > 0);
+    // A new level of a session (for example a new channel, or "tagged" to "all") reads the last
+    // day of the conversation again; the message ids of the session are skipped below.
+    const since = (c: SourceConversation) => {
       const back = Math.max(state.started_at ?? 0, now - FIRST_READ_BACK_MS);
-      const changed = state.levels[c.id] !== undefined && state.levels[c.id] !== levelOf(source, c);
+      const changed =
+        state.planned &&
+        targets.get(c.id)!.some((t) => state.levels[`${t.key}|${c.id}`] !== t.level);
       return changed ? back : (state.cursor[c.id] ?? back);
     };
     const { messages, cursor } = await api.collect({
       conversations: read.map((c) => ({ id: c.id, since: since(c) })),
     });
-    for (const c of this.#conversations) state.levels[c.id] = levelOf(source, c);
-    const known = new Set<string>();
-    for (const card of this.#o.service.view.cards) {
-      if (card.source === source.source) for (const m of card.messages) known.add(m.id);
+    state.levels = {};
+    for (const c of read) {
+      for (const t of targets.get(c.id)!) state.levels[`${t.key}|${c.id}`] = t.level;
     }
-    for (const m of state.pending) known.add(m.id);
-    for (const m of state.item?.messages ?? []) known.add(m.id);
+    state.planned = true;
+    const known = new Map<string, Set<string>>();
+    const knownOf = (key: string) => {
+      let set = known.get(key);
+      if (!set) {
+        set = new Set();
+        for (const card of this.cardsOf(key)) {
+          if (card.source === source.source) for (const m of card.messages) set.add(m.id);
+        }
+        const s = state.sessions[key];
+        for (const m of s?.pending ?? []) set.add(m.id);
+        for (const m of s?.item?.messages ?? []) set.add(m.id);
+        known.set(key, set);
+      }
+      return set;
+    };
     const byId = new Map(read.map((c) => [c.id, c]));
     for (const message of messages) {
       const conversation = byId.get(message.conversation)!;
-      if (known.has(message.id)) continue;
-      if (!passes(levelOf(source, conversation), conversation.kind, message)) continue;
-      known.add(message.id);
-      state.pending.push({
-        id: message.id,
-        conversation: conversation.id,
-        conversation_name: conversation.name,
-        conversation_kind: conversation.kind,
-        thread: message.thread,
-        author: message.author,
-        at: message.at,
-        text: message.text,
-        url: message.url,
-        quote: message.quote,
-      });
+      for (const t of targets.get(conversation.id)!) {
+        const set = knownOf(t.key);
+        if (set.has(message.id)) continue;
+        if (!passes(t.level, conversation.kind, message)) continue;
+        set.add(message.id);
+        const s = this.#session(state, t.key);
+        s.pending.push({
+          id: message.id,
+          conversation: conversation.id,
+          conversation_name: conversation.name,
+          conversation_kind: conversation.kind,
+          thread: message.thread,
+          author: message.author,
+          at: message.at,
+          text: message.text,
+          url: message.url,
+          quote: message.quote,
+        });
+        if (s.pending.length > MAX_PENDING) s.pending = s.pending.slice(-MAX_PENDING);
+      }
     }
-    if (state.pending.length > MAX_PENDING) state.pending = state.pending.slice(-MAX_PENDING);
     // The cursor never goes back: a read of the last day again keeps the newest position.
     for (const [id, at] of Object.entries(cursor)) {
       state.cursor[id] = Math.max(state.cursor[id] ?? 0, at);
@@ -482,50 +723,47 @@ export class Collector {
     }
   }
 
-  async #triageStep(
-    source: SourceView,
+  async #sessionStep(
+    session: PlannedSession,
     state: CollectorState,
     now: number,
     run: boolean,
   ): Promise<void> {
-    if (source.triage.paused) {
-      if (this.#triage || state.triage_pane) await this.#stopTriage(state);
-      return;
-    }
-    if (state.waiting_until !== null && (run || now >= state.waiting_until)) {
-      state.waiting_until = null;
-    }
-    const item = state.item;
+    const s = this.#session(state, session.key);
+    const settings = session.topic.session;
+    if (s.waiting_until !== null && (run || now >= s.waiting_until)) s.waiting_until = null;
+    const item = s.item;
     if (item) {
       if (now - item.sent_at < ITEM_TIMEOUT_MS) return;
       if (item.attempts < 2) {
         item.attempts += 1;
         item.sent_at = now;
-        await this.#send(source, state, item.text);
+        await this.#send(session, state, item.text);
         return;
       }
       // A second timeout: the item waits for the next schedule (a usage limit gives this).
       // A pane that does not run means the resume failed: the next item starts a new session.
-      if (this.#triage && !(await this.#triage.alive())) {
-        this.#triage = null;
-        state.triage_session = null;
-        state.triage_pane = null;
-        state.triage_started = false;
+      const triage = this.#triage.get(session.key);
+      if (triage && !(await triage.alive())) {
+        this.#triage.delete(session.key);
+        s.triage_session = null;
+        s.triage_pane = null;
+        s.triage_started = false;
       }
-      if (item.kind === "batch") state.pending = [...item.messages, ...state.pending];
-      state.item = null;
-      state.waiting_until = now + source.triage.every_min * 60_000;
+      if (item.kind === "batch") s.pending = [...item.messages, ...s.pending];
+      s.item = null;
+      s.waiting_until = now + settings.every_min * 60_000;
       return;
     }
-    if (state.waiting_until !== null) return;
-    const ask = this.#nextAsk(state);
+    if (s.waiting_until !== null) return;
+    const ask = this.#nextAsk(state, session.key);
     if (ask) {
       // The card id: cards can have the same title, and the agent must change only this card.
       const text = `[AW inbox ask ${ask.id} card ${ask.card}] ${ask.title}: ${ask.text}`.replace(
         /\s*\n\s*/g,
         " ",
       );
-      state.item = {
+      s.item = {
         kind: "ask",
         id: ask.id,
         card: ask.card,
@@ -535,24 +773,36 @@ export class Collector {
         attempts: 1,
       };
       state.asks.push(ask.id);
-      await this.#send(source, state, text);
+      await this.#send(session, state, text);
       return;
     }
-    if (state.pending.length === 0) return;
-    if (!run && !scheduleAllows(source, now, state.last_batch_at)) return;
-    const messages = state.pending.slice(0, MAX_BATCH_MESSAGES);
-    state.pending = state.pending.slice(messages.length);
+    if (s.pending.length === 0) return;
+    if (!run && !scheduleAllows(settings, now, s.last_batch_at)) return;
+    const messages = s.pending.slice(0, MAX_BATCH_MESSAGES);
+    s.pending = s.pending.slice(messages.length);
     const id = newId(this.#o.clock);
     const text = `[AW triage batch ${id}] ${messages.length} new messages. Call inbox_batch, then card_add or card_update for each thread, then inbox_done.`;
-    state.item = { kind: "batch", id, card: null, text, messages, sent_at: now, attempts: 1 };
-    state.last_batch_at = now;
-    await this.#send(source, state, text);
+    s.item = { kind: "batch", id, card: null, text, messages, sent_at: now, attempts: 1 };
+    s.last_batch_at = now;
+    await this.#send(session, state, text);
   }
 
+  /**
+   * The next ask of a session: an ask of a card of its topic, or of a card whose topic is stopped
+   * when this topic reads the conversation of the card (spec inbox-triage "Asks").
+   */
   #nextAsk(
     state: CollectorState,
+    key: string,
   ): { id: string; card: string; title: string; text: string } | null {
+    const plan = this.#plan() ?? { topics: [] };
+    const started = plannedSessions(plan);
     for (const card of this.#o.service.view.cards) {
+      const owner = cardSession(card, state.card_sessions, plan);
+      const target = started.some((p) => p.key === owner)
+        ? owner
+        : targetsOf(plan, card.conversation)[0]?.key;
+      if (target !== key) continue;
       for (const item of card.chat) {
         if (item.kind === "ask" && item.answered === false && !state.asks.includes(item.id)) {
           return { id: item.id, card: card.card, title: card.title, text: item.text };
@@ -562,28 +812,32 @@ export class Collector {
     return null;
   }
 
-  async #send(source: SourceView, state: CollectorState, text: string): Promise<void> {
-    if (!state.triage_session) state.triage_session = newId(this.#o.clock);
-    if (!this.#triage) {
-      this.#triage = this.#o.triage(state.triage_session, source);
-      this.#triage.adopt(state.triage_pane, state.triage_started);
+  async #send(session: PlannedSession, state: CollectorState, text: string): Promise<void> {
+    const s = this.#session(state, session.key);
+    s.triage_session ??= newId(this.#o.clock);
+    let triage = this.#triage.get(session.key);
+    if (!triage) {
+      triage = this.#o.triage(s.triage_session, session);
+      triage.adopt(s.triage_pane, s.triage_started);
+      this.#triage.set(session.key, triage);
     }
     await this.#save();
     try {
-      await this.#triage.send(text);
-      state.triage_pane = this.#triage.pane;
-      state.triage_started = this.#triage.started;
+      await triage.send(text);
+      s.triage_pane = triage.pane;
+      s.triage_started = triage.started;
     } catch (error) {
-      state.error = `The triage session did not start: ${(error as Error).message}`;
-      this.#o.log.error({ err: error }, "The triage session did not start");
+      state.error = `The Inbox session did not start: ${(error as Error).message}`;
+      this.#o.log.error({ err: error, session: session.key }, "The Inbox session did not start");
     }
   }
 
-  /** The agent ended the item: the batch tool `inbox_done`. */
-  async done(batch: string): Promise<boolean> {
+  /** The agent of a session ended the item: the batch tool `inbox_done`. */
+  async done(key: string, batch: string): Promise<boolean> {
     const state = await this.#load();
-    if (state.item?.kind !== "batch" || state.item.id !== batch) return false;
-    state.item = null;
+    const s = state.sessions[key];
+    if (s?.item?.kind !== "batch" || s.item.id !== batch) return false;
+    s.item = null;
     await this.#save();
     return true;
   }
@@ -596,10 +850,10 @@ export class Collector {
     );
     if (!card) throw new Error(`No ask ${ask}`);
     await answerAsk(this.#o.service, card.card, ask, text);
-    if (state.item?.kind === "ask" && state.item.id === ask) {
-      state.item = null;
-      await this.#save();
+    for (const s of Object.values(state.sessions)) {
+      if (s.item?.kind === "ask" && s.item.id === ask) s.item = null;
     }
+    await this.#save();
   }
 
   /** Sends one push for each card that is new with urgency high, or rose to high. */
@@ -618,28 +872,54 @@ export class Collector {
     this.#primed = true;
   }
 
-  async #stopTriage(state: CollectorState): Promise<void> {
-    if (!this.#triage && state.triage_session && state.triage_pane) {
+  /** Stops the pane of a session and revokes its token. The waiting list stays. */
+  async #stopSession(state: CollectorState, key: string): Promise<void> {
+    const s = state.sessions[key];
+    let triage = this.#triage.get(key);
+    if (!triage && s?.triage_session && s.triage_pane) {
       // A pane of an earlier awd: adopt it so the stop finds it.
-      const source = collectedHere(this.#o.service);
-      if (source) {
-        this.#triage = this.#o.triage(state.triage_session, source);
-        this.#triage.adopt(state.triage_pane, state.triage_started);
-      }
+      triage = this.#o.triage(s.triage_session, stopOnly(key));
+      triage.adopt(s.triage_pane, s.triage_started);
     }
-    await this.#triage?.stop();
-    this.#triage = null;
-    state.triage_pane = null;
+    if (!triage) return;
+    await triage.stop();
+    this.#triage.delete(key);
+    if (s) s.triage_pane = null;
+    // The ask of a stopped session goes to another topic of the card (spec inbox-triage "Asks").
+    if (s?.item?.kind === "ask") {
+      state.asks = state.asks.filter((id) => id !== s.item!.id);
+      s.item = null;
+    }
   }
 
-  /** Another device collects now, or the source is gone: stop the triage and forget the source. */
+  /** Another device collects now, or the source is gone: stop the sessions, forget the source. */
   async stop(): Promise<void> {
     const state = await this.#load();
-    await this.#stopTriage(state);
+    for (const key of Object.keys(state.sessions)) await this.#stopSession(state, key);
     state.source = null;
-    state.item = null;
-    state.pending = [];
+    for (const s of Object.values(state.sessions)) {
+      s.item = null;
+      s.pending = [];
+    }
     state.cursor = {};
+    state.levels = {};
+    state.planned = false;
     await this.#save();
   }
+}
+
+/** A session that awd only stops (a pane of an earlier awd, or of a deleted topic). */
+function stopOnly(key: string): PlannedSession {
+  return {
+    key,
+    topic: {
+      id: key,
+      name: key,
+      projects: [],
+      channels: [],
+      direct: false,
+      mentions: false,
+      session: { every_min: 15, days: [], from: null, to: null, instruction: "", paused: true },
+    },
+  };
 }

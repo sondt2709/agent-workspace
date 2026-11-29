@@ -8,6 +8,7 @@ export {
   PLUGIN_DIR,
   PLUGIN_NAME,
   UNTRUSTED_MCP_TOOLS,
+  UNTRUSTED_MODEL,
   hookOutput,
   hookSessionId,
   isCoveredVersion,

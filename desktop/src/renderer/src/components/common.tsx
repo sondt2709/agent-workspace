@@ -5,6 +5,7 @@ import Pause from "@mui/icons-material/PauseOutlined";
 import { Box, Chip, Skeleton, Stack, Typography, type ChipProps } from "@mui/material";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import type { Task } from "../../../shared/channels.ts";
 import { call } from "../bridge.ts";
@@ -92,9 +93,18 @@ export function TaskChips({
 
 /**
  * Markdown with raw HTML off. A link opens in the default browser (https only). `size` (px) sets
- * the text size of a proposal; the headings then scale with it.
+ * the text size of a proposal; the headings then scale with it. `breaks`: each new line is a line
+ * break, as in a chat message of Mattermost.
  */
-export function MarkdownText({ text, size }: { text: string; size?: number }) {
+export function MarkdownText({
+  text,
+  size,
+  breaks = false,
+}: {
+  text: string;
+  size?: number;
+  breaks?: boolean;
+}) {
   return (
     <Box
       sx={{
@@ -128,7 +138,7 @@ export function MarkdownText({ text, size }: { text: string; size?: number }) {
       }}
     >
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={breaks ? [remarkGfm, remarkBreaks] : [remarkGfm]}
         components={{
           a: ({ href, children }) => (
             <a

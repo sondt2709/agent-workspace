@@ -74,10 +74,17 @@ export async function configureSource(
       throw invalid(`${collector} is a phone. Select a computer as the collecting device.`);
     }
   }
+  const known = (project: string) => {
+    if (!view.projects.some((p) => p.slug === project)) throw invalid(`No project ${project}`);
+  };
   for (const conversation of (input.conversations ?? []) as { projects?: string[] }[]) {
-    for (const project of conversation.projects ?? []) {
-      if (!view.projects.some((p) => p.slug === project)) throw invalid(`No project ${project}`);
-    }
+    for (const project of conversation.projects ?? []) known(project);
+  }
+  const seen = new Set<string>();
+  for (const p of (input.projects ?? []) as { project: string }[]) {
+    known(p.project);
+    if (seen.has(p.project)) throw invalid(`The project ${p.project} is in the list twice`);
+    seen.add(p.project);
   }
   await writeEvent(
     service,
@@ -85,7 +92,10 @@ export async function configureSource(
     { ...input, source: id, kind: input.kind ?? "mattermost" },
     person(service),
   );
-  return getSource(service, id);
+  // A removed source is not in `listSources`: give the view that was just written.
+  const written = service.view.sources.find((s) => s.source === id);
+  if (!written) throw notFound(`Source ${id}`);
+  return written;
 }
 
 /** "Run now": the collecting device reads and sends at once (`inbox.run_requested`). */

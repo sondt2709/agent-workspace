@@ -54,9 +54,16 @@ function buildApp(daemon: Daemon, log: Logger): { app: FastifyInstance; close():
   const cache = new RetryCache(daemon.clock);
   const handler = createMcpHandler(
     (context) => {
-      const extra = context.authInfo?.extra as { session?: string; triage?: string } | undefined;
-      if (extra?.triage) {
-        return buildTriageMcpServer({ daemon, workspace: extra.triage, log, cache });
+      const extra = context.authInfo?.extra as
+        { session?: string; triage?: string; inbox?: string } | undefined;
+      if (extra?.triage && extra.inbox) {
+        return buildTriageMcpServer({
+          daemon,
+          workspace: extra.triage,
+          key: extra.inbox,
+          log,
+          cache,
+        });
       }
       const session = extra?.session;
       if (!session) throw new Error("An MCP request with no session reached the factory");
@@ -89,7 +96,7 @@ function buildApp(daemon: Daemon, log: Logger): { app: FastifyInstance; close():
             token: "triage",
             clientId: triage.session,
             scopes: [],
-            extra: { triage: triage.workspace },
+            extra: { triage: triage.workspace, inbox: triage.key },
           };
     reply.hijack();
     await node(Object.assign(request.raw, { auth }), reply.raw, request.body);

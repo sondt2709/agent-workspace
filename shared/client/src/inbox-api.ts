@@ -1,7 +1,9 @@
 // The inbox and source routes of the local API (openspec inbox-mattermost, spec local-api "Inbox
 // routes"): the request and reply schemas, and the client. awd checks each request with these
 // schemas and generates contracts/openapi.yaml from them. Each route is a person route.
+import type { NoProjectInbox, ProjectInbox } from "@aw/schema";
 import { z } from "zod";
+import { inboxPlan } from "./inbox-plan.ts";
 import type { AwClient } from "./index.ts";
 
 const selector = z.string().min(1).max(128);
@@ -16,6 +18,33 @@ const entry = z
 const category = z.enum(["action", "question", "info"]);
 const readLevel = z.enum(["all", "tagged", "off"]);
 const channelMode = z.enum(["selected", "all"]);
+const conversationKind = z.enum(["direct", "group", "channel"]);
+const sessionBody = z.object({
+  every_min: z.int().min(1).max(1440),
+  days: z.array(z.int().min(1).max(7)).max(7),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  instruction: z.string().max(8000),
+  paused: z.boolean(),
+});
+const topicBody = z.object({
+  id: slug,
+  name: z.string().min(1).max(100),
+  projects: z.array(slug).max(20),
+  channels: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        name: z.string().min(1).max(200),
+        kind: conversationKind,
+        read: z.enum(["all", "tagged"]),
+      }),
+    )
+    .max(500),
+  direct: z.boolean(),
+  mentions: z.boolean(),
+  session: sessionBody,
+});
 
 // ---- Inputs -------------------------------------------------------------------------------
 
@@ -84,6 +113,8 @@ export const sourceBody = z
       })
       .optional(),
     removed: z.boolean().optional(),
+    /** The topics of the Inbox (openspec inbox-topics). */
+    topics: z.array(topicBody).max(200).optional(),
   })
   .strict();
 
@@ -178,6 +209,11 @@ export const sourceView = z
       paused: z.boolean(),
     }),
     removed: z.boolean(),
+    /** Missing in an older configuration: `inboxPlan` gives the topics. */
+    topics: z.array(z.looseObject(topicBody.shape)).optional(),
+    /** The form of an earlier build: only `inboxPlan` reads it. */
+    projects: z.array(z.looseObject({ project: z.string() })).optional(),
+    no_project: z.looseObject({ direct: z.boolean() }).optional(),
     configured: ref,
     run_requested: ref.nullable(),
   })
@@ -197,6 +233,17 @@ export const sourceStatus = z
         waiting: z.number(),
         triage: z.string(),
         error: z.string().nullable(),
+        /** The state of the session of each topic (openspec inbox-topics). */
+        sessions: z
+          .array(
+            z.looseObject({
+              topic: z.string(),
+              state: z.string(),
+              waiting: z.number(),
+              last_batch_at: z.string().nullable(),
+            }),
+          )
+          .optional(),
       })
       .nullable(),
     /** The account of the token: only when this device tests the connection. */
@@ -245,6 +292,18 @@ export function sourceInputOf(source: InboxSource): SourceInput {
     })),
     triage: { ...source.triage },
     removed: source.removed,
+    // Each save writes the topics (openspec inbox-topics, design 2).
+    topics: inboxPlan({
+      conversations: source.conversations.map((c) => ({
+        ...c,
+        kind: c.kind as "direct" | "group" | "channel",
+      })),
+      channels: source.channels,
+      triage: source.triage,
+      topics: source.topics,
+      projects: source.projects as ProjectInbox[] | undefined,
+      no_project: source.no_project as NoProjectInbox | undefined,
+    }).topics,
   };
 }
 

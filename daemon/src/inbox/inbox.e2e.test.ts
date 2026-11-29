@@ -20,7 +20,7 @@ async function dump(d: SessionTestDaemon): Promise<string> {
   const screen = await d.host
     .list()
     .then(async (panes) => {
-      const pane = panes.find((p) => p.name === "aw-triage");
+      const pane = panes.find((p) => p.name.startsWith("aw-inbox-"));
       return pane
         ? d.host.capture({ host: "tmux", ...pane, pgid: pane.pid }, 40)
         : "no triage pane";
@@ -33,8 +33,10 @@ async function dump(d: SessionTestDaemon): Promise<string> {
       (l) => /inbox|triage|source|mcp/i.test(l) && !/incoming request|request completed/.test(l),
     )
     .slice(-30);
-  const parsed = JSON.parse(state === "-" ? "{}" : state) as { triage_session?: string };
-  const session = parsed.triage_session;
+  const parsed = JSON.parse(state === "-" ? "{}" : state) as {
+    sessions?: Record<string, { triage_session: string | null }>;
+  };
+  const session = Object.values(parsed.sessions ?? {})[0]?.triage_session;
   const token = session
     ? (
         await readFile(join(d.home, "sessions", session, "mcp-token"), "utf8").catch(() => "-")
@@ -68,9 +70,19 @@ async function setup(source: FakeSource): Promise<SessionTestDaemon> {
   return d;
 }
 
+/** A started session with no schedule limits. */
+const SESSION = {
+  every_min: 15,
+  days: [],
+  from: null,
+  to: null,
+  instruction: "",
+  paused: false,
+};
 async function configure(d: SessionTestDaemon): Promise<void> {
-  // One write with the read levels: ~billing all (project billing-api), ~random off, the DM the
-  // default. A first read before the levels would move the cursor past the messages.
+  // One write with the topics (openspec inbox-topics): ~billing all in the topic Billing of the
+  // project billing-api, the direct messages in the topic Direct messages, ~random in no topic. A
+  // first read before the topics would move the cursor past the messages.
   const service = d.server.daemon.workspace("acme");
   const { configureSource } = await import("./service.ts");
   await configureSource(service, "mattermost", {
@@ -78,15 +90,25 @@ async function configure(d: SessionTestDaemon): Promise<void> {
     server_url: "https://chat.example.com",
     credential: "mattermost-alex",
     collector: "macbook-pro",
-    conversations: [
+    topics: [
       {
-        id: "ch-billing",
-        name: "~billing",
-        kind: "channel",
-        read: "all",
+        id: "billing",
+        name: "Billing",
         projects: ["billing-api"],
+        channels: [{ id: "ch-billing", name: "~billing", kind: "channel", read: "all" }],
+        direct: false,
+        mentions: false,
+        session: SESSION,
       },
-      { id: "ch-random", name: "~random", kind: "channel", read: "off", projects: [] },
+      {
+        id: "direct",
+        name: "Direct messages",
+        projects: [],
+        channels: [],
+        direct: true,
+        mentions: false,
+        session: SESSION,
+      },
     ],
   });
   // The CLI shows the source.
@@ -147,15 +169,32 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     expect(billing.project).toBe("billing-api");
     expect(dm.category).toBe("question");
     expect(dm.project).toBeNull();
-    // The triage token sees only the triage tools (spec mcp-server "Triage token and tools").
+    // Each card came from its own session (spec inbox-triage "Batches").
     const { readFile } = await import("node:fs/promises");
     const { join } = await import("node:path");
     const id = awd.server.daemon.workspace("acme").id;
-    const state = JSON.parse(await readFile(join(awd.home, "inbox", id, "state.json"), "utf8")) as {
-      triage_session: string;
+    type State = {
+      sessions: Record<string, { triage_session: string }>;
+      card_sessions: Record<string, string>;
     };
+    const read = async () =>
+      JSON.parse(await readFile(join(awd!.home, "inbox", id, "state.json"), "utf8")) as State;
+    // The session of a card is saved just after the card: wait for both.
+    await until(awd, async () => {
+      const known = (await read()).card_sessions;
+      return known[billing.card] !== undefined && known[dm.card] !== undefined;
+    });
+    const state = await read();
+    expect(state.card_sessions[billing.card]).toBe("billing");
+    expect(state.card_sessions[dm.card]).toBe("direct");
+    const sessionIds = Object.values(state.sessions).map((s) => s.triage_session);
+    expect(new Set(sessionIds).size).toBe(2);
+    // The triage token sees only the triage tools (spec mcp-server "Triage token and tools").
     const token = (
-      await readFile(join(awd.home, "sessions", state.triage_session, "mcp-token"), "utf8")
+      await readFile(
+        join(awd.home, "sessions", state.sessions.billing!.triage_session, "mcp-token"),
+        "utf8",
+      )
     ).trim();
     const client = new Client({ name: "inbox-e2e", version: "0.0.0" });
     await client.connect(
@@ -182,7 +221,7 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
       await client.close();
     }
 
-    // ~random is off, and a message older than 1 day is not read.
+    // ~random is in no topic, and a message older than 1 day is not read.
     expect(all.flatMap((c) => c.messages.map((m) => m.id))).not.toContain("m4");
     expect(all.flatMap((c) => c.messages.map((m) => m.id))).not.toContain("old");
 
@@ -272,9 +311,15 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     expect(made.key).toMatch(/^[A-Z]+-\d+$/);
     const task = await awd.client.task("acme", made.task);
     expect(task.links).toContain(`inbox:${card}`);
+
+    // Remove the source (spec inbox-sources "Remove a source"): the card stays.
+    const removed = await awd.aw(["source", "remove"]);
+    expect(removed.code, removed.stderr).toBe(0);
+    expect((await awd.aw(["source", "show"])).stdout).toContain("No source");
+    expect((await inbox.cards("acme", { state: "all" })).map((c) => c.card)).toContain(card);
   }, 120_000);
 
-  it("reads the last day again when the read level of a conversation changes", async () => {
+  it("reads the last day again when the read level of a channel in a topic changes", async () => {
     const source = new FakeSource();
     source.add({
       id: "b1",
@@ -292,15 +337,26 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     });
     awd = await setup(source);
     const service = awd.server.daemon.workspace("acme");
-    const { configureSource, getSource } = await import("./service.ts");
-    // First the channel mode "all": ~billing has the level "tagged", so only b2 passes.
-    await configureSource(service, "mattermost", {
+    const { configureSource } = await import("./service.ts");
+    const plan = (read: "all" | "tagged") => ({
       name: "Mattermost",
       server_url: "https://chat.example.com",
       credential: "mattermost-alex",
       collector: "macbook-pro",
-      channels: "all",
+      topics: [
+        {
+          id: "billing",
+          name: "Billing",
+          projects: ["billing-api"],
+          channels: [{ id: "ch-billing", name: "~billing", kind: "channel" as const, read }],
+          direct: false,
+          mentions: false,
+          session: SESSION,
+        },
+      ],
     });
+    // First ~billing has the level "tagged" in Billing, so only b2 passes.
+    await configureSource(service, "mattermost", plan("tagged"));
     await awd.aw(["inbox", "run"]);
     const ids = async () =>
       (await new InboxClient(awd!.client).cards("acme", { state: "all" })).flatMap((c) =>
@@ -309,17 +365,7 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     await until(awd, async () => (await ids()).includes("b2"));
     expect(await ids()).not.toContain("b1");
     // Then "all": the collector reads the last day of ~billing again and finds b1, once.
-    const current = getSource(service, "mattermost");
-    await configureSource(service, "mattermost", {
-      name: current.name,
-      server_url: current.server_url,
-      credential: current.credential,
-      collector: current.collector,
-      channels: current.channels,
-      conversations: [
-        { id: "ch-billing", name: "~billing", kind: "channel", read: "all", projects: [] },
-      ],
-    });
+    await configureSource(service, "mattermost", plan("all"));
     await awd.aw(["inbox", "run"]);
     await until(awd, async () => (await ids()).includes("b1"));
     expect((await ids()).filter((id) => id === "b2")).toHaveLength(1);

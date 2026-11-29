@@ -30,7 +30,7 @@ The collecting awd SHALL read the source every `read_every_s` seconds (default 6
 - **THEN** only "@alex can you review #42?" goes to the next batch
 
 #### Scenario: Selected channels only
-- **WHEN** the channel mode is `selected`, `~api-team` has the level `tagged`, `~random` has no level, and Carson sends a direct message
+- **WHEN** the channel mode is `selected`, `~api-team` has the level `tagged`, `~random` has no level, and Sam sends a direct message
 - **THEN** the collector reads `~api-team` and the direct message, and does not read `~random`
 
 #### Scenario: A new read level

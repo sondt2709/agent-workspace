@@ -1,5 +1,6 @@
-// The Inbox of this device (openspec inbox-mattermost): one collector for each open workspace whose
-// source names this device, the loop that runs them, and the tokens of the triage sessions.
+// The Inbox of this device (openspec inbox-mattermost, inbox-project-sessions): one collector for
+// each open workspace whose source names this device, the loop that runs them, and the tokens of
+// the Inbox sessions.
 import type { CardView, Clock, SourceView } from "@aw/core";
 import type { Source } from "@aw/plugin-api";
 import type { HealthInbox } from "@aw/schema";
@@ -8,6 +9,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "../log.ts";
 import { SessionTokens } from "../mcp/tokens.ts";
+import { readBindings } from "../service/setup.ts";
 import type { WorkspaceService } from "../service/workspace.ts";
 import type { SessionTools } from "../sessions/manager.ts";
 import type { Settings } from "../settings.ts";
@@ -35,7 +37,6 @@ export interface InboxManagerOptions {
 interface Entry {
   service: WorkspaceService;
   collector: Collector;
-  triage: TriageSession | null;
 }
 
 export class InboxManager {
@@ -61,7 +62,7 @@ export class InboxManager {
     if (this.#entries.has(service.id)) return;
     const stateDir = this.#stateDir(service.id);
     await mkdir(stateDir, { recursive: true, mode: 0o700 });
-    const entry: Entry = { service, triage: null, collector: null as unknown as Collector };
+    const entry: Entry = { service, collector: null as unknown as Collector };
     entry.collector = new Collector({
       service,
       clock: this.#o.clock,
@@ -73,28 +74,36 @@ export class InboxManager {
           ? this.#o.openSource(source, token)
           : new MattermostSource({ url: source.server_url, token });
       },
-      triage: (session, source) => {
-        const triage = new TriageSession({
+      triage: (id, session) =>
+        new TriageSession({
           settings: this.#o.settings,
-          log: this.#o.log.child({ module: "triage", workspace: service.id }),
+          log: this.#o.log.child({ module: "triage", workspace: service.id, session: session.key }),
           tools: this.#o.tools,
           tokens: this.tokens,
           workspace: service.id,
           stateDir,
           knowledgeDir: join(service.root, "knowledge"),
-          session,
-          model: source.triage.model,
-          instruction: source.triage.instruction,
-        });
-        entry.triage = triage;
-        return triage;
-      },
+          // The checkouts of the projects of the topic in bindings.yaml of this device (design 6).
+          checkouts: async () => {
+            if (session.topic.projects.length === 0) return [];
+            const bindings = await readBindings(service).catch(() => null);
+            return (bindings?.checkouts ?? [])
+              .filter((c) => session.topic.projects.includes(c.project))
+              .map((c) => c.path);
+          },
+          session: id,
+          key: session.key,
+          topic: session.topic.name,
+          projects: session.topic.projects,
+          model: this.#o.settings.sessions.claudeModel,
+          instruction: session.topic.session.instruction,
+        }),
       ...(this.#o.push ? { pushHigh: (card) => this.#o.push!(service, card) } : {}),
     });
     this.#entries.set(service.id, entry);
-    // A triage session that an earlier awd started keeps its token.
-    const state = await entry.collector.load();
-    if (state.triage_session) await this.tokens.load(state.triage_session);
+    // The sessions that an earlier awd started keep their tokens.
+    await entry.collector.load();
+    for (const id of entry.collector.sessionIds()) await this.tokens.load(id);
   }
 
   /** Starts the loop. */
@@ -130,12 +139,16 @@ export class InboxManager {
     this.#wake?.();
   }
 
-  /** The triage session of a token: its workspace and its session id, or null. */
-  triageOf(token: string): { workspace: string; session: string } | null {
+  /**
+   * The Inbox session of a token: its workspace, its Claude session id and its key (a project, or
+   * `_none`), or null.
+   */
+  triageOf(token: string): { workspace: string; session: string; key: string } | null {
     const session = this.tokens.session(token);
     if (session === null) return null;
     for (const [workspace, entry] of this.#entries) {
-      if (entry.collector.state?.triage_session === session) return { workspace, session };
+      const key = entry.collector.sessionOf(session);
+      if (key !== null) return { workspace, session, key };
     }
     return null;
   }

@@ -297,6 +297,12 @@ export function sessionSettings(input: SessionSettingsInput): string {
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
+/**
+ * The model of a session of untrusted input (an Inbox session) when AW gives none: a small, fast
+ * model. The plugin selects it, so the app names no model (openspec inbox-topics, design 5).
+ */
+export const UNTRUSTED_MODEL = "haiku";
+
 /** The built-in tools of a session of untrusted input. */
 export const UNTRUSTED_BUILT_IN_TOOLS = "Read,Glob,Grep,ToolSearch,WaitForMcpServers";
 
@@ -337,7 +343,8 @@ function untrustedArgs(
     "project",
     "--permission-mode",
     "dontAsk",
-    ...(input.model ? ["--model", input.model] : []),
+    "--model",
+    input.model ?? UNTRUSTED_MODEL,
     "--strict-mcp-config",
     "--mcp-config",
     untrusted.mcpConfigFile,
