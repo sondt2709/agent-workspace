@@ -32,12 +32,16 @@ describe.skipIf(!TEST_TMUX)("a moved workspace folder with a running session", (
     const session = d.session(task.id);
     const setup = new SetupClient(d.client);
 
-    // Move folder refuses while the session runs, and names it.
+    // Move refuses while the session runs, and names it by task.
     const refused = await setup
       .moveWorkspace("acme", { parent: join(d.userHome, "Work") })
-      .catch((e: unknown) => e as Error & { details?: { sessions?: string[] } });
-    expect((refused as Error).message).toContain("session(s) of the workspace run");
-    expect((refused as { details?: { sessions?: string[] } }).details?.sessions).toEqual([session]);
+      .catch((e: unknown) => e as Error & { details?: { sessions?: unknown[] } });
+    expect((refused as Error).message).toContain(
+      `Sessions of the workspace run on this device: ${task.key}.`,
+    );
+    expect((refused as { details?: { sessions?: unknown[] } }).details?.sessions).toEqual([
+      { id: session, task: task.id, key: task.key, title: task.title },
+    ]);
 
     // A plain move: the state folder missing, and the session still runs in tmux.
     const moved = join(d.userHome, "Work", "acme");
@@ -68,5 +72,23 @@ describe.skipIf(!TEST_TMUX)("a moved workspace folder with a running session", (
     expect((await d.rows(task.id)).filter((r) => r.type === "session.started")).toHaveLength(1);
     // close() removes d.folder: the workspace is in `moved` now.
     back = () => rename(moved, d.folder).catch(() => undefined);
+  }, 90_000);
+
+  it("stops the running sessions and moves, with stop_sessions", async () => {
+    const d = await startSessionDaemon();
+    awd = d;
+    const task = await d.createTask("ask Which limit per client? | 100/min|1000/min");
+    await d.waitRow(task.id, (r) => r.type === "gate.opened" && data(r).kind === "question");
+    const session = d.session(task.id);
+    const to = join(d.userHome, "Work", "acme");
+    const reply = await new SetupClient(d.client).moveWorkspace("acme", {
+      path: to,
+      stop_sessions: true,
+    });
+    back = () => rename(to, d.folder).catch(() => undefined);
+    expect(reply.workspace).toMatchObject({ path: to, ready: true });
+    const info = d.server.daemon.sessions!.list().find((s) => s.id === session);
+    expect(info?.state).not.toBe("running");
+    await d.waitRow(task.id, (r) => r.type === "session.ended");
   }, 90_000);
 });

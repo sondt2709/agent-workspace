@@ -8,7 +8,7 @@ A person cannot move a workspace folder. `aw workspace init <new path>` refuses 
 - A workspace with a folder that is not valid gets the state "folder missing". awd writes no file in it, pauses its 3 engine folders, and stops its session manager. The sessions continue in tmux. awd checks the folder again every 30 s, so a disk that the person mounts again opens the workspace.
 - The files layer of `shared/core` refuses a write when the workspace root has no `tasks/workspace.yaml`. So no writer can create a stub workspace.
 - New action "Change folder": the person gives the folder where the files are now. awd checks that it is the folder of the same workspace, and registers it. awd changes the engine folder paths in place and opens the workspace. AW moves no file.
-- New action "Move folder": AW moves the files of a valid workspace to a new folder, on the same disk or on another disk. awd refuses when sessions of the workspace run. A journal lets the next start finish or roll back an interrupted move.
+- New action "Move folder": AW moves the files of a valid workspace to a new folder, on the same disk or on another disk. When sessions of the workspace run, the person sees them by task and can stop them and move with one action. A journal lets the next start finish or roll back an interrupted move.
 - "Remove from this device" also works in the state "folder missing".
 - CLI: `aw workspace move <path>` or `--in <location>`, and `aw workspace set-folder <path>`. `aw status` shows the state with the 2 commands.
 - API: `POST /v1/workspaces/{ws}/move` and `PUT /v1/workspaces/{ws}/folder`. The workspace summary gets `folder_problem`.

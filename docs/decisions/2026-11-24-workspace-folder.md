@@ -35,7 +35,7 @@ Accepted by the product owner. It replaces the first item of "Not in scope".
 2. A folder that is not valid gives the state "folder missing" (`folder_problem` in the summary). awd writes no file in it, pauses its 3 engine folders and stops its session manager. The sessions continue in tmux.
 3. The files layer refuses each write of an open workspace when the root has no `tasks/workspace.yaml` (`RootMissingError`). So no writer makes a stub workspace at the old path.
 4. "Change folder" (`aw workspace set-folder <path>`, `PUT /v1/workspaces/{ws}/folder`) registers the folder where the files are now. AW moves no file.
-5. "Move folder" (`aw workspace move <path> | --in <location>`, `POST /v1/workspaces/{ws}/move`) moves the files, also to another disk. It refuses while sessions of the workspace run. The journal `~/.aw/moves/<id>.json` lets the next start finish or roll back a move.
+5. "Move folder" (`aw workspace move <path> | --in <location>`, `POST /v1/workspaces/{ws}/move`) moves the files, also to another disk. While sessions of the workspace run, it names them and stops them only when the person says so (`--stop-sessions`, "Stop sessions and move"). The journal `~/.aw/moves/<id>.json` lets the next start finish or roll back a move.
 6. Both change the engine folder paths in place, with the same folder ids, so the engine keeps its index and a peer gets no delete.
 
 Reason: a plain `mv` made awd write a stub workspace at the old path, and at the next start an empty workspace. With a peer, the engine could send a delete for each file.

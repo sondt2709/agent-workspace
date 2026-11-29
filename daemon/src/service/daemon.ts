@@ -930,7 +930,12 @@ export class Daemon {
    */
   moveWorkspace(
     selector: string,
-    input: { path?: string | undefined; parent?: string | undefined },
+    input: {
+      path?: string | undefined;
+      parent?: string | undefined;
+      /** Stop the running sessions of the workspace on this device first. */
+      stop_sessions?: boolean | undefined;
+    },
   ): Promise<{
     workspace: ReturnType<WorkspaceService["summary"]>;
     message: string;
@@ -986,14 +991,39 @@ export class Daemon {
         throw new ServiceError("conflict", `${to} is inside the workspace folder ${from}`);
       }
       await checkFolderSafety(to, context, id);
+      // The running sessions: the person sees them by task and stops them with the move
+      // (`stop_sessions`), or the move does not start.
+      const sessions = this.#runningSessions(slot);
+      if (sessions.length > 0 && input.stop_sessions !== true) {
+        throw new ServiceError(
+          "conflict",
+          `Sessions of the workspace run on this device: ${sessions.map((s) => s.key ?? s.task).join(", ")}. Stop them to move the folder.`,
+          { sessions },
+        );
+      }
+      for (const session of sessions) {
+        await this.sessions?.stopSession(session.id).catch((error: unknown) => {
+          throw new ServiceError(
+            "conflict",
+            `The session of ${session.key ?? session.task} did not stop: ${(error as Error).message}`,
+          );
+        });
+      }
       // The manager stops first: a session start in its queue ends before the check.
       const running = (await this.sessions?.detach(id)) ?? [];
       if (running.length > 0) {
         await this.sessions?.attach(slot.service);
         throw new ServiceError(
           "conflict",
-          `${running.length} session(s) of the workspace run on this device. Stop them with 'aw session stop <id>' first.`,
-          { sessions: running },
+          `A session of the workspace started on this device during the move. Try the move again.`,
+          {
+            sessions: running.map((session) => ({
+              id: session,
+              task: null,
+              key: null,
+              title: null,
+            })),
+          },
         );
       }
       slot.error = "The workspace folder moves now";
@@ -1029,6 +1059,27 @@ export class Daemon {
         folder_note: note,
       };
     });
+  }
+
+  /** The running sessions of a workspace on this device, with the task key and title. */
+  #runningSessions(slot: WorkspaceSlot): {
+    id: string;
+    task: string;
+    key: string | null;
+    title: string | null;
+  }[] {
+    const tasks = slot.error === null ? slot.service.view.tasks : [];
+    return (this.sessions?.list() ?? [])
+      .filter((s) => s.workspace === slot.entry.id && s.state === "running")
+      .map((s) => {
+        const task = tasks.find((t) => t.id === s.task);
+        return {
+          id: s.id,
+          task: s.task,
+          key: task?.key ?? s.key ?? null,
+          title: task?.title ?? null,
+        };
+      });
   }
 
   /**

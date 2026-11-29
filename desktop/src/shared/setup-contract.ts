@@ -94,7 +94,13 @@ export const setupCalls = [
   ),
   call(
     "moveWorkspace",
-    z.object({ ws: id, parent: z.string().min(1).max(4096).startsWith("/") }).strict(),
+    z
+      .object({
+        ws: id,
+        parent: z.string().min(1).max(4096).startsWith("/"),
+        stop_sessions: z.boolean().optional(),
+      })
+      .strict(),
   ),
   call(
     "addProject",

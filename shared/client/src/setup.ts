@@ -130,6 +130,12 @@ export const moveWorkspaceBody = z
       .describe(
         "The location that holds the new folder: <parent>/<name>, or <name>-aw1 when that name is in use",
       ),
+    stop_sessions: z
+      .boolean()
+      .optional()
+      .describe(
+        "Stop the running sessions of the workspace on this device first. Without it, a running session gives 409 with details.sessions",
+      ),
   })
   .meta({ id: "MoveWorkspace" });
 

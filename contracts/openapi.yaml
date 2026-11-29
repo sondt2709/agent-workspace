@@ -183,6 +183,10 @@ components:
             <name>-aw1 when that name is in use"
           type: string
           minLength: 1
+        stop_sessions:
+          description: Stop the running sessions of the workspace on this device first.
+            Without it, a running session gives 409 with details.sessions
+          type: boolean
     AskReply:
       type: object
       properties:
@@ -3111,6 +3115,10 @@ components:
             <name>-aw1 when that name is in use"
           type: string
           minLength: 1
+        stop_sessions:
+          description: Stop the running sessions of the workspace on this device first.
+            Without it, a running session gives 409 with details.sessions
+          type: boolean
       additionalProperties: false
     WorkspaceFolder:
       type: object

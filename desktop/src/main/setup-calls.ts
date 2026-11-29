@@ -42,7 +42,10 @@ export function runSetupCall(request: SetupCallRequest, setup: SetupCallClient):
     case "setWorkspaceFolder":
       return setup.setWorkspaceFolder(request.args.ws, { path: request.args.path });
     case "moveWorkspace":
-      return setup.moveWorkspace(request.args.ws, { parent: request.args.parent });
+      return setup.moveWorkspace(request.args.ws, {
+        parent: request.args.parent,
+        ...(request.args.stop_sessions ? { stop_sessions: true } : {}),
+      });
     case "addProject":
       return setup.addProject(request.args.ws, request.args.body);
     case "editProject":

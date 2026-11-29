@@ -18,7 +18,7 @@ Evidence of the current behavior is on `main` at `01a8c0b1`: a plain `mv`, then 
 
 **Non-Goals:**
 - No move on the phone. Its folders are in app storage.
-- No move while sessions of the workspace run.
+- No move while sessions of the workspace run: the person stops them first, in the same dialog.
 - No change of the folder of another device. The path is local to each device.
 
 ## Decisions
@@ -42,7 +42,7 @@ Evidence of the current behavior is on `main` at `01a8c0b1`: a plain `mv`, then 
    awd moves no file.
 5. **Move folder (`POST /v1/workspaces/{ws}/move {path} | {parent}`, `aw workspace move <path> | --in <location>`).** It runs in the init queue, with these steps:
    1. awd chooses the target with the folder rule. `parent` uses `chooseWorkspaceFolder` with `match: {id}`. `path` must be missing or empty. Then `checkFolderSafety(target, own: id)`.
-   2. It refuses with running sessions (`sessions.detach`), as `removeWorkspace` does (409 with the session ids).
+   2. With running sessions and no `stop_sessions`, it refuses: 409 with the task keys in the message and `details.sessions` (`id`, `task`, `key`, `title`). The desktop lists them and offers "Stop sessions and move" (the human chose this over a move with running sessions, after "Stop them with 'aw session stop <id>'" was not friendly). With `stop_sessions: true`, awd stops them first. `sessions.detach` stays as a backstop for a session that starts during the move.
    3. It writes `~/.aw/moves/<id>.json {id, from, to, step}`. The folder `~/.aw/journal/` is the write journal of the engine, so the move journal has its own folder.
    4. It pauses the engine folders and closes the service. A paused folder gets no `.stignore` write, because the engine creates the folder path to write it.
    5. It moves the folder. First awd tries `rename(from, to)`. On `EXDEV` (another disk), it uses `fs.cp(from, <to>.aw-moving, {recursive, preserveTimestamps, errorOnExist})`. Then it compares the list of files and their sizes, renames `<to>.aw-moving` to `to`, and removes `from`.

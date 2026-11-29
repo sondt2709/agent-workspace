@@ -172,6 +172,16 @@ export interface SetWorkspaceFolderInput {
 export interface MoveWorkspaceInput {
   path?: string;
   parent?: string;
+  /** Stop the running sessions of the workspace on this device first. */
+  stop_sessions?: boolean;
+}
+
+/** `details.sessions` of the 409 of a move while sessions run (openspec workspace-move). */
+export interface MoveSessionView {
+  id: string;
+  task: string | null;
+  key: string | null;
+  title: string | null;
 }
 
 export interface BindingCheckout {

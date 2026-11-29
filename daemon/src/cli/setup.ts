@@ -183,7 +183,8 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
       "--in <folder>",
       "the location that holds the new folder: <folder>/<name>, or <name>-aw1 when that name is in use",
     )
-    .action(async (path: string | undefined, options: { in?: string }) => {
+    .option("--stop-sessions", "stop the running sessions of the workspace on this device first")
+    .action(async (path: string | undefined, options: { in?: string; stopSessions?: boolean }) => {
       if ((path === undefined) === (options.in === undefined)) {
         throw ctx.inputError("Give a path or --in <folder>, not both and not neither");
       }
@@ -191,7 +192,10 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
         path !== undefined
           ? { path: ctx.resolvePath(path) }
           : { parent: ctx.resolvePath(options.in!) };
-      const reply = await setup.moveWorkspace(wsName(), body);
+      const reply = await setup.moveWorkspace(wsName(), {
+        ...body,
+        ...(options.stopSessions ? { stop_sessions: true } : {}),
+      });
       print(reply, () => [reply.message, reply.folder_note].filter(Boolean).join("\n"));
     });
   workspace

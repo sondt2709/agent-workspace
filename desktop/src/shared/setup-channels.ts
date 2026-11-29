@@ -31,7 +31,10 @@ export interface SetupCallMap {
   /** "Change folder" (openspec workspace-move). */
   setWorkspaceFolder: { args: Ws & { path: string }; result: WorkspaceFolderReply };
   /** "Move folder" (openspec workspace-move): a location. */
-  moveWorkspace: { args: Ws & { parent: string }; result: WorkspaceFolderReply };
+  moveWorkspace: {
+    args: Ws & { parent: string; stop_sessions?: boolean };
+    result: WorkspaceFolderReply;
+  };
   addProject: { args: Ws & { body: AddProjectInput }; result: Project };
   editProject: { args: Ws & { project: string; body: EditProjectInput }; result: Project };
   projectRemoval: { args: Ws & { project: string }; result: ProjectRemovalView };

@@ -46,7 +46,7 @@ When the folder check finds a problem, awd SHALL stop the session manager of the
 - **THEN** the session manager adopts the same session, and an answer to its open gate reaches the agent
 
 ### Requirement: Move folder
-`POST /v1/workspaces/{ws}/move` with `path` (the new workspace folder) or `parent` (a location) and `aw workspace move <path>` or `aw workspace move --in <location>` SHALL move the files of a valid workspace. With `parent`, awd SHALL choose the folder with the folder rule and `match: {id}`. With `path`, the folder SHALL be missing or empty. The target SHALL pass the safety checks. awd SHALL refuse with 409 `conflict` and the session ids when sessions of the workspace run on this device. awd SHALL pause the engine folders, close the workspace, then rename the folder. On another file system, awd SHALL copy it to `<target>.aw-moving` with the file times kept, check the list of files and their sizes, rename the copy to the target, and remove the old folder. Then awd SHALL write the new path, change the engine folder paths in place, resume them and open the workspace. The reply SHALL name the new folder. A failed copy SHALL remove `<target>.aw-moving`, keep the old folder registered and return the error.
+`POST /v1/workspaces/{ws}/move` with `path` (the new workspace folder) or `parent` (a location) and `aw workspace move <path>` or `aw workspace move --in <location>` SHALL move the files of a valid workspace. With `parent`, awd SHALL choose the folder with the folder rule and `match: {id}`. With `path`, the folder SHALL be missing or empty. The target SHALL pass the safety checks. When sessions of the workspace run on this device and `stop_sessions` (`--stop-sessions`) is not true, awd SHALL refuse with 409 `conflict`, a message that names the task keys, and `details.sessions` (`id`, `task`, `key`, `title` of each session). With `stop_sessions: true`, awd SHALL stop these sessions first, then move. awd SHALL pause the engine folders, close the workspace, then rename the folder. On another file system, awd SHALL copy it to `<target>.aw-moving` with the file times kept, check the list of files and their sizes, rename the copy to the target, and remove the old folder. Then awd SHALL write the new path, change the engine folder paths in place, resume them and open the workspace. The reply SHALL name the new folder. A failed copy SHALL remove `<target>.aw-moving`, keep the old folder registered and return the error.
 
 #### Scenario: Move on the same disk
 - **WHEN** the person runs `aw workspace move --in ~/Work` for the workspace at `~/AW/Personal`
@@ -57,8 +57,12 @@ When the folder check finds a problem, awd SHALL stop the session manager of the
 - **THEN** the files are in the new folder with the same sizes and times, the old folder is gone, and a peer gets no delete and no conflict copy
 
 #### Scenario: Sessions run
-- **WHEN** a session of the workspace runs on this device, and the person runs `aw workspace move ~/Work/Personal`
-- **THEN** awd answers 409 with the session id, and no file moves
+- **WHEN** a session of AW-3 runs on this device, and the person runs `aw workspace move ~/Work/Personal`
+- **THEN** awd answers 409 with "Sessions of the workspace run on this device: AW-3." and the session in `details.sessions`, and no file moves
+
+#### Scenario: Stop the sessions and move
+- **WHEN** a session of AW-3 runs on this device, and the person runs `aw workspace move ~/Work/Personal --stop-sessions`
+- **THEN** awd stops the session of AW-3, and moves the folder
 
 #### Scenario: Interrupted move
 - **WHEN** awd stops during the copy, and awd starts again

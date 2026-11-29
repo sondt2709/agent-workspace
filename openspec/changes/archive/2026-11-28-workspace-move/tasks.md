@@ -35,6 +35,7 @@
 - [x] 6.2 Add the page "The folder of <name> is missing" with "Change folder…" and "Remove from this device…", and the warning icon in the switcher. Add tests.
 - [x] 6.3 Add "Move folder…" to the switcher, with the Location field, the picker, the result and the session error. Add tests.
 - [x] 6.4 Move the folder actions to Settings, "Workspaces on this computer": "Move…", or "Change folder…" for a missing folder. Remove "Move folder…" from the switcher. Add tests.
+- [x] 6.5 List the running sessions in the move dialog, with "Stop sessions and move" (`stop_sessions`, `--stop-sessions`). No CLI command in the app. Add tests.
 
 ## 7. Documents
 

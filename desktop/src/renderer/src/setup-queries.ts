@@ -59,7 +59,7 @@ export const useSetWorkspaceFolder = () =>
 /** "Move folder" (openspec workspace-move): AW moves the files into the location. */
 export const useMoveWorkspace = () =>
   useWrite(
-    (args: { ws: string; parent: string }) => call("moveWorkspace", args),
+    (args: { ws: string; parent: string; stop_sessions?: boolean }) => call("moveWorkspace", args),
     () => [keys.workspaces(), keys.status()],
   );
 
