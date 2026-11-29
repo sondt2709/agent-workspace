@@ -39,8 +39,8 @@
 
 ## 6. Verify
 
-- [ ] 6.1 Run `task check`
+- [x] 6.1 Run `task check`
 - [x] 6.2 Desktop on the NUC (awd + fake agent + Electron in Xvfb): drop, paste and Attach in the 3 boxes, thumbnail, viewer; the fake agent pane shows the `[AW image]` lines; screenshots and a video
 - [x] 6.3 Phone on an own emulator, paired as Pixel 9: pick an image in the 3 boxes, see it sync to awd and reach the fake agent; image of the desktop shows "Download"; `android layout` heights and a scroll up in small steps; screenshots
 - [x] 6.4 One real Claude Code run with haiku: a message with an image; the agent describes the image with no permission dialog
-- [ ] 6.5 Run `task leakcheck` and read the full diff of each non-code file
+- [x] 6.5 Run `task leakcheck` and read the full diff of each non-code file
