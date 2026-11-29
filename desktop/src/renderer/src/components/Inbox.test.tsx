@@ -215,6 +215,19 @@ describe("Card dialog", () => {
     expect(within(dialog).getByText(".nvmrc", { selector: "em" })).toBeTruthy();
   });
 
+  it("gives the summary and the messages the full width of the dialog", async () => {
+    show({}, "/w/ws-1/inbox?card=c1");
+    // The dialog role is on the paper (840 px at most). The suggestion box has no other limit.
+    const dialog = await screen.findByRole("dialog");
+    // No block between the paper and the text limits its width.
+    for (const text of ["Minh asks for the Node version.", QUESTION.messages[0]!.text]) {
+      for (let el: Element | null = within(dialog).getByText(text); el && el !== dialog;) {
+        expect(getComputedStyle(el).maxWidth, text).toMatch(/^(none|)$/);
+        el = el.parentElement;
+      }
+    }
+  });
+
   it("sends the edited reply to the thread", async () => {
     const { call } = show(
       { replyCard: () => ({ reply: "r1", card: QUESTION }) },
