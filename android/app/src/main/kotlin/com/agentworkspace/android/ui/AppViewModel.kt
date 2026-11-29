@@ -487,7 +487,7 @@ class AppViewModel(
                 return thumbs.get("$ws/tasks/$owner/${image.path}/${ImageReader.THUMB_PX}")
             }
 
-            override fun download(row: ArtifactRow): Boolean = this@AppViewModel.download(row)
+            override fun download(row: ArtifactRow): Boolean = requestDownload(row)
         }
 
     /** One create at a time, as for a new task: a double tap makes one task. */
@@ -583,6 +583,9 @@ class AppViewModel(
     }
 
     /** Download: the network rule, then the request and the new ignore list of the engine. */
+    /** The download of the image source: the same request as an artifact Download. */
+    private fun requestDownload(row: ArtifactRow): Boolean = download(row)
+
     fun download(row: ArtifactRow): Boolean {
         val ws = workspaceId.value ?: return false
         val refused = ArtifactRule.check(graph.network.metered(), graph.mobileData.allowed())

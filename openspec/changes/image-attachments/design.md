@@ -33,7 +33,7 @@
 - Alternative: base64 in the JSON body. Rejected: 33 % larger, and a new task has no task id before `createTask`, so the client cannot name the folder.
 
 ### D3. Downscale in the app, a hard limit in awd
-`MAX_ATTACHMENT_BYTES = 2.5 MiB` (2,621,440) in `shared/schema`. The Kotlin code reads the generated constant.
+`MAX_ATTACHMENT_BYTES = 2.5 MiB` (2,621,440) in `shared/schema`. `@aw/client/attachments` and the Kotlin `AttachmentRules` keep the same value, and a test of each compares it with `shared/schema` or `contracts/schemas/event.v1.schema.json`. The desktop renderer cannot load `@aw/schema` at run time.
 1. The app accepts an input file up to 50 MiB. A larger file shows "Image too large".
 2. An image of 2.5 MiB or less is sent as it is.
 3. A larger image is decoded, scaled to a long side of at most 4096 px, and encoded as JPEG at quality 0.85. While the result is larger than the limit, the app scales it by 0.8 again. Alpha becomes a white background. An animated GIF keeps only its first frame.

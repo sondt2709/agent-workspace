@@ -256,12 +256,12 @@ describe("Claude adapter", () => {
         agentTeams: false,
         personCommands: [],
         statusLine: null,
-        readDirs: ["/home/claude/AW/tasks/t1/artifacts"],
+        readDirs: ["/srv/aw/tasks/t1/artifacts"],
       }),
     ) as { permissions: { allow: string[] } };
     expect(plain.permissions.allow).toEqual([
       ...ALLOWED_TOOLS,
-      "Read(//home/claude/AW/tasks/t1/artifacts/**)",
+      "Read(//srv/aw/tasks/t1/artifacts/**)",
     ]);
     expect(plain.permissions.allow.some((rule) => rule.startsWith("Write("))).toBe(false);
   });
