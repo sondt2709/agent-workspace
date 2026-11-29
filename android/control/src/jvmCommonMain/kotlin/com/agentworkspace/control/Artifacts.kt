@@ -14,7 +14,10 @@ import java.nio.file.StandardCopyOption
 /** Where an artifact of a task is for this phone (openspec gate-full-context, M24). */
 enum class ArtifactState { REMOTE, REQUESTED, LOCAL }
 
-/** One artifact of a task: its path in the task folder, its name, its size and its state. */
+/**
+ * One artifact of a task: its path in the task folder, its name, its size and its state. [task] is the
+ * owner folder: a task id, or `inbox` for an image of an Inbox ask (openspec image-attachments).
+ */
 data class ArtifactRow(
     val task: String,
     val path: String,
@@ -22,22 +25,29 @@ data class ArtifactRow(
     val size: Long?,
     val state: ArtifactState,
 ) {
-    /** The request line of the engine ignore list: `<task id>/artifacts/<device>/<name>`. */
+    /** The request line of the engine ignore list: `<task id or inbox>/artifacts/<device>/<name>`. */
     val request: String get() = "$task/$path"
 
     /** The path from the workspace root. */
     val file: String get() = "tasks/$task/$path"
 }
 
-/** The artifact list of a task from its `artifact.added` events (docs/phase-1.md 10.3, prd SYN-12). */
+/**
+ * The artifact list of a task from its `artifact.added` events and the images of its messages
+ * (docs/phase-1.md 10.3, prd SYN-12, openspec image-attachments).
+ */
 object ArtifactList {
+    /** The events with image records (openspec image-attachments). */
+    val ATTACHMENT_TYPES = listOf("task.created", "message.sent", "message.human")
+
     private fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
     /**
      * The artifacts of `rows` (the `artifact.added` events of the task, in merge order; the newest
-     * event of a path wins). LOCAL when the file is on the phone with the size of the event;
-     * REQUESTED when the person asked for it; else REMOTE.
+     * event of a path wins), then the images of the [ATTACHMENT_TYPES] events in `rows` that are not in
+     * the list yet. LOCAL when the file is on the phone with the size of the event; REQUESTED when the
+     * person asked for it; else REMOTE.
      */
     fun of(
         task: String,
@@ -57,17 +67,40 @@ object ArtifactList {
             sizes.remove(path)
             sizes[path] = (data["size"] as? JsonPrimitive)?.longOrNull
         }
-        return sizes.map { (path, size) ->
-            val row = ArtifactRow(task, path, path.substringAfterLast('/'), size, ArtifactState.REMOTE)
-            val local = localSize(row.file)
-            val state =
-                when {
-                    local != null && (size == null || local == size) -> ArtifactState.LOCAL
-                    row.request in requested -> ArtifactState.REQUESTED
-                    else -> ArtifactState.REMOTE
-                }
-            row.copy(state = state)
+        val images =
+            rows
+                .filter { it.type in ATTACHMENT_TYPES && it.applied }
+                .flatMap { Attachment.listOf(it.event["data"] as? JsonObject) }
+        for (image in images) {
+            if (image.path !in sizes && isArtifactPath(task, image.path)) sizes[image.path] = image.size
         }
+        return sizes.map { (path, size) -> row(task, path, size, requested, localSize) }
+    }
+
+    /** The row of one image of a message or an Inbox ask: [owner] is the task id or `inbox`. */
+    fun image(
+        owner: String,
+        image: Attachment,
+        requested: Set<String>,
+        localSize: (String) -> Long?,
+    ): ArtifactRow = row(owner, image.path, image.size, requested, localSize)
+
+    private fun row(
+        task: String,
+        path: String,
+        size: Long?,
+        requested: Set<String>,
+        localSize: (String) -> Long?,
+    ): ArtifactRow {
+        val row = ArtifactRow(task, path, path.substringAfterLast('/'), size, ArtifactState.REMOTE)
+        val local = localSize(row.file)
+        val state =
+            when {
+                local != null && (size == null || local == size) -> ArtifactState.LOCAL
+                row.request in requested -> ArtifactState.REQUESTED
+                else -> ArtifactState.REMOTE
+            }
+        return row.copy(state = state)
     }
 
     /** True for `artifacts/<device>/<name>` with no pattern character, `.` or `..` name. */
@@ -120,7 +153,8 @@ object ArtifactRule {
 
 /**
  * The artifacts that the person requested on this phone: `<files>/artifact-requests/<workspace>.txt`,
- * one `<task id>/artifacts/<device>/<name>` per line. The engine reads them for its ignore list.
+ * one `<task id>/artifacts/<device>/<name>` or `inbox/artifacts/<device>/<name>` per line (openspec
+ * image-attachments). The engine reads them for its ignore list.
  */
 class ArtifactRequests(
     private val dir: Path,
@@ -157,7 +191,7 @@ class ArtifactRequests(
 
     companion object {
         /** The same form as the engine check: no pattern character and no `..`. */
-        val REQUEST = Regex("^[0-9a-f-]{36}/artifacts/[a-z0-9-]+/[A-Za-z0-9._-]+$")
+        val REQUEST = Regex("^(?:[0-9a-f-]{36}|inbox)/artifacts/[a-z0-9-]+/[A-Za-z0-9._-]+$")
         private val WORKSPACE = Regex("^[A-Za-z0-9-]+$")
     }
 }

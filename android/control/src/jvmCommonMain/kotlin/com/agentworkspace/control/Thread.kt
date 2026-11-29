@@ -23,6 +23,8 @@ data class ThreadItem(
     val note: String? = null,
     /** False when the merge ignored the event (the reason is in [note]). */
     val applied: Boolean = true,
+    /** The images of a message of a person (openspec image-attachments), paths in the task folder. */
+    val attachments: List<Attachment> = emptyList(),
 )
 
 /**
@@ -147,6 +149,7 @@ object ThreadItems {
             text = text,
             note = if (row.applied) note else "Ignored: ${row.reason ?: "not applied"}",
             applied = row.applied,
+            attachments = if (row.type in ArtifactList.ATTACHMENT_TYPES) Attachment.listOf(data) else emptyList(),
         )
     }
 

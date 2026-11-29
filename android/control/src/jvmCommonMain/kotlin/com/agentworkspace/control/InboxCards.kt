@@ -65,6 +65,8 @@ data class CardChat(
     val id: String,
     val text: String,
     val answered: Boolean?,
+    /** The images of an ask, paths in `tasks/inbox/` (openspec image-attachments). */
+    val attachments: List<Attachment> = emptyList(),
 )
 
 /** A reply of the person and its state (`requested`, `sent`, `failed`). */
@@ -154,6 +156,7 @@ data class InboxCard(
                             it.req("id"),
                             it.str("text").orEmpty(),
                             (it["answered"] as? JsonPrimitive)?.booleanOrNull,
+                            Attachment.listOf(it),
                         )
                     },
                 replies =

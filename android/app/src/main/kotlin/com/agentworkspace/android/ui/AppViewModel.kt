@@ -1,17 +1,26 @@
 package com.agentworkspace.android.ui
 
+import android.net.Uri
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.agentworkspace.android.AppGraph
+import com.agentworkspace.android.ImageReader
+import com.agentworkspace.android.PickResult
 import com.agentworkspace.control.ActionResult
 import com.agentworkspace.control.ArtifactList
 import com.agentworkspace.control.ArtifactRequests
 import com.agentworkspace.control.ArtifactRow
 import com.agentworkspace.control.ArtifactRule
+import com.agentworkspace.control.Attachment
+import com.agentworkspace.control.AttachmentRules
+import com.agentworkspace.control.ImageFiles
 import com.agentworkspace.control.LastSessionChoices
 import com.agentworkspace.control.Navigator
 import com.agentworkspace.control.NewTaskDraft
@@ -313,8 +322,15 @@ class AppViewModel(
     fun sendMessage(
         task: String,
         text: String,
+        images: AttachmentDraft? = null,
         sent: () -> Unit,
-    ) = act("Message sent", { it.actions.sendMessage(task, text) }) { sent() }
+    ) {
+        val inputs = images?.inputs.orEmpty()
+        act("Message sent", { it.actions.sendMessage(task, text, inputs) }) {
+            images?.clear()
+            sent()
+        }
+    }
 
     /**
      * "Start session" of the Start session screen: a person `task.assigned` (openspec agent-session-link).
@@ -356,7 +372,11 @@ class AppViewModel(
     fun askCard(
         card: String,
         text: String,
-    ) = act("Question sent", { it.actions.askCard(card, text) })
+        images: AttachmentDraft? = null,
+    ) {
+        val inputs = images?.inputs.orEmpty()
+        act("Question sent", { it.actions.askCard(card, text, inputs) }) { images?.clear() }
+    }
 
     fun replyCard(
         card: String,
@@ -376,6 +396,100 @@ class AppViewModel(
         project: String?,
     ) = act(null, { it.actions.setCardProject(card, project) })
 
+    // ---- The images of a message (openspec image-attachments) ----
+
+    /** The chosen images of each box: `task:<id>`, `new` or `card:<id>`. A rotation keeps them. */
+    private val drafts = mutableMapOf<String, AttachmentDraft>()
+
+    /** The images of the box [key] and the reads of a pick. */
+    fun imageBox(key: String): ImageBox {
+        val draft = drafts.getOrPut(key) { AttachmentDraft() }
+        return ImageBox(draft, { pickImages(draft, it) }, { messageFlow.tryEmit(it) })
+    }
+
+    /** Reads the picked images off the main thread; a large one gets smaller (design decision D3). */
+    private fun pickImages(
+        draft: AttachmentDraft,
+        uris: List<Uri>,
+    ) {
+        val (count, problem) = AttachmentRules.fit(draft.images.size + draft.pending, uris.size)
+        problem?.let(messageFlow::tryEmit)
+        draft.pending += count
+        viewModelScope.launch {
+            for (uri in uris.take(count)) {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        try {
+                            graph.imageReader.read(uri)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (
+                            @Suppress("TooGenericExceptionCaught") e: Exception,
+                        ) {
+                            PickResult.Refused("AW could not read the image: ${e.message}")
+                        }
+                    }
+                draft.pending--
+                when (result) {
+                    is PickResult.Ok -> draft.images.add(PickedImage(result.input, result.thumb?.asImageBitmap()))
+                    is PickResult.Refused -> messageFlow.tryEmit(result.message)
+                }
+            }
+        }
+    }
+
+    /** The decoded thumbnails: a row that scrolls back shows its image in the first frame. */
+    private val thumbs = LruCache<String, ImageBitmap>(THUMB_CACHE)
+
+    /** The images of the thread and the Inbox chat of the open workspace. */
+    val images: ImageSource =
+        object : ImageSource {
+            override suspend fun row(
+                owner: String,
+                image: Attachment,
+            ): ArtifactRow? {
+                val ws = workspaceId.value ?: return null
+                return withContext(Dispatchers.IO) {
+                    ArtifactList.image(
+                        owner,
+                        image,
+                        graph.artifactRequests.read(ws).toSet(),
+                        ArtifactList.localSize(graph.workspace(ws).files),
+                    )
+                }
+            }
+
+            override suspend fun bitmap(
+                row: ArtifactRow,
+                maxPx: Int,
+            ): ImageBitmap? {
+                val ws = workspaceId.value ?: return null
+                val key = "$ws/${row.file}/$maxPx"
+                thumbs.get(key)?.let { return it }
+                val bitmap =
+                    withContext(Dispatchers.IO) {
+                        ImageFiles
+                            .read(
+                                graph.workspace(ws).root,
+                                row,
+                            )?.let { ImageReader.decode(it, maxPx) }
+                            ?.asImageBitmap()
+                    }
+                if (bitmap != null && maxPx == ImageReader.THUMB_PX) thumbs.put(key, bitmap)
+                return bitmap
+            }
+
+            override fun cached(
+                owner: String,
+                image: Attachment,
+            ): ImageBitmap? {
+                val ws = workspaceId.value ?: return null
+                return thumbs.get("$ws/tasks/$owner/${image.path}/${ImageReader.THUMB_PX}")
+            }
+
+            override fun download(row: ArtifactRow): Boolean = this@AppViewModel.download(row)
+        }
+
     /** One create at a time, as for a new task: a double tap makes one task. */
     fun createTaskFromCard(
         card: String,
@@ -392,10 +506,15 @@ class AppViewModel(
     var creating by mutableStateOf(false)
         private set
 
-    fun createTask(draft: NewTaskDraft) {
+    fun createTask(
+        draft: NewTaskDraft,
+        images: AttachmentDraft? = null,
+    ) {
         if (creating) return
         creating = true
-        act("Task created", { it.actions.createTask(draft) }, onEnd = { creating = false }) { done ->
+        val inputs = images?.inputs.orEmpty()
+        act("Task created", { it.actions.createTask(draft, inputs) }, onEnd = { creating = false }) { done ->
+            images?.clear()
             // The person can have left the form: then the open screen stays (android-ui L3).
             if (navigator.close(Route.NewTask)) openTask(done.task)
         }
@@ -501,5 +620,8 @@ class AppViewModel(
         const val STOP_MS = 5_000L
         const val TICK_MS = 1_000L
         const val PEERS_MS = 5_000L
+
+        /** The thumbnails in memory: about 150 KiB each. */
+        const val THUMB_CACHE = 48
     }
 }

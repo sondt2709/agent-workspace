@@ -115,9 +115,10 @@ class EngineSetup(
     }
 
     /**
-     * The ignore list of a folder. In `tasks`, one `!` line per requested artifact comes before the line
-     * [ARTIFACTS_IGNORE]: the first matching line wins, so the engine syncs only these artifact files.
-     * A path with any other form (a pattern character, `..`) gets no line.
+     * The ignore list of a folder. In `tasks`, one `!` line per requested artifact and the 2 lines of the
+     * own artifacts folders of the phone come before the line [ARTIFACTS_IGNORE]: the first matching
+     * line wins, so the engine syncs only these artifact files. A path with any other form (a pattern
+     * character, `..`) gets no line.
      */
     fun ignoresOf(
         workspace: String,
@@ -131,7 +132,14 @@ class EngineSetup(
                         .distinct()
                         .sorted()
                         .map { "!/$it" }
-                listOf(TMP_IGNORE) + requested + ARTIFACTS_IGNORE
+                // The engine name is the AW device slug: the phone sends the images of its own messages.
+                val own =
+                    engineSettings()
+                        .name
+                        .takeIf { SLUG.matches(it) }
+                        ?.let { listOf("!/*/artifacts/$it", "!/inbox/artifacts/$it") }
+                        .orEmpty()
+                listOf(TMP_IGNORE) + requested + own + ARTIFACTS_IGNORE
             }
 
             FolderKind.KNOWLEDGE -> {
@@ -225,8 +233,14 @@ class EngineSetup(
         /** Artifacts on request only (docs/phase-1.md 6.2): `tasks/<task id>/artifacts`. */
         const val ARTIFACTS_IGNORE = "/*/artifacts"
 
-        /** A requested artifact: `<task id>/artifacts/<device>/<file name>`, with no pattern character. */
-        val ARTIFACT_PATH = Regex("^[0-9a-f-]{36}/artifacts/[a-z0-9-]+/[A-Za-z0-9._-]+$")
+        /**
+         * A requested artifact: `<task id>/artifacts/<device>/<file name>`, or an image of an Inbox ask
+         * `inbox/artifacts/<device>/<file name>`, with no pattern character.
+         */
+        val ARTIFACT_PATH = Regex("^(?:[0-9a-f-]{36}|inbox)/artifacts/[a-z0-9-]+/[A-Za-z0-9._-]+$")
+
+        /** An AW device slug. */
+        private val SLUG = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
         const val RESCAN_S = 3600
         const val MAX_CONFLICTS = 10
     }

@@ -264,7 +264,11 @@ class InboxAccumulator {
             if (index < 0) return Decision.reject("unknown_ask")
             chat[index] = JsonObject(chat[index] + ("answered" to JsonPrimitive(true)))
         }
-        if (e.type == "inbox.ask") item["answered"] = JsonPrimitive(false)
+        if (e.type == "inbox.ask") {
+            item["answered"] = JsonPrimitive(false)
+            // The images of an ask (openspec image-attachments): only when the ask has some.
+            (data["attachments"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { item["attachments"] = it }
+        }
         if (task) {
             val tasks = card.getValue("tasks").jsonArray
             if (data["task"] !in tasks) card["tasks"] = JsonArray(tasks + data.getValue("task"))

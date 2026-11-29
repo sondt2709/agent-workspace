@@ -14,6 +14,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class EngineSetupTest {
+    private companion object {
+        /** The own artifacts folders of pixel-9 (openspec image-attachments). */
+        val OWN = listOf("!/*/artifacts/pixel-9", "!/inbox/artifacts/pixel-9")
+    }
+
     private fun setup(
         paths: EnginePaths,
         community: Boolean = true,
@@ -46,7 +51,7 @@ class EngineSetupTest {
                 assertEquals("", tasks["versioning"]!!.jsonObject["type"]!!.jsonPrimitive.content)
                 assertEquals("10", tasks["maxConflicts"]!!.jsonPrimitive.content)
                 assertTrue(Files.isDirectory(paths.folder("ws1", FolderKind.KNOWLEDGE)))
-                assertEquals(listOf("*.aw-tmp", "/*/artifacts"), api.ignores["aw-ws1-tasks"])
+                assertEquals(listOf("*.aw-tmp") + OWN + "/*/artifacts", api.ignores["aw-ws1-tasks"])
                 assertEquals(listOf("*.aw-tmp"), api.ignores["aw-ws1-knowledge"])
                 assertEquals(setOf(Ids.PHONE, Ids.MAC, Ids.SERVER), api.devices.keys)
                 assertEquals(
@@ -91,7 +96,7 @@ class EngineSetupTest {
                         artifactRequests = { ws -> if (ws == "ws1") requests.toList() else emptyList() },
                     )
                 setup.apply(api.client(), Ids.PHONE)
-                assertEquals(listOf("*.aw-tmp", "/*/artifacts"), api.ignores["aw-ws1-tasks"])
+                assertEquals(listOf("*.aw-tmp") + OWN + "/*/artifacts", api.ignores["aw-ws1-tasks"])
                 requests +=
                     listOf(
                         "$task/artifacts/ubuntu-01/shot.png",
@@ -99,6 +104,9 @@ class EngineSetupTest {
                         "$task/artifacts/../log/ubuntu-01.jsonl",
                         "$task/log/ubuntu-01.jsonl",
                         "$task/artifacts/ubuntu-01/report.xml",
+                        "inbox/artifacts/macbook-pro/limit.jpg",
+                        "inbox/artifacts/../log/macbook-pro.jsonl",
+                        "inbox/log/macbook-pro.jsonl",
                     )
                 setup.applyIgnores(api.client(), "ws1")
                 assertEquals(
@@ -106,13 +114,35 @@ class EngineSetupTest {
                         "*.aw-tmp",
                         "!/$task/artifacts/ubuntu-01/report.xml",
                         "!/$task/artifacts/ubuntu-01/shot.png",
-                        "/*/artifacts",
-                    ),
+                        "!/inbox/artifacts/macbook-pro/limit.jpg",
+                    ) + OWN + "/*/artifacts",
                     api.ignores["aw-ws1-tasks"],
                 )
                 assertEquals(listOf("*.aw-tmp"), api.ignores["aw-ws1-knowledge"])
             }
         }
+
+    /** image-attachments: the own artifacts folders of the phone come before the artifacts line. */
+    @Test
+    fun theOwnArtifactsFoldersOfThePhoneSync() {
+        withTempDir { dir ->
+            val paths = EnginePaths(dir)
+            assertEquals(
+                listOf("*.aw-tmp", "!/*/artifacts/pixel-9", "!/inbox/artifacts/pixel-9", "/*/artifacts"),
+                setup(paths).ignoresOf("ws1", FolderKind.TASKS),
+            )
+            // A name that is not a slug gets no line: it could be a pattern.
+            val bad =
+                EngineSetup(
+                    paths = paths,
+                    peers = PeerStore(paths.peers),
+                    workspaces = { listOf("ws1") },
+                    engineSettings = { EngineSettings("Pixel *") },
+                    setupSettings = { SetupSettings() },
+                )
+            assertEquals(listOf("*.aw-tmp", "/*/artifacts"), bad.ignoresOf("ws1", FolderKind.TASKS))
+        }
+    }
 
     @Test
     fun sendsNoChangeWhenTheConfigIsEqual() =

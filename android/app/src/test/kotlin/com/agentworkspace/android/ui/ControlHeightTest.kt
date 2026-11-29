@@ -3,10 +3,13 @@ package com.agentworkspace.android.ui
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.control.SessionCard
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +60,65 @@ class ControlHeightTest {
         for (label in listOf("Resume session", "Start new session…")) {
             compose.onNodeWithText(label).assertHeightIsEqualTo(36.dp)
         }
+    }
+
+    /**
+     * The message box with "Attach" (openspec image-attachments): the field, Attach and Send have one
+     * height of 36 dp and one top in their row, and Attach keeps a touch target of 48 dp. Before the
+     * fix, Send was 6 dp higher than the field: the buttons have a touch target of 48 dp.
+     */
+    @Test
+    fun theMessageRowWithAttachHasOneHeight() {
+        compose.setContent {
+            AwTheme {
+                MessageField(
+                    value = "Fix this layout",
+                    onValueChange = {},
+                    label = "To claude@ubuntu-01",
+                    onSend = {},
+                    images = ImageBox(AttachmentDraft(), {}, {}),
+                )
+            }
+        }
+        val field = compose.onNodeWithContentDescription("To claude@ubuntu-01")
+        val attach = compose.onNodeWithContentDescription("Attach")
+        val send = compose.onNodeWithText("Send")
+        for (node in listOf(field, attach, send)) node.assertHeightIsEqualTo(36.dp)
+        attach.assertTouchHeightIsEqualTo(48.dp)
+        val top = field.getUnclippedBoundsInRoot().top
+        assertEquals(top, attach.getUnclippedBoundsInRoot().top)
+        assertEquals(top, send.getUnclippedBoundsInRoot().top)
+    }
+
+    /** The ask row of an Inbox card: the field, Attach and Send have one height and one top. */
+    @Test
+    fun theAskRowWithAttachHasOneHeight() {
+        compose.setContent {
+            AwTheme {
+                androidx.compose.material3.Surface {
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            "Is this the error?",
+                            {},
+                            modifier =
+                                androidx.compose.ui.Modifier
+                                    .weight(1f),
+                        )
+                        AttachButton(ImageBox(AttachmentDraft(), {}, {}))
+                        Button(onClick = {}) { Text("Send") }
+                    }
+                }
+            }
+        }
+        val field = compose.onNodeWithText("Is this the error?")
+        val attach = compose.onNodeWithContentDescription("Attach")
+        val send = compose.onNodeWithText("Send")
+        for (node in listOf(field, attach, send)) node.assertHeightIsEqualTo(36.dp)
+        val top = send.getUnclippedBoundsInRoot().top
+        assertEquals(top, attach.getUnclippedBoundsInRoot().top)
+        assertEquals(top, field.getUnclippedBoundsInRoot().top)
     }
 
     @Test

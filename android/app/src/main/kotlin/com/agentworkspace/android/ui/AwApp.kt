@@ -59,6 +59,9 @@ import com.agentworkspace.engine.EngineState
 /** The width of the Inbox and Tasks list pane next to a detail (docs/design.md 8.4). */
 private const val LIST_PANE_DP = 320
 
+/** The image box of New task (openspec image-attachments). */
+private const val NEW_TASK_IMAGES = "new"
+
 private const val NOT_HERE = "This task is not on this phone yet. It arrives with the next sync."
 
 private val TAB_ICONS =
@@ -256,7 +259,7 @@ private fun Panes(
             onTextSize = vm::changeProposalTextSize,
         )
     // The clock of the relative times of Activity and the lists (openspec phone-desktop-parity).
-    CompositionLocalProvider(LocalNowMs provides now) {
+    CompositionLocalProvider(LocalNowMs provides now, LocalImageSource provides vm.images) {
         NavDisplay(
             backStack = vm.backStack,
             onBack = { vm.back() },
@@ -300,10 +303,11 @@ private fun Panes(
                                 onProject = { vm.setCardProject(card.card, it) },
                                 creating = vm.creating,
                                 onReply = { vm.replyCard(card.card, it) },
-                                onAsk = { vm.askCard(card.card, it) },
+                                onAsk = { vm.askCard(card.card, it, vm.imageBox("card:${card.card}").draft) },
                                 onCreateTask = { vm.createTaskFromCard(card.card, it) },
                                 onOpenTask = vm::openTask,
                                 loadChoices = vm::sessionChoices,
+                                images = vm.imageBox("card:${card.card}"),
                             )
                         }
                     }
@@ -378,7 +382,17 @@ private fun Panes(
                         TaskEntry(vm, snapshot, route.id, parts, null)
                     }
                     entry<Route.NewTask>(metadata = Route.NewTask.metadata(placeholder)) {
-                        NewTaskScreen(snapshot, vm.creating, vm::sessionChoices, vm::createTask) { vm.back() }
+                        val images = vm.imageBox(NEW_TASK_IMAGES)
+                        NewTaskScreen(
+                            snapshot,
+                            vm.creating,
+                            vm::sessionChoices,
+                            { vm.createTask(it, images.draft) },
+                            images,
+                        ) {
+                            images.draft.clear()
+                            vm.back()
+                        }
                     }
                     entry<Route.StartSession>(metadata = Route.StartSession("").metadata(placeholder)) { route ->
                         val task = snapshot.task(route.task)
@@ -435,12 +449,13 @@ private fun TaskEntry(
         actions =
             TaskPageActions(
                 onAnswer = { gate, text, comment, sent -> vm.answer(task.id, gate, text, comment, sent) },
-                onSend = { text, sent -> vm.sendMessage(task.id, text, sent) },
+                onSend = { text, sent -> vm.sendMessage(task.id, text, vm.imageBox("task:${task.id}").draft, sent) },
                 onStopSession = { vm.stopSession(task.id) },
                 onStartSession = { vm.navigator.open(Route.StartSession(task.id)) },
                 onResumeSession = { vm.resumeSession(task.id) },
                 onArchive = { vm.archiveTask(task.id) },
                 onUnarchive = { vm.unarchiveTask(task.id) },
+                images = vm.imageBox("task:${task.id}"),
             ),
     )
 }
