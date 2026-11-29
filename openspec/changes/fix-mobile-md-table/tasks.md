@@ -13,5 +13,5 @@
 ## 3. Verify
 
 - [x] 3.1 Record the Roborazzi screenshots (`task android:screenshots:record`) and compare before and after.
-- [ ] 3.2 Check the table on an emulator of my own (Pixel 9, awd with the fake agent): screenshot, row heights, scroll up in small steps.
-- [ ] 3.3 Run `task android:check` and `task leakcheck`.
+- [x] 3.2 Check the table on an emulator of my own (Pixel 9, awd with the fake agent): screenshot, row heights, scroll up in small steps.
+- [x] 3.3 Run `task android:check` and `task leakcheck`.
