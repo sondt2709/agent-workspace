@@ -24,6 +24,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "../log.ts";
 import { ServiceError, type ErrorCode } from "./errors.ts";
+import { watchTree, type TreeWatcher } from "./tree-watcher.ts";
 import type { DeviceInfo } from "./workspace.ts";
 
 /** The wait after the first file event of a batch, on the clock module. */
@@ -106,7 +107,7 @@ export class KnowledgeService {
   readonly #device: DeviceInfo;
   readonly #clock: Clock;
   readonly #log: Logger;
-  #watcher: { unsubscribe(): Promise<void> } | null = null;
+  #watcher: TreeWatcher | null = null;
   /** The clock time of the next planned reconcile, or null. */
   #due: number | null = null;
   #closed = false;
@@ -136,20 +137,16 @@ export class KnowledgeService {
 
   /** Subscribes the file watcher on `<root>/knowledge`. */
   async watch(): Promise<void> {
-    const watcher = await import("@parcel/watcher");
-    this.#watcher = await watcher.subscribe(
-      this.store.folder,
-      (error) => {
-        if (error) this.#log.warn({ err: error }, "The knowledge watcher reported an error");
-        this.#schedule(KNOWLEDGE_BATCH_MS);
-      },
-      { ignore: ["**/*.aw-tmp"] },
-    );
+    this.#watcher = await watchTree(this.store.folder, () => this.#schedule(KNOWLEDGE_BATCH_MS), {
+      ignore: ["**/*.aw-tmp"],
+      log: this.#log,
+      name: "knowledge",
+    });
   }
 
   async close(): Promise<void> {
     this.#closed = true;
-    await this.#watcher?.unsubscribe().catch(() => undefined);
+    await this.#watcher?.close().catch(() => undefined);
     this.#watcher = null;
   }
 

@@ -50,6 +50,7 @@ import { invalid, notFound, ServiceError } from "./errors.ts";
 import { KnowledgeService } from "./knowledge.ts";
 import { removedCheckouts } from "./project-remove.ts";
 import { rekeyDuplicates } from "./rekey.ts";
+import { watchTree, type TreeWatcher } from "./tree-watcher.ts";
 
 /** The days that awd keeps its own heartbeat files (docs/phase-1.md 3.1). */
 export const HEARTBEAT_RETENTION_DAYS = 7;
@@ -278,7 +279,7 @@ export class WorkspaceService {
   readonly #secrets = new Map<string, { name: string; value: string }[]>();
   #knowledge: KnowledgeService | null = null;
   #notices: NoticeEntry[] = [];
-  #watcher: { unsubscribe(): Promise<void> } | null = null;
+  #watcher: TreeWatcher | null = null;
   #batchPending = false;
   /** True while awd writes the rekeys of a merge: the merge after them writes none. */
   #rekeying = false;
@@ -515,17 +516,11 @@ export class WorkspaceService {
 
   /** Subscribes the file watcher on `<root>/tasks` (design decision 4.5). */
   async watch(): Promise<void> {
-    const watcher = await import("@parcel/watcher");
-    this.#watcher = await watcher.subscribe(
-      join(this.root, "tasks"),
-      (error) => {
-        if (error) {
-          this.#log.warn({ err: error }, "The file watcher reported an error");
-        }
-        this.#scheduleBatch();
-      },
-      { ignore: ["**/*.aw-tmp"] },
-    );
+    this.#watcher = await watchTree(join(this.root, "tasks"), () => this.#scheduleBatch(), {
+      ignore: ["**/*.aw-tmp"],
+      log: this.#log,
+      name: "file",
+    });
     await this.#knowledge?.watch();
   }
 
@@ -700,7 +695,7 @@ export class WorkspaceService {
   async close(): Promise<void> {
     this.#closed = true;
     await this.#knowledge?.close();
-    await this.#watcher?.unsubscribe().catch(() => undefined);
+    await this.#watcher?.close().catch(() => undefined);
     this.#watcher = null;
     await this.#queue.onIdle();
     this.#index?.close();
