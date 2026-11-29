@@ -87,7 +87,7 @@ export type InboxCallClient = Pick<
   | "reply"
   | "createTask"
   | "run"
-  | "requestSession"
+  | "resumeTopic"
   | "sources"
   | "setSource"
   | "conversations"
@@ -300,8 +300,8 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
       return deps.inbox.createTask(request.args.ws, request.args.card, request.args.body);
     case "inboxRun":
       return deps.inbox.run(request.args.ws);
-    case "triageSession":
-      return deps.inbox.requestSession(request.args.ws, request.args.source, request.args.action);
+    case "inboxResumeTopic":
+      return deps.inbox.resumeTopic(request.args.ws, request.args.source, request.args.topic);
     case "sources":
       return deps.inbox.sources(request.args.ws);
     case "setSource":

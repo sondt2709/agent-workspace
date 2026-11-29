@@ -218,7 +218,7 @@ export class Daemon {
           key: null,
           kind: "inbox",
           gate_kind: null,
-          text: `Triage session stopped on ${service.device.slug}: ${cause}`.slice(0, 500),
+          text: `Inbox session stopped on ${service.device.slug}: ${cause}`.slice(0, 500),
         });
       },
       ...(options.openSource ? { openSource: options.openSource } : {}),

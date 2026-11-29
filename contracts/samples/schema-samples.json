@@ -2776,8 +2776,9 @@
         "by": "claude@ubuntu-01",
         "data": {
           "source": "mattermost",
+          "topic": "billing",
           "request": "01a2038e-7f00-7000-8000-000000000002",
-          "action": "start"
+          "action": "resume"
         }
       },
       "data_null": {

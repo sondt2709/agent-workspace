@@ -200,11 +200,8 @@ export interface CallMap extends SetupCallMap {
     result: { task: string; key: string; card: InboxCard };
   };
   inboxRun: { args: Ws; result: { ok: boolean } };
-  /** Starts, resumes or stops the triage session of a source: `inbox.session_requested`. */
-  triageSession: {
-    args: Ws & { source: string; action: "start" | "resume" | "stop" };
-    result: { request: string };
-  };
+  /** "Resume session" of a topic whose Inbox session stopped by itself: `inbox.session_requested`. */
+  inboxResumeTopic: { args: Ws & { source: string; topic: string }; result: { request: string } };
   sources: { args: Ws; result: InboxSource[] };
   setSource: { args: Ws & { source: string; body: SourceInput }; result: InboxSource };
   sourceConversations: { args: Ws & { source: string }; result: InboxConversation[] };

@@ -136,13 +136,14 @@ describe("event samples", () => {
     ).toThrow();
   });
 
-  it("refuses an unknown action of inbox.session_requested", () => {
+  it("refuses an action other than resume of inbox.session_requested (Start and Stop are paused)", () => {
     expect(() =>
       eventV1.parse(
         event("inbox.session_requested", {
           source: "mattermost",
+          topic: "billing",
           request: SESSION,
-          action: "pause",
+          action: "start",
         }),
       ),
     ).toThrow();

@@ -208,10 +208,7 @@ export const callRequest = z.discriminatedUnion("method", [
       .strict(),
   ),
   call("inboxRun", z.object(ws).strict()),
-  call(
-    "triageSession",
-    z.object({ ...ws, source: id, action: z.enum(["start", "resume", "stop"]) }).strict(),
-  ),
+  call("inboxResumeTopic", z.object({ ...ws, source: id, topic: id }).strict()),
   call("sources", z.object(ws).strict()),
   call("setSource", z.object({ ...ws, source: id, body: sourceBody }).strict()),
   call("sourceConversations", z.object({ ...ws, source: id }).strict()),

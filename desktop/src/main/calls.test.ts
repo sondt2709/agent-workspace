@@ -106,17 +106,17 @@ describe("dispatchCall: agent sessions (openspec agent-session-link)", () => {
     expect(sessionChoices).toHaveBeenCalledWith("acme", "billing-api");
   });
 
-  it("asks the collecting device to start, resume or stop the triage session", async () => {
-    const requestSession = vi.fn(() => Promise.resolve({ request: "r1" }));
+  it("asks the collecting device to resume the session of a topic", async () => {
+    const resumeTopic = vi.fn(() => Promise.resolve({ request: "r1" }));
     const result = await dispatchCall(
-      { method: "triageSession", args: { ws: "acme", source: "mattermost", action: "resume" } },
-      deps({}, { inbox: { requestSession } }),
+      { method: "inboxResumeTopic", args: { ws: "acme", source: "mattermost", topic: "billing" } },
+      deps({}, { inbox: { resumeTopic } }),
     );
     expect(result).toEqual({ ok: true, value: { request: "r1" } });
-    expect(requestSession).toHaveBeenCalledWith("acme", "mattermost", "resume");
+    expect(resumeTopic).toHaveBeenCalledWith("acme", "mattermost", "billing");
     const bad = await dispatchCall(
-      { method: "triageSession", args: { ws: "acme", source: "mattermost", action: "pause" } },
-      deps({}, { inbox: { requestSession } }),
+      { method: "inboxResumeTopic", args: { ws: "acme", source: "mattermost" } },
+      deps({}, { inbox: { resumeTopic } }),
     );
     expect(bad.ok).toBe(false);
   });

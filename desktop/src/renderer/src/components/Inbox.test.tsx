@@ -412,41 +412,9 @@ describe("Card dialog", () => {
   });
 });
 
-const triageStatus = (state: "running" | "stopped") => () => ({
-  source: "mattermost",
-  collector: "ubuntu-01",
-  health: {
-    last_read_at: null,
-    last_batch_at: null,
-    waiting: 2,
-    triage: "idle",
-    error: null,
-    session: { state, cause: null, request: null, agent_ref: null, host_ref: null },
-  },
-  user: null,
-});
-
 describe("Run now key", () => {
-  it("does nothing on ⇧⌘R while no triage session runs (agent-session-link)", async () => {
-    const { call } = show({
-      inboxRun: () => ({ ok: true }),
-      sourceStatus: triageStatus("stopped"),
-    });
-    await rows();
-    await waitFor(() =>
-      expect(call).toHaveBeenCalledWith("sourceStatus", { ws: "ws-1", source: "mattermost" }),
-    );
-    await userEvent.keyboard("{Meta>}{Shift>}R{/Shift}{/Meta}");
-    await new Promise((r) => setTimeout(r, 50));
-    expect(call).not.toHaveBeenCalledWith("inboxRun", expect.anything());
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run now" }).disabled).toBe(true);
-  });
-
   it("runs on ⇧⌘R, and leaves ⌘R to Sync now", async () => {
-    const { call } = show({
-      inboxRun: () => ({ ok: true }),
-      sourceStatus: triageStatus("running"),
-    });
+    const { call } = show({ inboxRun: () => ({ ok: true }) });
     await rows();
     await userEvent.keyboard("{Meta>}r{/Meta}");
     expect(call).not.toHaveBeenCalledWith("inboxRun", expect.anything());

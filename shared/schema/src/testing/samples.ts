@@ -133,7 +133,12 @@ export const validData: Record<EventType, Record<string, unknown>> = {
     ],
   },
   "inbox.run_requested": { source: "mattermost" },
-  "inbox.session_requested": { source: "mattermost", request: ID2, action: "start" },
+  "inbox.session_requested": {
+    source: "mattermost",
+    topic: "billing",
+    request: ID2,
+    action: "resume",
+  },
   "inbox.card_added": {
     card: ID,
     source: "mattermost",

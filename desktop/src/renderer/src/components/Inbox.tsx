@@ -26,7 +26,7 @@ import {
 } from "@mui/material";
 import { useEffect } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import type { InboxCard, InboxSourceStatus } from "../../../shared/channels.ts";
+import type { InboxCard } from "../../../shared/channels.ts";
 import { call, errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
 import {
@@ -144,15 +144,6 @@ export function useCardFilter(): {
   return { filter, set };
 }
 
-/**
- * True while the triage session runs (openspec agent-session-link): "Run now" is off with no
- * session. An older awd gives no session state: then it counts as running.
- */
-export function triageRunning(status: InboxSourceStatus | undefined): boolean {
-  const session = status?.health?.session;
-  return session === undefined ? status?.health != null : session.state === "running";
-}
-
 function SourceLine({ ws }: { ws: string }) {
   const sources = useSources(ws).data ?? [];
   const source = sources.find((s) => !s.removed);
@@ -180,7 +171,7 @@ function SourceLine({ ws }: { ws: string }) {
           <IconButton
             size="small"
             aria-label="Run now"
-            disabled={run.isPending || source.collector === null || !triageRunning(status)}
+            disabled={run.isPending || source.collector === null}
             onClick={() => run.mutate(undefined)}
           >
             <Sync sx={{ fontSize: 18 }} />
@@ -270,22 +261,19 @@ export function Inbox() {
   const { filter, set } = useCardFilter();
   const run = useInboxWrite(ws, () => call("inboxRun", { ws }));
   const collecting = (sources.data ?? []).some((s) => !s.removed && s.collector !== null);
-  // The same rule as the button: no Run now while no triage session runs (agent-session-link).
-  const status = useSourceStatus(ws, (sources.data ?? []).find((s) => !s.removed)?.source).data;
-  const running = triageRunning(status);
   // ⇧⌘R (Shift+Ctrl+R): Run now (spec inbox-cards "Desktop Inbox"). ⌘R stays "Sync now" of the
-  // app menu. Only when a device collects, the triage session runs and no dialog is open.
+  // app menu. Only when a device collects and no card or other dialog is open.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey) return;
       if (event.key.toLowerCase() !== "r" || event.defaultPrevented) return;
-      if (!collecting || !running || document.querySelector("[role='dialog']")) return;
+      if (!collecting || document.querySelector("[role='dialog']")) return;
       event.preventDefault();
       run.mutate(undefined);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [run, collecting, running]);
+  }, [run, collecting]);
   if (cards.isPending || sources.isPending)
     return <LoadingRows rows={6} label="Loading the Inbox" />;
   if (cards.isError) {

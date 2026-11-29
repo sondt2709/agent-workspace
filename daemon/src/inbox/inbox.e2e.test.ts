@@ -282,6 +282,41 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     expect((await list()).length).toBe(2);
   }, 120_000);
 
+  // Openspec agent-session-link: a topic session that stops by itself waits for a person Resume.
+  it("stops a topic session whose agent exits, opens nothing by itself, and resumes it on request", async () => {
+    const source = new FakeSource();
+    source.add({ id: "m1", conversation: "ch-billing", text: "Export CSV fails", at: iso(5) });
+    awd = await setup(source);
+    await configure(awd);
+    const d = awd;
+    const ws = d.server.daemon.workspace("acme").id;
+    const billing = () =>
+      d.server.daemon.inbox.health(ws)?.sessions.find((s) => s.topic === "billing");
+    const panes = async () => (await d.host.list()).filter((p) => p.name === "aw-inbox-billing");
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await until(d, async () => (await panes()).length === 1 && billing()?.state === "running");
+    const session = billing()!.agent_ref!.session_id!;
+    // The agent process of the session exits.
+    process.kill((await panes())[0]!.pid, "SIGKILL");
+    await until(d, () => Promise.resolve(billing()?.state === "crashed"));
+    expect(billing()!.cause).toBe("The agent process of the session exited");
+    // New messages and Run now open no session: only a person resumes it.
+    source.add({ id: "m2", conversation: "ch-billing", text: "Still broken", at: iso(1) });
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(await panes()).toEqual([]);
+    expect(billing()!.state).toBe("crashed");
+    // Resume session of a person: the same session opens with --resume.
+    const resumed = await d.aw(["source", "resume", "billing"]);
+    expect(resumed.code, resumed.stderr).toBe(0);
+    await until(d, async () => (await panes()).length === 1 && billing()?.state === "running");
+    expect(billing()!.agent_ref!.session_id).toBe(session);
+    const { readFile } = await import("node:fs/promises");
+    const { sessionPaths } = await import("../sessions/records.ts");
+    const launch = await readFile(sessionPaths(d.home, session).launch, "utf8");
+    expect(launch).toContain('"--resume"');
+  }, 90_000);
+
   it("creates the task of a card, and refuses a card task with no project", async () => {
     const source = new FakeSource();
     source.add({ id: "m1", conversation: "dm-lan", text: "Please fix the export", at: iso(5) });

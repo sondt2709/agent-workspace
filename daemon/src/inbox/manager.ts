@@ -31,7 +31,7 @@ export interface InboxManagerOptions {
   openSource?: (source: SourceView, token: string) => Source;
   /** Sends the push of a card with urgency high. */
   push?: (service: WorkspaceService, card: CardView) => Promise<void>;
-  /** Sends the push of a triage session that stopped by itself, with the cause. */
+  /** Sends the push of an Inbox session that stopped by itself, with the cause. */
   pushStopped?: (service: WorkspaceService, cause: string) => Promise<void>;
   tickMs?: number;
 }

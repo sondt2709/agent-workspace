@@ -5,12 +5,7 @@ import type { CardView } from "@aw/core";
 import { describe, expect, it, vi } from "vitest";
 import { ServiceError } from "../service/errors.ts";
 import type { WorkspaceService } from "../service/workspace.ts";
-import {
-  createTaskFromCard,
-  replyCard,
-  requestTopicResume,
-  setCardState,
-} from "./service.ts";
+import { createTaskFromCard, replyCard, requestTopicResume, setCardState } from "./service.ts";
 
 const CARD = "01a20400-0000-7000-8000-000000000901";
 
