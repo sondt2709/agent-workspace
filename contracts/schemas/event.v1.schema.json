@@ -2489,7 +2489,207 @@
               },
               "additionalProperties": {}
             },
-            "removed": { "default": false, "type": "boolean" }
+            "removed": { "default": false, "type": "boolean" },
+            "topics": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "projects": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 63,
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                    }
+                  },
+                  "channels": {
+                    "default": [],
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+                        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                        "kind": { "type": "string", "enum": ["direct", "group", "channel"] },
+                        "read": { "type": "string", "enum": ["all", "tagged"] }
+                      },
+                      "required": ["id", "name", "kind", "read"],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "direct": { "default": false, "type": "boolean" },
+                  "mentions": { "default": false, "type": "boolean" },
+                  "session": {
+                    "type": "object",
+                    "properties": {
+                      "every_min": {
+                        "default": 15,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "days": {
+                        "default": [1, 2, 3, 4, 5],
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 1, "maximum": 7 }
+                      },
+                      "from": {
+                        "default": "08:00",
+                        "anyOf": [
+                          { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                          { "type": "null" }
+                        ]
+                      },
+                      "to": {
+                        "default": "20:00",
+                        "anyOf": [
+                          { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                          { "type": "null" }
+                        ]
+                      },
+                      "instruction": { "default": "", "type": "string", "maxLength": 8000 },
+                      "paused": { "default": false, "type": "boolean" }
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["id", "name", "session"],
+                "additionalProperties": {}
+              }
+            },
+            "projects": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "channels": {
+                    "default": [],
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+                        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                        "kind": { "type": "string", "enum": ["direct", "group", "channel"] },
+                        "read": { "type": "string", "enum": ["all", "tagged"] }
+                      },
+                      "required": ["id", "name", "kind", "read"],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "session": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "default": "haiku",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "every_min": {
+                        "default": 15,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "days": {
+                        "default": [1, 2, 3, 4, 5],
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 1, "maximum": 7 }
+                      },
+                      "from": {
+                        "default": "08:00",
+                        "anyOf": [
+                          { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                          { "type": "null" }
+                        ]
+                      },
+                      "to": {
+                        "default": "20:00",
+                        "anyOf": [
+                          { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                          { "type": "null" }
+                        ]
+                      },
+                      "instruction": { "default": "", "type": "string", "maxLength": 8000 },
+                      "paused": { "default": false, "type": "boolean" }
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["project", "session"],
+                "additionalProperties": {}
+              }
+            },
+            "no_project": {
+              "type": "object",
+              "properties": {
+                "direct": { "default": true, "type": "boolean" },
+                "mentions": { "default": false, "type": "boolean" },
+                "session": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "default": "haiku",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "every_min": {
+                      "default": 15,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "days": {
+                      "default": [1, 2, 3, 4, 5],
+                      "maxItems": 7,
+                      "type": "array",
+                      "items": { "type": "integer", "minimum": 1, "maximum": 7 }
+                    },
+                    "from": {
+                      "default": "08:00",
+                      "anyOf": [
+                        { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                        { "type": "null" }
+                      ]
+                    },
+                    "to": {
+                      "default": "20:00",
+                      "anyOf": [
+                        { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+                        { "type": "null" }
+                      ]
+                    },
+                    "instruction": { "default": "", "type": "string", "maxLength": 8000 },
+                    "paused": { "default": false, "type": "boolean" }
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "required": ["session"],
+              "additionalProperties": {}
+            }
           },
           "required": ["source", "kind", "name", "server_url", "credential", "collector"],
           "additionalProperties": {}

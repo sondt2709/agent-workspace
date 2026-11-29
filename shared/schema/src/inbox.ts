@@ -55,6 +55,68 @@ export const sourceTriage = z.looseObject({
   paused: z.boolean().default(false),
 });
 
+/** The read level of a channel in a topic (openspec inbox-topics). */
+export const topicReadLevel = z.enum(["all", "tagged"]);
+
+/** The most channels of one topic. */
+export const MAX_TOPIC_CHANNELS = 500;
+/** The most projects of one topic. */
+export const MAX_TOPIC_PROJECTS = 20;
+
+/** A conversation of a topic: the session of the topic reads it with the level. */
+export const topicChannel = z.looseObject({
+  id: conversationId,
+  name: z.string().min(1).max(200),
+  kind: conversationKind,
+  read: topicReadLevel,
+});
+
+/**
+ * The session of a topic: the schedule, the instruction and `paused` (true is "Stopped"). No
+ * model: the agent plugin selects the model of an Inbox session (openspec inbox-topics, design 5).
+ */
+export const topicSession = z.looseObject({
+  every_min: z.int().min(1).max(1440).default(15),
+  /** ISO weekdays, 1 Monday to 7 Sunday. Empty: each day. */
+  days: z.array(z.int().min(1).max(7)).max(7).default([1, 2, 3, 4, 5]),
+  /** `HH:MM` local time of the collecting device; null for each hour. */
+  from: clockTime.default("08:00"),
+  to: clockTime.default("20:00"),
+  instruction: z.string().max(8000).default(""),
+  paused: z.boolean().default(false),
+});
+
+/**
+ * A topic of the Inbox (openspec inbox-topics): its channels, the 2 items "Direct messages and
+ * groups" (`direct`) and "Mentions in other channels" (`mentions`), zero or more projects, and
+ * one session.
+ */
+export const topicInbox = z.looseObject({
+  /** The session key and the folder name: a slug, unique in the source. */
+  id: projectSlug,
+  name: z.string().min(1).max(100),
+  projects: z.array(projectSlug).max(MAX_TOPIC_PROJECTS).default([]),
+  channels: z.array(topicChannel).max(MAX_TOPIC_CHANNELS).default([]),
+  direct: z.boolean().default(false),
+  mentions: z.boolean().default(false),
+  session: topicSession,
+});
+
+/**
+ * The form of an earlier build of inbox-topics: one Inbox for each project, and "No project".
+ * awd and the app read it once and write topics.
+ */
+export const projectInbox = z.looseObject({
+  project: projectSlug,
+  channels: z.array(topicChannel).max(MAX_TOPIC_CHANNELS).default([]),
+  session: sourceTriage,
+});
+export const noProjectInbox = z.looseObject({
+  direct: z.boolean().default(true),
+  mentions: z.boolean().default(false),
+  session: sourceTriage,
+});
+
 /** `source.configured`: the whole configuration of one source. The newest wins (design 4). */
 export const sourceConfigured = z.looseObject({
   source: sourceId,
@@ -81,6 +143,15 @@ export const sourceConfigured = z.looseObject({
     paused: false,
   }),
   removed: z.boolean().default(false),
+  /**
+   * The topics of the Inbox (openspec inbox-topics). Missing in an older event: then `inboxPlan`
+   * of `@aw/client/inbox-plan` makes the topics from the older fields. No default, so the fold
+   * keeps an old event as it is.
+   */
+  topics: z.array(topicInbox).max(200).optional(),
+  /** The form of an earlier build: read only by `inboxPlan`. */
+  projects: z.array(projectInbox).max(200).optional(),
+  no_project: noProjectInbox.optional(),
 });
 
 /** One original message of a card, word for word (principle 8). */
@@ -190,13 +261,23 @@ export const inboxEventData = {
 } as const;
 
 /** The `inbox` part of device health: the state of the collector of this device. */
+/** The state of the Inbox session of one topic on the collecting device. */
+export const healthInboxSession = z.looseObject({
+  topic: projectSlug,
+  state: z.enum(["running", "waiting", "paused", "stopped"]),
+  waiting: z.int().min(0).default(0),
+  last_batch_at: isoTime.nullable().default(null),
+});
+
 export const healthInbox = z.looseObject({
   source: sourceId,
   last_read_at: isoTime.nullable().default(null),
   last_batch_at: isoTime.nullable().default(null),
   waiting: z.int().min(0).default(0),
+  /** `running` when one session runs (for older apps). */
   triage: z.enum(["running", "waiting", "paused", "stopped"]),
   error: z.string().max(2000).nullable().default(null),
+  sessions: z.array(healthInboxSession).max(201).default([]),
 });
 
 export type SourceConfigured = z.infer<typeof sourceConfigured>;
@@ -210,3 +291,10 @@ export type ConversationKind = z.infer<typeof conversationKind>;
 export type ReadLevel = z.infer<typeof readLevel>;
 export type HealthInbox = z.infer<typeof healthInbox>;
 export type SourceTriage = z.infer<typeof sourceTriage>;
+export type TopicInbox = z.infer<typeof topicInbox>;
+export type TopicChannel = z.infer<typeof topicChannel>;
+export type TopicSession = z.infer<typeof topicSession>;
+export type TopicReadLevel = z.infer<typeof topicReadLevel>;
+export type ProjectInbox = z.infer<typeof projectInbox>;
+export type NoProjectInbox = z.infer<typeof noProjectInbox>;
+export type HealthInboxSession = z.infer<typeof healthInboxSession>;

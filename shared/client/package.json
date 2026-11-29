@@ -19,6 +19,7 @@
     "./pause": "./src/pause.ts",
     "./pause-load": "./src/pause-load.ts",
     "./inbox": "./src/inbox.ts",
+    "./inbox-plan": "./src/inbox-plan.ts",
     "./inbox-api": "./src/inbox-api.ts",
     "./queues": "./src/queues.ts",
     "./terminal": "./src/terminal.ts",

@@ -21,49 +21,58 @@ afterEach(async () => {
 
 const log = { info() {}, warn() {}, error() {}, child: () => log } as unknown as Logger;
 
+async function startSession(projects: string[], checkouts: string[]) {
+  home = await mkdtemp(join(tmpdir(), "aw-triage-"));
+  const opened: { command: string[] }[] = [];
+  const tools = {
+    host: {
+      open: (o: { command: string[] }) => {
+        opened.push(o);
+        return Promise.resolve({
+          host: "tmux",
+          window: "aw-triage",
+          pane: "%1",
+          pid: 1,
+          pgid: 1,
+        });
+      },
+      alive: () => Promise.resolve(false),
+    },
+    adapter: new ClaudeAdapter({ binary: "/usr/bin/claude" }),
+    agent: { covered: true },
+    pluginDir: "/opt/aw/plugin",
+    awLaunch: "/opt/aw/bin/aw-launch",
+  } as unknown as SessionTools;
+  const knowledge = join(home, "AW", "Personal", "knowledge");
+  const settings = {
+    home,
+    userHome: home,
+    socketPath: join(home, "run", "awd.sock"),
+    sessions: { claude: "/usr/bin/claude", path: "/usr/bin", claudeConfigEnv: null },
+  } as unknown as Settings;
+  const triage = new TriageSession({
+    settings,
+    log,
+    tools: () => Promise.resolve(tools),
+    tokens: new SessionTokens(home),
+    workspace: "ws-1",
+    stateDir: join(home, "inbox", "ws-1"),
+    knowledgeDir: knowledge,
+    checkouts: () => Promise.resolve(checkouts),
+    session: "01a20400-0000-7000-8000-00000000aa01",
+    key: projects.length === 0 ? "direct" : "api-platform",
+    topic: projects.length === 0 ? "Direct messages" : "API platform",
+    projects,
+    model: null,
+    instruction: "",
+  });
+  await triage.send("[AW triage batch b1] 2 new messages.");
+  return { home, triage, knowledge, opened };
+}
+
 describe("Triage session launch", () => {
   it("starts with the untrusted launch, the AW MCP server only, and reads only knowledge", async () => {
-    home = await mkdtemp(join(tmpdir(), "aw-triage-"));
-    const opened: { command: string[] }[] = [];
-    const tools = {
-      host: {
-        open: (o: { command: string[] }) => {
-          opened.push(o);
-          return Promise.resolve({
-            host: "tmux",
-            window: "aw-triage",
-            pane: "%1",
-            pid: 1,
-            pgid: 1,
-          });
-        },
-        alive: () => Promise.resolve(false),
-      },
-      adapter: new ClaudeAdapter({ binary: "/usr/bin/claude" }),
-      agent: { covered: true },
-      pluginDir: "/opt/aw/plugin",
-      awLaunch: "/opt/aw/bin/aw-launch",
-    } as unknown as SessionTools;
-    const knowledge = join(home, "AW", "Personal", "knowledge");
-    const settings = {
-      home,
-      userHome: home,
-      socketPath: join(home, "run", "awd.sock"),
-      sessions: { claude: "/usr/bin/claude", path: "/usr/bin", claudeConfigEnv: null },
-    } as unknown as Settings;
-    const triage = new TriageSession({
-      settings,
-      log,
-      tools: () => Promise.resolve(tools),
-      tokens: new SessionTokens(home),
-      workspace: "ws-1",
-      stateDir: join(home, "inbox", "ws-1"),
-      knowledgeDir: knowledge,
-      session: "01a20400-0000-7000-8000-00000000aa01",
-      model: "haiku",
-      instruction: "",
-    });
-    await triage.send("[AW triage batch b1] 2 new messages.");
+    const { home, triage, knowledge, opened } = await startSession([], []);
 
     const paths = sessionPaths(home, triage.id);
     const launch = JSON.parse(await readFile(paths.launch, "utf8")) as { args: string[] };
@@ -84,5 +93,31 @@ describe("Triage session launch", () => {
     // No bare Read: a read outside the knowledge folder is refused.
     expect(allow).toEqual([UNTRUSTED_MCP_TOOLS, `Read(/${knowledge}/**)`]);
     expect(opened).toHaveLength(1);
+    expect(triage.folder).toBe(join(home, "inbox", "ws-1", "sessions", "direct"));
+    // No model from AW: the agent plugin selects it (openspec inbox-topics, design 5).
+    expect(value("--model")).toBe("haiku");
+  });
+
+  // Spec inbox-triage "Read the project code".
+  it("reads the checkouts of the projects of its topic, and writes them into its guide", async () => {
+    const checkout = "/srv/code/billing-api";
+    const { home, triage, knowledge } = await startSession(["billing-api", "web"], [checkout]);
+    const allow = (
+      JSON.parse(await readFile(sessionPaths(home, triage.id).settings, "utf8")) as {
+        permissions: { allow: string[]; deny: string[] };
+      }
+    ).permissions;
+    expect(allow.allow).toEqual([
+      UNTRUSTED_MCP_TOOLS,
+      `Read(/${knowledge}/**)`,
+      `Read(/${checkout}/**)`,
+    ]);
+    expect(allow.deny).toContain("Write");
+    expect(allow.deny).toContain("Edit");
+    expect(triage.folder).toBe(join(home, "inbox", "ws-1", "sessions", "api-platform"));
+    const guide = await readFile(join(triage.folder, "CLAUDE.md"), "utf8");
+    expect(guide).toContain('the topic "API platform"');
+    expect(guide).toContain("one project of `billing-api`, `web` that fits the messages, or null");
+    expect(guide).toContain(checkout);
   });
 });

@@ -44,9 +44,10 @@ private val VALUES_30 = setOf("selected", "all")
 private val VALUES_31 = setOf("direct", "group", "channel")
 private val VALUES_32 = setOf("all", "tagged", "off")
 private val PATTERN_33 = Regex("^([01]\\d|2[0-3]):[0-5]\\d\\z")
-private val VALUES_34 = setOf("action", "question", "info")
-private val VALUES_35 = setOf("high", "normal", "low")
-private val VALUES_36 = setOf("sent", "failed")
+private val VALUES_34 = setOf("all", "tagged")
+private val VALUES_35 = setOf("action", "question", "info")
+private val VALUES_36 = setOf("high", "normal", "low")
+private val VALUES_37 = setOf("sent", "failed")
 
 /** The data of an event of a known type: AW event (one JSON Lines line). */
 sealed interface EventDataV1
@@ -1026,6 +1027,9 @@ data class SourceConfiguredV1(
     @SerialName("conversations") val conversations: List<ConversationsItem> = emptyList(),
     @SerialName("triage") val triage: Triage = Triage(model = "haiku", everyMin = 15L, days = listOf(1L, 2L, 3L, 4L, 5L), from = "08:00", to = "20:00", instruction = "", paused = false),
     @SerialName("removed") val removed: Boolean = false,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("topics") val topics: List<TopicsItem>? = null,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("projects") val projects: List<ProjectsItem>? = null,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("no_project") val noProject: NoProject? = null,
 ) : EventDataV1 {
     init {
         AwChecks.pattern(source, PATTERN_4, "source")
@@ -1048,6 +1052,12 @@ data class SourceConfiguredV1(
         AwChecks.atMost(readEveryS, 3600L, "read_every_s")
         AwChecks.oneOf(channels, VALUES_30, "channels")
         AwChecks.maxItems(conversations, 5000, "conversations")
+        if (topics != null) {
+            AwChecks.maxItems(topics, 200, "topics")
+        }
+        if (projects != null) {
+            AwChecks.maxItems(projects, 200, "projects")
+        }
     }
 
     @Serializable
@@ -1102,6 +1112,172 @@ data class SourceConfiguredV1(
             AwChecks.maxLength(instruction, 8000, "instruction")
         }
     }
+
+    @Serializable
+    data class TopicsItem(
+        @SerialName("id") val id: String,
+        @SerialName("name") val name: String,
+        @SerialName("projects") val projects: List<String> = emptyList(),
+        @SerialName("channels") val channels: List<ChannelsItem> = emptyList(),
+        @SerialName("direct") val direct: Boolean = false,
+        @SerialName("mentions") val mentions: Boolean = false,
+        @SerialName("session") val session: Session,
+    ) {
+        init {
+            AwChecks.pattern(id, PATTERN_1, "id")
+            AwChecks.maxLength(id, 63, "id")
+            AwChecks.minLength(name, 1, "name")
+            AwChecks.maxLength(name, 100, "name")
+            AwChecks.maxItems(projects, 20, "projects")
+            projects.forEachIndexed { index, item ->
+                AwChecks.pattern(item, PATTERN_1, "projects" + "." + index)
+                AwChecks.maxLength(item, 63, "projects" + "." + index)
+            }
+            AwChecks.maxItems(channels, 500, "channels")
+        }
+
+        @Serializable
+        data class ChannelsItem(
+            @SerialName("id") val id: String,
+            @SerialName("name") val name: String,
+            @SerialName("kind") val kind: String,
+            @SerialName("read") val read: String,
+        ) {
+            init {
+                AwChecks.minLength(id, 1, "id")
+                AwChecks.maxLength(id, 200, "id")
+                AwChecks.minLength(name, 1, "name")
+                AwChecks.maxLength(name, 200, "name")
+                AwChecks.oneOf(kind, VALUES_31, "kind")
+                AwChecks.oneOf(read, VALUES_34, "read")
+            }
+        }
+
+        @Serializable
+        data class Session(
+            @SerialName("every_min") val everyMin: Long = 15L,
+            @SerialName("days") val days: List<Long> = listOf(1L, 2L, 3L, 4L, 5L),
+            @SerialName("from") val from: String? = "08:00",
+            @SerialName("to") val to: String? = "20:00",
+            @SerialName("instruction") val instruction: String = "",
+            @SerialName("paused") val paused: Boolean = false,
+        ) {
+            init {
+                AwChecks.atLeast(everyMin, 1L, "every_min")
+                AwChecks.atMost(everyMin, 1440L, "every_min")
+                AwChecks.maxItems(days, 7, "days")
+                days.forEachIndexed { index, item ->
+                    AwChecks.atLeast(item, 1L, "days" + "." + index)
+                    AwChecks.atMost(item, 7L, "days" + "." + index)
+                }
+                if (from != null) {
+                    AwChecks.pattern(from, PATTERN_33, "from")
+                }
+                if (to != null) {
+                    AwChecks.pattern(to, PATTERN_33, "to")
+                }
+                AwChecks.maxLength(instruction, 8000, "instruction")
+            }
+        }
+    }
+
+    @Serializable
+    data class ProjectsItem(
+        @SerialName("project") val project: String,
+        @SerialName("channels") val channels: List<ChannelsItem> = emptyList(),
+        @SerialName("session") val session: Session,
+    ) {
+        init {
+            AwChecks.pattern(project, PATTERN_1, "project")
+            AwChecks.maxLength(project, 63, "project")
+            AwChecks.maxItems(channels, 500, "channels")
+        }
+
+        @Serializable
+        data class ChannelsItem(
+            @SerialName("id") val id: String,
+            @SerialName("name") val name: String,
+            @SerialName("kind") val kind: String,
+            @SerialName("read") val read: String,
+        ) {
+            init {
+                AwChecks.minLength(id, 1, "id")
+                AwChecks.maxLength(id, 200, "id")
+                AwChecks.minLength(name, 1, "name")
+                AwChecks.maxLength(name, 200, "name")
+                AwChecks.oneOf(kind, VALUES_31, "kind")
+                AwChecks.oneOf(read, VALUES_34, "read")
+            }
+        }
+
+        @Serializable
+        data class Session(
+            @SerialName("model") val model: String = "haiku",
+            @SerialName("every_min") val everyMin: Long = 15L,
+            @SerialName("days") val days: List<Long> = listOf(1L, 2L, 3L, 4L, 5L),
+            @SerialName("from") val from: String? = "08:00",
+            @SerialName("to") val to: String? = "20:00",
+            @SerialName("instruction") val instruction: String = "",
+            @SerialName("paused") val paused: Boolean = false,
+        ) {
+            init {
+                AwChecks.minLength(model, 1, "model")
+                AwChecks.maxLength(model, 100, "model")
+                AwChecks.atLeast(everyMin, 1L, "every_min")
+                AwChecks.atMost(everyMin, 1440L, "every_min")
+                AwChecks.maxItems(days, 7, "days")
+                days.forEachIndexed { index, item ->
+                    AwChecks.atLeast(item, 1L, "days" + "." + index)
+                    AwChecks.atMost(item, 7L, "days" + "." + index)
+                }
+                if (from != null) {
+                    AwChecks.pattern(from, PATTERN_33, "from")
+                }
+                if (to != null) {
+                    AwChecks.pattern(to, PATTERN_33, "to")
+                }
+                AwChecks.maxLength(instruction, 8000, "instruction")
+            }
+        }
+    }
+
+    @Serializable
+    data class NoProject(
+        @SerialName("direct") val direct: Boolean = true,
+        @SerialName("mentions") val mentions: Boolean = false,
+        @SerialName("session") val session: Session,
+    ) {
+
+        @Serializable
+        data class Session(
+            @SerialName("model") val model: String = "haiku",
+            @SerialName("every_min") val everyMin: Long = 15L,
+            @SerialName("days") val days: List<Long> = listOf(1L, 2L, 3L, 4L, 5L),
+            @SerialName("from") val from: String? = "08:00",
+            @SerialName("to") val to: String? = "20:00",
+            @SerialName("instruction") val instruction: String = "",
+            @SerialName("paused") val paused: Boolean = false,
+        ) {
+            init {
+                AwChecks.minLength(model, 1, "model")
+                AwChecks.maxLength(model, 100, "model")
+                AwChecks.atLeast(everyMin, 1L, "every_min")
+                AwChecks.atMost(everyMin, 1440L, "every_min")
+                AwChecks.maxItems(days, 7, "days")
+                days.forEachIndexed { index, item ->
+                    AwChecks.atLeast(item, 1L, "days" + "." + index)
+                    AwChecks.atMost(item, 7L, "days" + "." + index)
+                }
+                if (from != null) {
+                    AwChecks.pattern(from, PATTERN_33, "from")
+                }
+                if (to != null) {
+                    AwChecks.pattern(to, PATTERN_33, "to")
+                }
+                AwChecks.maxLength(instruction, 8000, "instruction")
+            }
+        }
+    }
 }
 
 /** The data of `inbox.run_requested`. */
@@ -1143,8 +1319,8 @@ data class InboxCardAddedV1(
             AwChecks.pattern(project, PATTERN_1, "project")
             AwChecks.maxLength(project, 63, "project")
         }
-        AwChecks.oneOf(category, VALUES_34, "category")
-        AwChecks.oneOf(urgency, VALUES_35, "urgency")
+        AwChecks.oneOf(category, VALUES_35, "category")
+        AwChecks.oneOf(urgency, VALUES_36, "urgency")
         AwChecks.minLength(title, 1, "title")
         AwChecks.maxLength(title, 500, "title")
         AwChecks.maxLength(summary, 4000, "summary")
@@ -1245,10 +1421,10 @@ data class InboxCardUpdatedV1(
             AwChecks.maxLength(project, 63, "project")
         }
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_34, "category")
+            AwChecks.oneOf(category, VALUES_35, "category")
         }
         if (urgency != null) {
-            AwChecks.oneOf(urgency, VALUES_35, "urgency")
+            AwChecks.oneOf(urgency, VALUES_36, "urgency")
         }
         if (title != null) {
             AwChecks.minLength(title, 1, "title")
@@ -1329,7 +1505,7 @@ data class InboxCardSetV1(
     init {
         AwChecks.pattern(card, PATTERN_3, "card")
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_34, "category")
+            AwChecks.oneOf(category, VALUES_35, "category")
         }
     }
 }
@@ -1408,7 +1584,7 @@ data class InboxReplyResultV1(
     init {
         AwChecks.pattern(card, PATTERN_3, "card")
         AwChecks.pattern(reply, PATTERN_3, "reply")
-        AwChecks.oneOf(state, VALUES_36, "state")
+        AwChecks.oneOf(state, VALUES_37, "state")
         if (post != null) {
             AwChecks.minLength(post, 1, "post")
             AwChecks.maxLength(post, 200, "post")

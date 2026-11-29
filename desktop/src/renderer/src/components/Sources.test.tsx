@@ -1,11 +1,12 @@
-// The Sources page (openspec inbox-mattermost, spec inbox-sources "Sources page"): a change of a
-// read level writes the whole configuration with that conversation; the search, the channel mode,
-// the projects of a conversation, any interval, and one box of each kind after a save.
+// The Sources page (openspec inbox-topics, spec inbox-sources "Sources page"): one block for each
+// topic with its projects and its channels as a vertical list, the read level, Remove, Start and
+// Stop, the picker "Add channels", New topic, the topic settings, Delete topic, the items "Direct
+// messages and groups" and "Mentions in other channels", and the older forms.
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { installBridge, PROJECT, renderApp } from "../testing.tsx";
-import { everyText, parseEvery, SourcesPage } from "./Sources.tsx";
+import { everyText, parseEvery, SourcesPage, suggested } from "./Sources.tsx";
 
 afterEach(cleanup);
 
@@ -13,9 +14,27 @@ const ref = { event: "e1", dev: "macbook-pro", hlc: "2026-11-23T09:00:00.000Z#00
 const WEB = { ...PROJECT, slug: "web", name: "Web" };
 const CONVERSATIONS = [
   { id: "ch-billing", name: "~billing", kind: "channel", last_message_at: null },
+  { id: "ch-billing-ops", name: "~billing-ops", kind: "channel", last_message_at: null },
   { id: "ch-api", name: "~api-team", kind: "channel", last_message_at: null },
-  { id: "dm-carson", name: "@carson.ng", kind: "direct", last_message_at: null },
+  { id: "dm-sam", name: "@sam.lee", kind: "direct", last_message_at: null },
 ];
+const TRIAGE = {
+  model: "haiku",
+  every_min: 15,
+  days: [1, 2, 3, 4, 5],
+  from: "08:00",
+  to: "20:00",
+  instruction: "",
+  paused: false,
+};
+const SESSION = {
+  every_min: 15,
+  days: [1, 2, 3, 4, 5],
+  from: "08:00",
+  to: "20:00",
+  instruction: "",
+  paused: false,
+};
 const SOURCE = {
   source: "mattermost",
   kind: "mattermost",
@@ -27,100 +46,389 @@ const SOURCE = {
   read_every_s: 60,
   channels: "selected",
   conversations: [],
-  triage: {
-    model: "haiku",
-    every_min: 15,
-    days: [1, 2, 3, 4, 5],
-    from: "08:00",
-    to: "20:00",
-    instruction: "",
-    paused: false,
-  },
+  triage: TRIAGE,
   removed: false,
   configured: ref,
   run_requested: null,
 };
+const API = { id: "ch-api", name: "~api-team", kind: "channel", read: "tagged" };
+const BILLING = { id: "ch-billing", name: "~billing", kind: "channel", read: "all" };
+const topic = (id: string, name: string, more: Record<string, unknown>) => ({
+  id,
+  name,
+  projects: [],
+  channels: [],
+  direct: false,
+  mentions: false,
+  session: { ...SESSION },
+  ...more,
+});
+/** Billing (1 project) runs, API platform (2 projects) is stopped, Direct messages reads DMs. */
+const PLAN = {
+  topics: [
+    topic("billing", "Billing", { projects: ["billing-api"], channels: [BILLING, API] }),
+    topic("api-platform", "API platform", {
+      projects: ["billing-api", "web"],
+      channels: [API],
+      session: { ...SESSION, paused: true },
+    }),
+    topic("direct", "Direct messages", { direct: true }),
+  ],
+};
+
+interface Topic {
+  id: string;
+  name: string;
+  projects: string[];
+  channels: { id: string; read: string }[];
+  direct: boolean;
+  mentions: boolean;
+  session: typeof SESSION;
+}
+interface Body {
+  topics: Topic[];
+  server_url: string;
+}
+
+/** A bridge with a stored source that each save changes, and the bodies of the saves. */
+function stored(start: Record<string, unknown> = PLAN) {
+  let value = { ...SOURCE, ...structuredClone(start) };
+  let n = 1;
+  const bodies: Body[] = [];
+  installBridge({
+    sources: () => [value],
+    sourceStatus: () => ({
+      source: "mattermost",
+      collector: "ubuntu-01",
+      health: {
+        last_read_at: null,
+        last_batch_at: null,
+        waiting: 2,
+        triage: "running",
+        error: null,
+      },
+      user: { id: "u1", username: "alex" },
+    }),
+    sourceConversations: () => CONVERSATIONS,
+    credentials: () => [{ name: "mattermost-alex", added: null, imported_on: [] }],
+    devices: () => [],
+    projects: () => [PROJECT, WEB],
+    setSource: async (args: { body: Body }) => {
+      // A slow save: a second change can come before the first one is back.
+      await new Promise((r) => setTimeout(r, 20));
+      bodies.push(args.body);
+      n += 1;
+      value = { ...value, ...structuredClone(args.body), configured: { ...ref, event: `e${n}` } };
+      return value;
+    },
+  });
+  renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
+  return bodies;
+}
+
+const block = async (name: string) => screen.findByRole("region", { name });
+const rowsOf = (region: HTMLElement) =>
+  within(within(region).getByRole("list")).getAllByRole("listitem");
+const pressed = (group: HTMLElement) =>
+  within(group)
+    .getAllByRole("button")
+    .find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
+const byId = (body: Body, id: string) => body.topics.find((t) => t.id === id)!;
 
 describe("Sources page", () => {
-  it("shows the connection and writes a read level of a conversation", async () => {
-    const call = installBridge({
-      sources: () => [SOURCE],
-      sourceStatus: () => ({
-        source: "mattermost",
-        collector: "ubuntu-01",
-        health: {
-          last_read_at: null,
-          last_batch_at: null,
-          waiting: 2,
-          triage: "running",
-          error: null,
-        },
-        user: { id: "u1", username: "alex" },
-      }),
-      sourceConversations: () => [
-        { id: "ch-billing", name: "~billing", kind: "channel", last_message_at: null },
-      ],
-      credentials: () => [{ name: "mattermost-alex", added: null, imported_on: [] }],
-      devices: () => [],
-      projects: () => [PROJECT],
-      setSource: () => SOURCE,
-    });
-    renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
+  it("shows each topic with its projects, its state and its channels one per row", async () => {
+    stored();
     expect(await screen.findByText("Connected as @alex")).toBeTruthy();
-    expect(screen.getByText(/2 messages wait/)).toBeTruthy();
-    // The channel mode "selected": a channel with no level of its own is not read.
-    const group = await screen.findByRole("group", { name: "Read level of ~billing" });
-    expect(within(group).getByRole("button", { name: "Off" }).getAttribute("aria-pressed")).toBe(
-      "true",
+    const billing = await block("Billing");
+    expect(within(billing).getByText("Running")).toBeTruthy();
+    expect(within(billing).getByText("Billing API")).toBeTruthy();
+    const rows = rowsOf(billing);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("billing"),
+      expect.stringContaining("api-team"),
+    ]);
+    expect(within(rows[1]!).getByText("Also in API platform")).toBeTruthy();
+    expect(pressed(within(rows[0]!).getByRole("group", { name: "Read level of ~billing" }))).toBe(
+      "All",
     );
+    const api = await block("API platform");
+    expect(within(api).getByText("Stopped")).toBeTruthy();
+    expect(within(api).getByText("Billing API")).toBeTruthy();
+    expect(within(api).getByText("Web")).toBeTruthy();
+    const direct = await block("Direct messages");
+    expect(within(direct).getByText("No project")).toBeTruthy();
+    expect(rowsOf(direct).map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Direct messages and groups"),
+    ]);
+    // No model: the agent plugin selects it.
+    expect(screen.queryByText(/haiku/)).toBeNull();
+  });
+
+  it("changes the read level of a channel in one topic only", async () => {
+    const bodies = stored();
+    const group = within(await block("Billing")).getByRole("group", {
+      name: "Read level of ~api-team",
+    });
     await userEvent.click(within(group).getByRole("button", { name: "All" }));
-    await waitFor(() => expect(call.mock.calls.some(([m]) => m === "setSource")).toBe(true));
-    const args = call.mock.calls.find(([m]) => m === "setSource")![1] as {
-      source: string;
-      body: { collector: string | null; conversations: unknown[] };
-    };
-    expect(args.source).toBe("mattermost");
-    expect(args.body.collector).toBe("ubuntu-01");
-    expect(args.body.conversations).toEqual([
-      { id: "ch-billing", name: "~billing", kind: "channel", read: "all", projects: [] },
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "billing").channels.find((c) => c.id === "ch-api")?.read).toBe("all");
+    expect(byId(bodies[0]!, "api-platform").channels[0]!.read).toBe("tagged");
+  });
+
+  it("keeps both changes when the person changes 2 channels quickly", async () => {
+    const bodies = stored();
+    const billing = await block("Billing");
+    const level = (name: string, value: string) =>
+      userEvent.click(
+        within(within(billing).getByRole("group", { name: `Read level of ${name}` })).getByRole(
+          "button",
+          { name: value },
+        ),
+      );
+    await level("~api-team", "All");
+    await level("~billing", "Tagged");
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(byId(bodies[1]!, "billing").channels.map((c) => [c.id, c.read])).toEqual([
+      ["ch-billing", "tagged"],
+      ["ch-api", "all"],
     ]);
   });
 
-  it("keeps both changes when the person changes 2 conversations quickly", async () => {
-    let stored = { ...SOURCE, conversations: [] as unknown[] };
-    const bodies: { conversations: { id: string; read: string; projects: string[] }[] }[] = [];
-    installBridge({
-      sources: () => [stored],
-      sourceStatus: () => ({
-        source: "mattermost",
-        collector: "ubuntu-01",
-        health: null,
-        user: null,
+  it("removes the last item: the block shows No session and Start is disabled", async () => {
+    const bodies = stored();
+    const direct = await block("Direct messages");
+    await userEvent.click(
+      within(direct).getByRole("button", {
+        name: "Remove Direct messages and groups from Direct messages",
       }),
-      sourceConversations: () => [
-        { id: "ch-billing", name: "~billing", kind: "channel", last_message_at: null },
-        { id: "ch-api", name: "~api-team", kind: "channel", last_message_at: null },
-      ],
-      credentials: () => [],
-      devices: () => [],
-      projects: () => [PROJECT],
-      setSource: async (args: { body: (typeof bodies)[number] }) => {
-        // A slow save: the second change comes before the first one is back.
-        await new Promise((r) => setTimeout(r, 50));
-        bodies.push(args.body);
-        stored = { ...stored, conversations: args.body.conversations };
-        return stored;
-      },
-    });
-    renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
-    const billing = await screen.findByRole("group", { name: "Read level of ~billing" });
-    const api = screen.getByRole("group", { name: "Read level of ~api-team" });
-    await userEvent.click(within(billing).getByRole("button", { name: "All" }));
-    await userEvent.click(within(api).getByRole("button", { name: "Tagged" }));
+    );
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "direct").direct).toBe(false);
+    await waitFor(() => expect(within(direct).getByText("No session")).toBeTruthy());
+    expect(within(direct).getByRole("button", { name: "Start" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+  });
+
+  it("starts and stops a session", async () => {
+    const bodies = stored();
+    await userEvent.click(
+      within(await block("API platform")).getByRole("button", { name: "Start" }),
+    );
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "api-platform").session.paused).toBe(false);
+    await userEvent.click(within(await block("Billing")).getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
-    const last = bodies[1]!.conversations;
-    expect(last.find((c) => c.id === "ch-billing")?.read).toBe("all");
-    expect(last.find((c) => c.id === "ch-api")?.read).toBe("tagged");
+    expect(byId(bodies[1]!, "billing").session.paused).toBe(true);
+  });
+
+  it("adds a topic with 2 projects and the mentions, stopped, with the schedule of the source", async () => {
+    const bodies = stored();
+    await userEvent.click(await screen.findByRole("button", { name: "New topic" }));
+    const dialog = await screen.findByRole("dialog", { name: "New topic" });
+    expect(within(dialog).getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Releases");
+    const projects = within(dialog).getByRole("group", { name: "Projects" });
+    await userEvent.click(within(projects).getByRole("checkbox", { name: "Billing API" }));
+    await userEvent.click(within(projects).getByRole("checkbox", { name: "Web" }));
+    await userEvent.click(
+      within(within(dialog).getByRole("group", { name: "Also read" })).getByRole("checkbox", {
+        name: "Mentions in other channels",
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "releases")).toEqual({
+      id: "releases",
+      name: "Releases",
+      projects: ["billing-api", "web"],
+      channels: [],
+      direct: false,
+      mentions: true,
+      session: { ...SESSION, paused: true },
+    });
+    const releases = await block("Releases");
+    expect(within(releases).getByText("Stopped")).toBeTruthy();
+  });
+
+  it("changes the settings of a topic and keeps its state, then deletes it", async () => {
+    const bodies = stored();
+    await userEvent.click(
+      within(await block("API platform")).getByRole("button", { name: "Settings of API platform" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Topic · API platform" });
+    const every = within(dialog).getByRole("textbox", { name: "Every" });
+    expect((every as HTMLInputElement).value).toBe("15m");
+    await userEvent.clear(every);
+    await userEvent.type(every, "1h30m");
+    await userEvent.click(
+      within(within(dialog).getByRole("group", { name: "Projects" })).getByRole("checkbox", {
+        name: "Web",
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "api-platform")).toMatchObject({
+      projects: ["billing-api"],
+      session: { every_min: 90, paused: true },
+    });
+    expect(byId(bodies[0]!, "billing").session.every_min).toBe(15);
+    await userEvent.click(
+      within(await block("API platform")).getByRole("button", { name: "Settings of API platform" }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete topic" }),
+    );
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]!.topics.map((t) => t.id)).toEqual(["billing", "direct"]);
+  });
+
+  it("adds the channels that the search finds, with the header checkbox", async () => {
+    const bodies = stored({ topics: [topic("billing", "Billing", { projects: ["billing-api"] })] });
+    const billing = await block("Billing");
+    expect(within(billing).getByText("No session")).toBeTruthy();
+    await userEvent.click(within(billing).getByRole("button", { name: "Add channels" }));
+    const dialog = await screen.findByRole("dialog", { name: /Add channels/ });
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: "Search the channels" }),
+      "bill",
+    );
+    await waitFor(() => expect(within(dialog).queryByText("api-team")).toBeNull());
+    expect(within(dialog).getByRole("button", { name: "Add" }).hasAttribute("disabled")).toBe(true);
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Select the shown channels" }),
+    );
+    expect(within(dialog).getByText("Selected 2")).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "billing").channels.map((c) => [c.id, c.read])).toEqual([
+      ["ch-billing", "all"],
+      ["ch-billing-ops", "all"],
+    ]);
+    await waitFor(() =>
+      expect(rowsOf(billing).map((r) => r.textContent)).toEqual([
+        expect.stringContaining("billing"),
+        expect.stringContaining("billing-ops"),
+      ]),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows a channel of the topic as checked and adds only the new ones", async () => {
+    const bodies = stored();
+    await userEvent.click(
+      within(await block("Billing")).getByRole("button", { name: "Add channels" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: /Add channels/ });
+    await userEvent.click(within(dialog).getByText(/^All \d/));
+    const there = within(dialog).getByRole("checkbox", { name: "Select ~billing" });
+    expect((there as HTMLInputElement).checked).toBe(true);
+    expect(there.hasAttribute("disabled")).toBe(true);
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Select ~billing-ops" }));
+    await userEvent.click(
+      within(
+        within(dialog).getByRole("group", { name: "Read level of the new channels" }),
+      ).getByRole("button", { name: "Tagged" }),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "billing").channels.map((c) => [c.id, c.read])).toEqual([
+      ["ch-billing", "all"],
+      ["ch-api", "tagged"],
+      ["ch-billing-ops", "tagged"],
+    ]);
+  });
+
+  it("shows the no-result state of the search, and clears it", async () => {
+    stored();
+    await userEvent.click(
+      within(await block("Billing")).getByRole("button", { name: "Add channels" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: /Add channels/ });
+    const search = within(dialog).getByRole("textbox", { name: "Search the channels" });
+    await userEvent.type(search, "zzz");
+    expect(await within(dialog).findByText("No channel matches “zzz”.")).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Clear the search" }));
+    expect((search as HTMLInputElement).value).toBe("");
+  });
+
+  it("shows the topics of the first form and writes them at the first change", async () => {
+    const bodies = stored({
+      conversations: [
+        { id: "ch-billing", name: "~billing", kind: "channel", read: "all", projects: ["web"] },
+        { id: "dm-sam", name: "@sam.lee", kind: "direct", read: "all", projects: [] },
+      ],
+    });
+    const web = await block("web");
+    expect(rowsOf(web)).toHaveLength(1);
+    const direct = await block("Direct messages");
+    expect(rowsOf(direct).map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Direct messages and groups"),
+      expect.stringContaining("@sam.lee"),
+    ]);
+    await userEvent.click(within(web).getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.topics.map((t) => [t.id, t.projects, t.session.paused])).toEqual([
+      ["web", ["web"], true],
+      ["direct", [], false],
+    ]);
+    expect(bodies[0]!.topics[0]!.session).not.toHaveProperty("model");
+  });
+
+  it("shows the topics of the form of an earlier build", async () => {
+    stored({
+      projects: [
+        {
+          project: "billing-api",
+          channels: [BILLING],
+          session: { ...TRIAGE, model: "sonnet", paused: true },
+        },
+      ],
+      no_project: { direct: false, mentions: true, session: TRIAGE },
+    });
+    const billing = await block("billing-api");
+    expect(within(billing).getByText("Stopped")).toBeTruthy();
+    // The project tag shows the name of the project when the projects have loaded.
+    expect(await within(billing).findByText("Billing API")).toBeTruthy();
+    const direct = await block("Direct messages");
+    expect(rowsOf(direct).map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Mentions in other channels"),
+    ]);
+  });
+
+  it("shows one Mattermost box after a save of the server, and keeps the topics", async () => {
+    const bodies = stored();
+    const server = await screen.findByRole("textbox", { name: /Server/ });
+    await userEvent.clear(server);
+    await userEvent.type(server, "https://chat2.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLInputElement>("textbox", { name: /Server/ }).value).toBe(
+        "https://chat2.example.com",
+      ),
+    );
+    expect(screen.getAllByRole("textbox", { name: /Server/ })).toHaveLength(1);
+    expect(bodies[0]!.topics).toHaveLength(3);
+  });
+
+  // Spec inbox-sources "Remove a source".
+  it("removes the source after a confirm, and shows the Connect form", async () => {
+    const bodies = stored();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove source" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove Mattermost?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(bodies).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Remove source" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }),
+    );
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ removed: true, credential: "mattermost-alex" });
+    expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+    expect(screen.queryByText("Topics")).toBeNull();
   });
 
   it("connects with this computer as the collecting device when the devices load late", async () => {
@@ -160,98 +468,15 @@ describe("Sources page", () => {
     };
     expect(args.body.collector).toBe("macbook-pro");
   });
+});
 
-  /** A bridge with a stored source that each save changes, and the bodies of the saves. */
-  function stored(conversations = CONVERSATIONS) {
-    let value = { ...SOURCE, conversations: [] as unknown[] };
-    let n = 1;
-    const bodies: Record<string, unknown>[] = [];
-    installBridge({
-      sources: () => [value],
-      sourceStatus: () => ({
-        source: "mattermost",
-        collector: "ubuntu-01",
-        health: null,
-        user: null,
-      }),
-      sourceConversations: () => conversations,
-      credentials: () => [{ name: "mattermost-alex", added: null, imported_on: [] }],
-      devices: () => [],
-      projects: () => [PROJECT, WEB],
-      setSource: (args: { body: Record<string, unknown> }) => {
-        bodies.push(args.body);
-        n += 1;
-        value = { ...value, ...args.body, configured: { ...ref, event: `e${n}` } };
-        return value;
-      },
-    });
-    return bodies;
-  }
-
-  it("shows one Mattermost box and one triage box after a save of the server", async () => {
-    const bodies = stored();
-    renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
-    const server = await screen.findByRole("textbox", { name: /Server/ });
-    await userEvent.clear(server);
-    await userEvent.type(server, "https://chat2.example.com");
-    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]!);
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    await waitFor(() =>
-      expect(screen.getByRole<HTMLInputElement>("textbox", { name: /Server/ }).value).toBe(
-        "https://chat2.example.com",
-      ),
-    );
-    expect(screen.getAllByRole("textbox", { name: /Server/ })).toHaveLength(1);
-    expect(screen.getAllByText("Triage agent")).toHaveLength(1);
-  });
-
-  it("finds a conversation by its name", async () => {
-    stored();
-    renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
-    await screen.findByText("~api-team");
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the conversations" }), "BILL");
-    await waitFor(() => expect(screen.queryByText("~api-team")).toBeNull());
-    expect(screen.getByText("~billing")).toBeTruthy();
-  });
-
-  it("reads each direct message, and each channel only in the mode All channels", async () => {
-    const bodies = stored();
-    renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
-    const pressed = (name: string) =>
-      within(screen.getByRole("group", { name: `Read level of ${name}` }))
-        .getAllByRole("button")
-        .find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
-    await screen.findByText("@carson.ng");
-    expect(pressed("@carson.ng")).toBe("Tagged");
-    expect(pressed("~api-team")).toBe("Off");
-    await userEvent.click(screen.getByRole("button", { name: "All channels" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]!.channels).toBe("all");
-    await waitFor(() => expect(pressed("~api-team")).toBe("Tagged"));
-  });
-
-  it("gives a conversation more projects", async () => {
-    const bodies = stored();
-    renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
-    await userEvent.click(await screen.findByRole("combobox", { name: "Projects of ~billing" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Billing API" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    await userEvent.click(screen.getByRole("option", { name: "Web" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    const rows = bodies[1]!.conversations as { id: string; projects: string[] }[];
-    expect(rows.find((c) => c.id === "ch-billing")?.projects).toEqual(["billing-api", "web"]);
-  });
-
-  it("saves any interval of the triage as minutes", async () => {
-    const bodies = stored();
-    renderApp(<SourcesPage />, { route: "/w/:ws/sources", url: "/w/ws-1/sources" });
-    const every = await screen.findByRole("textbox", { name: "Every" });
-    expect((every as HTMLInputElement).value).toBe("15m");
-    await userEvent.clear(every);
-    await userEvent.type(every, "1h30m");
-    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[1]!);
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect((bodies[0]!.triage as { every_min: number }).every_min).toBe(90);
+describe("suggested", () => {
+  it("gives the channels with a word of the topic or its projects, else the newest ones", () => {
+    const channels = CONVERSATIONS.filter((c) => c.kind === "channel");
+    expect(
+      suggested(channels, { name: "Money", projects: ["billing-api"] }).map((c) => c.name),
+    ).toEqual(["~billing", "~billing-ops"]);
+    expect(suggested(channels, { name: "Infra", projects: [] })).toHaveLength(3);
   });
 });
 

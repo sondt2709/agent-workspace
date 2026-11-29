@@ -187,6 +187,34 @@ describe("Card dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("shows the messages, the asks and the suggested answer as Markdown", async () => {
+    const markdown = card({
+      answer: { text: "Use **Node 26**.", from: ".nvmrc" },
+      messages: [
+        {
+          id: "m1",
+          author: "minh.tran",
+          at: "2026-11-23T09:57:00.000Z",
+          text: "Deploy **today**\nSee [the runbook](https://example.com/runbook)\n- `npm ci`",
+          url: null,
+          quote: null,
+        },
+      ],
+      chat: [
+        { kind: "answer", id: "a1", text: "It is in _.nvmrc_.", by: "aw@ubuntu-01", hlc: ref.hlc },
+      ],
+    });
+    show({ inboxCards: () => [markdown] }, "/w/ws-1/inbox?card=c1");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("today").tagName).toBe("STRONG");
+    expect(within(dialog).getByRole("link", { name: "the runbook" })).toBeTruthy();
+    expect(within(dialog).getByText("npm ci").tagName).toBe("CODE");
+    // A new line of a chat message is a line break, as in Mattermost.
+    expect(within(dialog).getByText("today").parentElement!.querySelector("br")).toBeTruthy();
+    expect(within(dialog).getByText("Node 26").tagName).toBe("STRONG");
+    expect(within(dialog).getByText(".nvmrc", { selector: "em" })).toBeTruthy();
+  });
+
   it("sends the edited reply to the thread", async () => {
     const { call } = show(
       { replyCard: () => ({ reply: "r1", card: QUESTION }) },

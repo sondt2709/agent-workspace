@@ -1,10 +1,11 @@
-// The MCP tools of the triage session (openspec inbox-mattermost, design 6): only a triage token
-// opens them, and they only read the current batch and write cards. They call the same inbox
-// service code as the local API. The agent never gets a tool that posts to the source.
+// The MCP tools of an Inbox session (openspec inbox-mattermost, design 6, and
+// inbox-project-sessions): only the token of an Inbox session opens them, and they only read the
+// current batch of that session and write cards. They call the same inbox service code as the
+// local API. The agent never gets a tool that posts to the source.
 import { cardCategory, cardUrgency, projectSlug } from "@aw/schema";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { batchText, cardMessages, type TriageItem } from "../inbox/collector.ts";
+import { batchText, cardMessages, Collector, type TriageItem } from "../inbox/collector.ts";
 import { addCard, collectedHere, showCard, updateCard } from "../inbox/service.ts";
 import type { Logger } from "../log.ts";
 import type { Daemon } from "../service/daemon.ts";
@@ -24,6 +25,8 @@ export const TRIAGE_INSTRUCTIONS = [
 export interface TriageContext {
   daemon: Daemon;
   workspace: string;
+  /** The session key of the token: a project slug, or `_none` for "No project". */
+  key: string;
   log: Logger;
   cache: RetryCache;
 }
@@ -43,8 +46,14 @@ function serviceOf(context: TriageContext): WorkspaceService {
   return context.daemon.workspace(context.workspace);
 }
 
+function collectorOf(context: TriageContext): Collector {
+  const collector = context.daemon.inbox.collector(context.workspace);
+  if (!collector) throw new ServiceError("not_available", "No collector");
+  return collector;
+}
+
 function batchOf(context: TriageContext): TriageItem {
-  const item = context.daemon.inbox.collector(context.workspace)?.item() ?? null;
+  const item = collectorOf(context).item(context.key);
   if (item?.kind !== "batch") throw new ServiceError("not_available", "No batch waits");
   return item;
 }
@@ -61,7 +70,7 @@ export function buildTriageMcpServer(context: TriageContext): McpServer {
     { instructions: TRIAGE_INSTRUCTIONS, capabilities: { tools: {} } },
   );
   const tool = (name: string, body: () => unknown) =>
-    call({ ...context, session: `triage:${context.workspace}` }, name, body);
+    call({ ...context, session: `triage:${context.workspace}:${context.key}` }, name, body);
 
   server.registerTool(
     "inbox_batch",
@@ -78,13 +87,12 @@ export function buildTriageMcpServer(context: TriageContext): McpServer {
         const source = collectedHere(service);
         if (!source) throw new ServiceError("not_available", "This device collects no source");
         const item = batchOf(context);
-        const { text, threads } = batchText(item, service.view.cards, source);
-        return {
-          batch: item.id,
-          projects: service.view.projects.map((p) => p.slug),
-          threads,
-          text,
-        };
+        const collector = collectorOf(context);
+        const topic = collector.topic(context.key);
+        const projects = topic?.projects ?? [];
+        const cards = collector.cardsOf(context.key);
+        const { text, threads } = batchText(item, cards, source.source, projects);
+        return { batch: item.id, topic: topic?.name ?? context.key, projects, threads, text };
       }),
   );
 
@@ -93,7 +101,7 @@ export function buildTriageMcpServer(context: TriageContext): McpServer {
     {
       title: "Add a card",
       description:
-        "Adds one card for a thread of the batch: its message ids, the category, the urgency, a title, a summary, the project, and a task (action) or an answer (question).",
+        "Adds one card for a thread of the batch: its message ids, the category, the urgency, a title, a summary, the project (one of the `projects` of the batch, or null), and a task (action) or an answer (question).",
       inputSchema: z.object({
         conversation: z.string().min(1).max(200),
         thread: z.string().min(1).max(200).nullable(),
@@ -128,14 +136,18 @@ export function buildTriageMcpServer(context: TriageContext): McpServer {
           throw invalid(`The messages ${wrong.join(", ")} are not of the conversation`);
         }
         const conversation = item.messages.find((m) => m.conversation === args.conversation)!;
-        // With no project from the agent, a conversation of one project gives that project.
-        const projects = source.conversations.find((c) => c.id === args.conversation)?.projects;
+        // The project of a card (design 4): the one project of the topic; with many, the one of
+        // the agent or none; with none, none.
+        const projects = collectorOf(context).topic(context.key)?.projects ?? [];
+        if (args.project && !projects.includes(args.project)) {
+          throw invalid(`The project ${args.project} is not a project of the topic`);
+        }
         const project =
-          args.project === undefined
-            ? projects?.length === 1
-              ? projects[0]!
-              : null
-            : args.project;
+          projects.length === 1
+            ? projects[0]!
+            : projects.length > 1
+              ? (args.project ?? null)
+              : null;
         checkProject(service, project);
         checkProject(service, args.task?.project);
         const card = await addCard(service, {
@@ -161,6 +173,7 @@ export function buildTriageMcpServer(context: TriageContext): McpServer {
           answer: args.answer ? { text: args.answer.text, from: args.answer.from ?? null } : null,
           messages,
         });
+        await collectorOf(context).own(card, context.key);
         return { card };
       }),
   );
@@ -241,8 +254,7 @@ export function buildTriageMcpServer(context: TriageContext): McpServer {
     },
     (args) =>
       tool("inbox_answer", async () => {
-        const collector = context.daemon.inbox.collector(context.workspace);
-        if (!collector) throw new ServiceError("not_available", "No collector");
+        const collector = collectorOf(context);
         try {
           await collector.answer(args.ask, args.text);
         } catch (error) {
@@ -263,8 +275,7 @@ export function buildTriageMcpServer(context: TriageContext): McpServer {
     },
     (args) =>
       tool("inbox_done", async () => {
-        const collector = context.daemon.inbox.collector(context.workspace);
-        const ended = (await collector?.done(args.batch)) ?? false;
+        const ended = await collectorOf(context).done(context.key, args.batch);
         if (!ended) throw new ServiceError("not_available", `The batch ${args.batch} is not open`);
         context.daemon.inbox.changed();
         return { ok: true };

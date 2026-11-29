@@ -1,8 +1,8 @@
 // The triage session of the collector (openspec inbox-mattermost, spec inbox-triage "Triage
 // session" and spec inbox-sources "Move to the remote device"): a move stops the session, and a
 // failed resume (two timeouts with no pane) starts a new session at the next item.
-import { FakeClock, type SourceView } from "@aw/core";
-import { mkdtemp, rm } from "node:fs/promises";
+import { FakeClock, type CardView, type SourceView } from "@aw/core";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,9 +11,10 @@ import type { WorkspaceService } from "../service/workspace.ts";
 import {
   batchThreads,
   cardMessages,
+  cardSession,
   Collector,
   ITEM_TIMEOUT_MS,
-  levelOf,
+  targetsOf,
   type TriageItem,
 } from "./collector.ts";
 import { FakeSource } from "./testing.ts";
@@ -116,6 +117,17 @@ describe("Collector triage session", () => {
     await collector.tick();
     expect(sessions.length).toBe(1);
     view.sources = [{ ...SOURCE, collector: "ubuntu-01" }];
+    await collector.tick();
+    expect(sessions[0]!.stopped).toBe(1);
+    expect(collector.health()).toBeNull();
+  });
+
+  // Spec inbox-sources "Remove a source".
+  it("stops the sessions when the person removes the source", async () => {
+    const { sessions, view, collector } = start();
+    await collector.tick();
+    expect(sessions.length).toBe(1);
+    view.sources = [{ ...SOURCE, removed: true }];
     await collector.tick();
     expect(sessions[0]!.stopped).toBe(1);
     expect(collector.health()).toBeNull();
@@ -238,58 +250,252 @@ describe("cardMessages", () => {
   });
 });
 
-describe("levelOf", () => {
-  // Spec inbox-sources "Selected channels only".
-  const with_ = (channels: "selected" | "all") =>
-    ({
-      ...SOURCE,
-      channels,
-      conversations: [
-        { id: "ch-api", name: "~api-team", kind: "channel", read: "tagged", projects: [] },
-        { id: "dm-off", name: "@lan.pham", kind: "direct", read: "off", projects: [] },
-      ],
-    }) as unknown as SourceView;
+// Spec inbox-sources "Collect with read levels" (openspec inbox-topics).
+const SESSION = {
+  every_min: 15,
+  days: [],
+  from: null,
+  to: null,
+  instruction: "",
+  paused: false,
+};
+const channel = (id: string, name: string, read: "all" | "tagged") => ({
+  id,
+  name,
+  kind: "channel" as const,
+  read,
+});
+const topic = (
+  id: string,
+  channels: ReturnType<typeof channel>[],
+  more: { projects?: string[]; direct?: boolean; mentions?: boolean; paused?: boolean } = {},
+) => ({
+  id,
+  name: id,
+  projects: more.projects ?? [],
+  channels,
+  direct: more.direct ?? false,
+  mentions: more.mentions ?? false,
+  session: { ...SESSION, paused: more.paused ?? false },
+});
 
-  it("reads only the selected channels and each direct message in the mode selected", () => {
-    const source = with_("selected");
-    expect(levelOf(source, { id: "ch-api", kind: "channel" })).toBe("tagged");
-    expect(levelOf(source, { id: "ch-random", kind: "channel" })).toBe("off");
-    expect(levelOf(source, { id: "dm-carson", kind: "direct" })).toBe("tagged");
-    expect(levelOf(source, { id: "gm-team", kind: "group" })).toBe("tagged");
-    expect(levelOf(source, { id: "dm-off", kind: "direct" })).toBe("off");
+/** A collector with topics; each session records its key and its inputs. */
+function routing(plan: { topics: unknown[] }) {
+  const clock = new FakeClock("2026-11-23T10:00:00.000Z");
+  const source = new FakeSource();
+  source.conversationList.push({
+    id: "ch-api",
+    name: "~api-team",
+    kind: "channel",
+    last_message_at: null,
+  });
+  const at = (minutes: number) => new Date(clock.now() - minutes * 60_000).toISOString();
+  const sessions: (DeadTriage & { key: string })[] = [];
+  const view = { sources: [{ ...SOURCE, ...plan }], cards: [] as unknown[] };
+  const service = { device: { slug: "macbook-pro" }, view, clock } as unknown as WorkspaceService;
+  const collector = new Collector({
+    service,
+    clock,
+    log: quiet,
+    stateDir: dir,
+    openSource: () => Promise.resolve(source),
+    triage: (id, session) => {
+      const triage = Object.assign(new DeadTriage(id), { key: session.key });
+      sessions.push(triage);
+      return triage as unknown as TriageSession;
+    },
+  });
+  /** The waiting and sent message ids of each session. */
+  const routed = () => {
+    const out: Record<string, string[]> = {};
+    for (const [key, s] of Object.entries(collector.state!.sessions)) {
+      const ids = [...(s.item?.messages ?? []), ...s.pending].map((m) => m.id).sort();
+      if (ids.length > 0) out[key] = ids;
+    }
+    return out;
+  };
+  return { clock, source, at, sessions, view, collector, routed };
+}
+
+describe("Collector routing", () => {
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "aw-collector-"));
   });
 
-  it("reads each channel with no level as tagged in the mode all", () => {
-    expect(levelOf(with_("all"), { id: "ch-random", kind: "channel" })).toBe("tagged");
+  it("sends a message of a channel in 2 topics to each session whose level it passes", async () => {
+    const t = routing({
+      topics: [
+        topic("billing", [channel("ch-api", "~api-team", "all")]),
+        topic("web", [channel("ch-api", "~api-team", "tagged")]),
+      ],
+    });
+    t.source.add({ id: "s1", conversation: "ch-api", text: "standup at 10", at: t.at(3) });
+    t.source.add({ id: "s2", conversation: "ch-api", text: "@alex review #42?", at: t.at(2) });
+    await t.collector.tick();
+    expect(t.routed()).toEqual({ billing: ["s1", "s2"], web: ["s2"] });
+    expect(t.sessions.map((s) => s.key).sort()).toEqual(["billing", "web"]);
+  });
+
+  it("reads only the channels of the topics when no topic reads the direct messages", async () => {
+    const t = routing({ topics: [topic("billing", [channel("ch-billing", "~billing", "all")])] });
+    t.source.add({ id: "b1", conversation: "ch-billing", text: "Export CSV fails", at: t.at(3) });
+    t.source.add({ id: "r1", conversation: "ch-random", text: "@alex lunch?", at: t.at(3) });
+    await t.collector.tick();
+    expect(t.routed()).toEqual({ billing: ["b1"] });
+  });
+
+  it("gives the direct messages and the mentions in a channel of no topic to their items", async () => {
+    const t = routing({
+      topics: [
+        topic("billing", [channel("ch-billing", "~billing", "tagged")], {
+          projects: ["billing-api"],
+        }),
+        topic("direct", [], { direct: true, mentions: true }),
+      ],
+    });
+    t.source.add({ id: "d1", conversation: "dm-lan", text: "Can you call me?", at: t.at(4) });
+    t.source.add({ id: "r1", conversation: "ch-random", text: "@alex lunch?", at: t.at(3) });
+    t.source.add({ id: "r2", conversation: "ch-random", text: "who is in?", at: t.at(3) });
+    // A mention in a channel of a topic goes to that topic, not to "Mentions in other channels".
+    t.source.add({ id: "b1", conversation: "ch-billing", text: "@alex export?", at: t.at(2) });
+    await t.collector.tick();
+    expect(t.routed()).toEqual({ billing: ["b1"], direct: ["d1", "r1"] });
+  });
+
+  it("does not read the channels of a stopped topic", async () => {
+    const t = routing({
+      topics: [topic("mobile", [channel("ch-billing", "~billing", "all")], { paused: true })],
+    });
+    t.source.add({ id: "b1", conversation: "ch-billing", text: "Release 2.1", at: t.at(3) });
+    await t.collector.tick();
+    expect(t.routed()).toEqual({});
+    expect(t.sessions).toEqual([]);
+    expect(t.collector.health()?.sessions).toEqual([
+      { topic: "mobile", state: "paused", waiting: 0, last_batch_at: null },
+    ]);
+  });
+
+  it("reads the last day again for a new level of one topic, and adds no message twice", async () => {
+    const two = (web: "all" | "tagged") => ({
+      topics: [
+        topic("billing", [channel("ch-api", "~api-team", "all")]),
+        topic("web", [channel("ch-api", "~api-team", web)]),
+      ],
+    });
+    const t = routing(two("tagged"));
+    t.source.add({ id: "s1", conversation: "ch-api", text: "standup at 10", at: t.at(30) });
+    await t.collector.tick();
+    expect(t.routed()).toEqual({ billing: ["s1"] });
+    // The person sets the level All for web.
+    t.view.sources = [{ ...SOURCE, ...two("all") }];
+    t.clock.advance(61_000);
+    await t.collector.tick();
+    expect(t.routed()).toEqual({ billing: ["s1"], web: ["s1"] });
+  });
+
+  it("stops the old triage session and routes its waiting messages with the topics", async () => {
+    const t = routing({
+      topics: [
+        topic("billing", [channel("ch-billing", "~billing", "all")]),
+        topic("direct", [], { direct: true }),
+      ],
+    });
+    const old = (id: string, conversation: string, kind: "direct" | "channel") => ({
+      id,
+      conversation,
+      conversation_name: conversation,
+      conversation_kind: kind,
+      thread: null,
+      author: "lan.pham",
+      at: t.at(20),
+      text: "x",
+      url: null,
+      quote: null,
+    });
+    await writeFile(
+      join(dir, "state.json"),
+      JSON.stringify({
+        source: "mattermost",
+        started_at: t.clock.now() - 60_000,
+        triage_session: "old-session",
+        triage_pane: { host: "tmux", window: "@1", pane: "%1", pid: 1, pgid: 1 },
+        pending: [old("o1", "ch-billing", "channel"), old("o2", "dm-lan", "direct")],
+        // The session "No project" of an earlier build: its topic is gone.
+        sessions: { _none: { pending: [old("o3", "dm-lan", "direct")] } },
+      }),
+    );
+    await t.collector.tick();
+    const stopped = t.sessions.find((s) => s.id === "old-session");
+    expect(stopped?.stopped).toBe(1);
+    expect(t.routed()).toEqual({ billing: ["o1"], direct: ["o2", "o3"] });
+    expect(t.collector.state?.triage_session).toBeNull();
+    expect(Object.keys(t.collector.state!.sessions).sort()).toEqual(["billing", "direct"]);
   });
 });
 
-describe("batchThreads", () => {
-  it("gives the agent each project of the conversation", () => {
-    const source = {
-      ...SOURCE,
-      conversations: [
+describe("targetsOf", () => {
+  it("gives a direct message to its topic and to each topic that reads the direct messages", () => {
+    const plan = {
+      topics: [
         {
-          id: "ch-billing",
-          name: "~billing",
-          kind: "channel",
-          read: "all",
-          projects: ["billing-api", "web"],
+          ...topic("web", []),
+          channels: [
+            { id: "dm-lan", name: "@lan.pham", kind: "direct" as const, read: "all" as const },
+          ],
         },
+        topic("direct", [], { direct: true }),
       ],
-    } as unknown as SourceView;
+    };
+    expect(targetsOf(plan, { id: "dm-lan", kind: "direct" })).toEqual([
+      { key: "web", level: "all" },
+      { key: "direct", level: "all" },
+    ]);
+    expect(targetsOf(plan, { id: "dm-sam", kind: "direct" })).toEqual([
+      { key: "direct", level: "all" },
+    ]);
+  });
+});
+
+describe("batchThreads and cardSession", () => {
+  it("gives a thread the card of the topic only, and finds the topic of an older card", () => {
     const message = {
-      id: "m1",
-      conversation: "ch-billing",
-      conversation_name: "~billing",
+      id: "m2",
+      conversation: "ch-api",
+      conversation_name: "~api-team",
       conversation_kind: "channel" as const,
-      thread: null,
+      thread: "m1",
       author: "minh",
       at: "2026-11-23T09:00:00.000Z",
-      text: "Export CSV fails",
+      text: "Deploy the rate limit today",
       url: null,
       quote: null,
     };
-    expect(batchThreads([message], [], source)[0]!.projects).toEqual(["billing-api", "web"]);
+    const card = {
+      card: "c-web",
+      source: "mattermost",
+      conversation: { id: "ch-api", name: "~api-team", kind: "channel" },
+      thread: "m1",
+      project: "web",
+      title: "Rate limit",
+      category: "action",
+      urgency: "normal",
+      summary: "",
+      messages: [],
+    } as unknown as CardView;
+    expect(batchThreads([message], [card], "mattermost")[0]!.card?.card).toBe("c-web");
+    expect(batchThreads([message], [], "mattermost")[0]!.card).toBeNull();
+    const plan = {
+      topics: [
+        topic("billing", [channel("ch-api", "~api-team", "all")], { projects: ["billing-api"] }),
+        topic("api-platform", [channel("ch-api", "~api-team", "all")], {
+          projects: ["billing-api", "web"],
+        }),
+      ],
+    };
+    // An older card has no known topic: the topic that reads its channel with its project.
+    expect(cardSession(card, {}, plan)).toBe("api-platform");
+    expect(cardSession(card, { "c-web": "billing" }, plan)).toBe("billing");
+    // A deleted topic: the card goes to a topic of today.
+    expect(cardSession(card, { "c-web": "gone" }, plan)).toBe("api-platform");
   });
 });

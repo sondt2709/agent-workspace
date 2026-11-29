@@ -1,7 +1,14 @@
 // The Inbox commands of the aw CLI (openspec inbox-mattermost, spec aw-cli "Inbox and source
 // commands"): `aw inbox …` and `aw source …`. They call the inbox routes of the local API.
 import type { AwClient } from "@aw/client";
-import { InboxClient, sourceInputOf, type InboxCard, type InboxSource } from "@aw/client/inbox-api";
+import {
+  InboxClient,
+  sourceInputOf,
+  type InboxCard,
+  type InboxSource,
+  type SourceInput,
+} from "@aw/client/inbox-api";
+import { sessionOf, topicHasItems, topicId, type TopicInbox } from "@aw/client/inbox-plan";
 import type { Command } from "@commander-js/extra-typings";
 
 export interface InboxCommandContext {
@@ -38,16 +45,27 @@ export function cardText(card: InboxCard): string {
   return lines.join("\n");
 }
 
+/** The state of a topic session in `aw source show`. */
+const sessionWord = (t: TopicInbox) =>
+  t.session.paused ? "stopped" : topicHasItems(t) ? "started" : "no session";
+
 function sourceText(source: InboxSource): string {
+  const { topics } = planInput(source);
   return [
     `${source.source}: ${source.name} ${source.server_url}${source.username ? ` as @${source.username}` : ""}`,
-    `collects on: ${source.collector ?? "no device"} · every ${source.read_every_s} s · channels ${source.channels}`,
-    `triage: ${source.triage.model}, every ${source.triage.every_min} min${source.triage.paused ? ", paused" : ""}`,
-    ...source.conversations.map(
-      (c) =>
-        `  ${c.read.padEnd(8)} ${(c.projects.join(",") || "-").padEnd(14)} ${c.name} (${c.kind})`,
-    ),
+    `collects on: ${source.collector ?? "no device"} · every ${source.read_every_s} s`,
+    ...topics.flatMap((t) => [
+      `${t.id}: ${t.name} · ${sessionWord(t)} · every ${t.session.every_min} min · projects ${t.projects.join(", ") || "none"}`,
+      ...(t.direct ? ["  direct messages and groups"] : []),
+      ...(t.mentions ? ["  mentions in other channels"] : []),
+      ...t.channels.map((c) => `  ${c.read.padEnd(8)} ${c.name} (${c.kind})`),
+    ]),
   ].join("\n");
+}
+
+/** The input of a source with its topics (openspec inbox-topics). */
+function planInput(source: InboxSource): SourceInput & { topics: TopicInbox[] } {
+  return sourceInputOf(source) as SourceInput & { topics: TopicInbox[] };
 }
 
 export function addInboxCommands(program: Command, ctx: InboxCommandContext): void {
@@ -136,24 +154,16 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
     .requiredOption("--url <url>", "the server, for example https://chat.example.com")
     .requiredOption("--credential <name>", "the credential that holds the personal access token")
     .requiredOption("--collector <device>", "the computer that reads the source")
-    .option("--model <model>", "the model of the triage session", "haiku")
-    .option("--channels <mode>", "selected: read only the channels with a level; all: each channel")
     .action(async (kind, options) => {
       if (kind !== "mattermost") throw ctx.inputError("Only the kind mattermost exists");
-      if (options.channels !== undefined && !["selected", "all"].includes(options.channels)) {
-        throw ctx.inputError("The channel mode is selected or all");
-      }
       const list = await inbox.sources(ctx.wsName());
       const old = list.find((s) => s.source === kind);
       const value = await inbox.setSource(ctx.wsName(), kind, {
+        ...(old ? sourceInputOf(old) : {}),
         name: old?.name ?? "Mattermost",
         server_url: options.url,
         credential: options.credential,
         collector: options.collector,
-        ...(old ? { conversations: sourceInputOf(old).conversations } : {}),
-        channels:
-          (options.channels as "selected" | "all" | undefined) ?? old?.channels ?? "selected",
-        triage: { ...(old?.triage ?? {}), model: options.model },
       });
       ctx.print(value, () => sourceText(value));
     });
@@ -167,36 +177,136 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
       ctx.print(list, () => list.map((c) => `${c.id}  ${c.kind.padEnd(8)} ${c.name}`).join("\n"));
     });
 
+  const current = async (id: string) => {
+    const found = (await inbox.sources(ctx.wsName())).find((s) => s.source === id);
+    if (!found) throw ctx.inputError(`No source ${id}`);
+    return found;
+  };
+  const flag = (value: string | undefined, name: string): boolean | undefined => {
+    if (value === undefined) return undefined;
+    if (value !== "on" && value !== "off") throw ctx.inputError(`${name} is on or off`);
+    return value === "on";
+  };
+  /** Changes the topics of a source and prints the source. */
+  const change = async (id: string, fn: (input: ReturnType<typeof planInput>) => void) => {
+    const input = planInput(await current(id));
+    fn(input);
+    const value = await inbox.setSource(ctx.wsName(), id, input);
+    ctx.print(value, () => sourceText(value));
+  };
+  const topicOf = (input: ReturnType<typeof planInput>, id: string) => {
+    const topic = input.topics.find((t) => t.id === id || t.name === id);
+    if (!topic) throw ctx.inputError(`No topic ${id}`);
+    return topic;
+  };
+
+  source
+    .command("remove")
+    .description("Remove a source: AW stops reading it and stops its topic sessions")
+    .argument("[source]", "the source", "mattermost")
+    .action(async (id) => {
+      const input = planInput(await current(id));
+      // The cards and the credential stay (spec inbox-sources "Remove a source").
+      await inbox.setSource(ctx.wsName(), id, { ...input, removed: true });
+      ctx.print({ source: id, removed: true }, () => `Removed the source ${id}`);
+    });
+
+  const topic = source.command("topic").description("The topics of the Inbox");
+  topic
+    .command("add")
+    .description("Add a topic; its session waits for a start")
+    .argument("<name>", "the name, for example Billing")
+    .option("--project <slug...>", "the projects of the topic")
+    .option("--source <source>", "the source", "mattermost")
+    .action(async (name, options) => {
+      const view = await current(options.source);
+      await change(options.source, (input) => {
+        input.topics.push({
+          id: topicId(name, new Set(input.topics.map((t) => t.id))),
+          name,
+          projects: options.project ?? [],
+          channels: [],
+          direct: false,
+          mentions: false,
+          session: sessionOf(view.triage, true),
+        });
+      });
+    });
+
+  topic
+    .command("set")
+    .description("Change the name, the projects or the items of a topic")
+    .argument("<topic>", "the topic id or name")
+    .option("--name <name>", "the new name")
+    .option("--project <slug...>", "the projects; replaces the old projects")
+    .option("--no-projects", "no project")
+    .option("--direct <on|off>", "the direct messages and groups")
+    .option("--mentions <on|off>", "the mentions in the channels of no topic")
+    .option("--source <source>", "the source", "mattermost")
+    .action(async (id, options) => {
+      await change(options.source, (input) => {
+        const t = topicOf(input, id);
+        if (options.name !== undefined) t.name = options.name;
+        if (options.projects === false) t.projects = [];
+        if (options.project !== undefined) t.projects = options.project;
+        t.direct = flag(options.direct, "--direct") ?? t.direct;
+        t.mentions = flag(options.mentions, "--mentions") ?? t.mentions;
+      });
+    });
+
+  topic
+    .command("remove")
+    .description("Remove a topic: its session stops, its cards stay")
+    .argument("<topic>", "the topic id or name")
+    .option("--source <source>", "the source", "mattermost")
+    .action(async (id, options) => {
+      await change(options.source, (input) => {
+        const t = topicOf(input, id);
+        input.topics = input.topics.filter((x) => x !== t);
+      });
+    });
+
   source
     .command("read")
-    .description("Set the read level and the projects of a conversation")
+    .description("Add a conversation to a topic with a read level, or remove it with off")
     .argument("<conversation>", "the conversation id or name, for example ~billing")
     .argument("<level>", "all, tagged or off")
-    .option("--project <slug...>", "the projects of its cards; replaces the old projects")
+    .requiredOption("--topic <topic>", "the topic id or name")
     .option("--source <source>", "the source", "mattermost")
     .action(async (conversation, level, options) => {
       if (!["all", "tagged", "off"].includes(level)) {
         throw ctx.inputError("The level is all, tagged or off");
       }
-      const ws = ctx.wsName();
-      const current = (await inbox.sources(ws)).find((s) => s.source === options.source);
-      if (!current) throw ctx.inputError(`No source ${options.source}`);
-      const known = await inbox.conversations(ws, options.source);
+      const known = await inbox.conversations(ctx.wsName(), options.source);
       const found = known.find((c) => c.id === conversation || c.name === conversation);
       if (!found) throw ctx.inputError(`No conversation ${conversation}`);
-      const rows = sourceInputOf(current).conversations!.filter((c) => c.id !== found.id);
-      rows.push({
-        id: found.id,
-        name: found.name,
-        kind: found.kind as "direct" | "group" | "channel",
-        read: level as "all" | "tagged" | "off",
-        projects:
-          options.project ?? current.conversations.find((c) => c.id === found.id)?.projects ?? [],
+      await change(options.source, (input) => {
+        const t = topicOf(input, options.topic);
+        t.channels = t.channels.filter((c) => c.id !== found.id);
+        if (level !== "off") {
+          t.channels.push({
+            id: found.id,
+            name: found.name,
+            kind: found.kind as "direct" | "group" | "channel",
+            read: level as "all" | "tagged",
+          });
+        }
       });
-      const value = await inbox.setSource(ws, options.source, {
-        ...sourceInputOf(current),
-        conversations: rows,
-      });
-      ctx.print(value, () => sourceText(value));
     });
+
+  for (const [name, paused] of [
+    ["start", false],
+    ["stop", true],
+  ] as const) {
+    source
+      .command(name)
+      .description(`${paused ? "Stop" : "Start"} the Inbox session of a topic`)
+      .argument("<topic>", "the topic id or name")
+      .option("--source <source>", "the source", "mattermost")
+      .action(async (id, options) => {
+        await change(options.source, (input) => {
+          topicOf(input, id).session.paused = paused;
+        });
+      });
+  }
 }

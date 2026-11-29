@@ -1,7 +1,8 @@
-// The triage session of a workspace (openspec inbox-mattermost, design 6): one Claude Code session
-// in the session host tmux, in its own folder, with its own MCP token of the kind `triage`. It is
-// not a task: it has no task log and no hooks (no AW_HOOK). awd sends one short input line for
-// each item; the agent reads the messages with the triage MCP tools.
+// An Inbox session of a workspace (openspec inbox-mattermost, design 6, and inbox-topics): one
+// agent session for a topic, in the session host tmux, in its own
+// folder, with its own MCP token of the kind `triage`. It is not a task: it has no task log and no
+// hooks (no AW_HOOK). awd sends one short input line for each item; the agent reads the messages
+// with the triage MCP tools.
 import type { PaneRef } from "@aw/plugin-api";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -35,27 +36,59 @@ export interface TriageOptions {
   workspace: string;
   /** The folder of the inbox state of this workspace: `~/.aw/inbox/<workspace>`. */
   stateDir: string;
-  /** The knowledge folder of the workspace: the only folder that the session can read. */
+  /** The knowledge folder of the workspace: the session can read it. */
   knowledgeDir: string;
+  /**
+   * The checkouts of the projects of the topic on this device: the session can read them, not
+   * write them (spec inbox-triage "Triage session"). Read at each start.
+   */
+  checkouts: () => Promise<string[]>;
   session: string;
-  model: string;
+  /** The session key: the topic id. It names the folder. */
+  key: string;
+  /** The name of the topic. */
+  topic: string;
+  /** The projects of the topic: zero, one or many. */
+  projects: readonly string[];
+  /**
+   * A model that a test sets (`AW_CLAUDE_MODEL`), else null: the agent plugin selects the model of
+   * an Inbox session (openspec inbox-topics, design 5).
+   */
+  model: string | null;
   /** The instruction of the person, added to the CLAUDE.md of the folder. */
   instruction: string;
 }
 
-/** The CLAUDE.md of the triage folder: the role, the loop and the person's instruction. */
-export function triageGuide(instruction: string): string {
+/** The CLAUDE.md of the session folder: the role, the loop and the person's instruction. */
+export function triageGuide(
+  instruction: string,
+  topic = "Inbox",
+  projects: readonly string[] = [],
+  checkouts: readonly string[] = [],
+): string {
+  const list = projects.map((p) => `\`${p}\``).join(", ");
+  const project =
+    projects.length === 0
+      ? "Each card has no project."
+      : projects.length === 1
+        ? `Each card gets the project ${list}.`
+        : `Give each card one project of ${list} that fits the messages, or null when none fits.`;
   return [
-    "# AW triage session",
+    `# AW Inbox session: ${topic}`,
     "",
-    "You sort incoming chat messages for one person into cards of the AW Inbox. You only use the AW MCP tools.",
+    `You sort the chat messages of the topic "${topic}" into cards of the AW Inbox for one person. ${project} Skip a thread that is not about this topic: another session can have it. You only use the AW MCP tools.`,
+    ...(checkouts.length === 0
+      ? []
+      : [
+          "",
+          `You can read the code of the projects in ${checkouts.map((c) => `\`${c}\``).join(", ")} with Read, Glob and Grep, to suggest a better task or answer. Do not change files.`,
+        ]),
     "",
     "1. An input `[AW triage batch <id>]`: call `inbox_batch`. It gives the new messages, grouped by conversation and thread, with the card of each thread that has one.",
     "2. For each thread: when it has a card, call `card_update` with the new message ids and the changed fields. Else call `card_add`.",
     "   - category: `action` (someone asks the person to do work), `question` (someone asks the person a question), `info` (news, no reply needed).",
     "   - urgency: `high` only when a person waits for the person today; `low` for news; else `normal`.",
     "   - title: one line of at most 80 characters; summary: at most 3 short sentences.",
-    "   - project: one of the `projects` of the thread that fits the messages; null when none fits or the list is empty.",
     "   - action: a `task` with a title, the project of the card and a first message that quotes the messages.",
     '   - question: an `answer` that the person can send as is, and `from` (the file or the fact it comes from). Write "I don\'t know" when you do not know.',
     "   - Skip a thread with nothing for the person: give it no card.",
@@ -85,7 +118,7 @@ export class TriageSession {
   }
 
   get folder(): string {
-    return join(this.#o.stateDir, "triage");
+    return join(this.#o.stateDir, "sessions", this.#o.key);
   }
 
   /** The stored pane of a session that an earlier awd opened (tmux survives an awd restart). */
@@ -141,12 +174,17 @@ export class TriageSession {
     const paths = sessionPaths(settings.home, this.id);
     await mkdir(paths.dir, { recursive: true, mode: 0o700 });
     await mkdir(this.folder, { recursive: true });
-    await writePrivate(join(this.folder, "CLAUDE.md"), triageGuide(this.#o.instruction));
+    const checkouts = await this.#o.checkouts();
+    await writePrivate(
+      join(this.folder, "CLAUDE.md"),
+      triageGuide(this.#o.instruction, this.#o.topic, this.#o.projects, checkouts),
+    );
+    const readDirs = [this.#o.knowledgeDir, ...checkouts];
     // The token before the window: aw-launch reads it (the same file as a task session).
     await this.#o.tokens.ensure(this.id);
     // The session reads messages of other people: no user settings, only the AW MCP server, and
-    // reads only in the knowledge folder.
-    const untrusted = tools.adapter.untrustedFiles([this.#o.knowledgeDir]);
+    // reads only in the knowledge folder and the checkouts of the projects of the topic.
+    const untrusted = tools.adapter.untrustedFiles(readDirs);
     const mcpConfig = join(paths.dir, "triage-mcp.json");
     await writePrivate(mcpConfig, untrusted.mcpConfig);
     await writePrivate(
@@ -170,12 +208,12 @@ export class TriageSession {
       args: tools.adapter.launchArgs({
         mode,
         sessionId: this.id,
-        name: "AW triage",
+        name: `AW inbox ${this.#o.topic}`,
         pluginDir: tools.pluginDir,
         settingsFile: paths.settings,
         permissionMode: "default",
         model: this.#o.model,
-        untrusted: { mcpConfigFile: mcpConfig, readDirs: [this.#o.knowledgeDir] },
+        untrusted: { mcpConfigFile: mcpConfig, readDirs },
       }),
       message_file: messageFile,
       socket: settings.socketPath,
@@ -197,13 +235,16 @@ export class TriageSession {
     };
     await writePrivate(paths.launch, `${JSON.stringify(launch, null, 2)}\n`);
     this.#pane = await tools.host.open({
-      name: "aw-triage",
+      name: `aw-inbox-${this.#o.key}`,
       cwd: this.folder,
       command: [tools.awLaunch, this.id],
       env: { AW_NODE: process.execPath, AW_HOME: settings.home },
     });
     this.#started = true;
-    this.#o.log.info({ workspace: this.#o.workspace, mode }, "The triage session starts");
+    this.#o.log.info(
+      { workspace: this.#o.workspace, session: this.#o.key, mode },
+      "The Inbox session starts",
+    );
   }
 
   /** Stops the session and revokes its token ("Pause", another collecting device). */
@@ -211,7 +252,7 @@ export class TriageSession {
     if (this.#pane !== null) {
       const host = (await this.#need()).host;
       await host.stop(this.#pane).catch((error: unknown) => {
-        this.#o.log.warn({ err: error }, "The stop of the triage session failed");
+        this.#o.log.warn({ err: error }, "The stop of the Inbox session failed");
       });
       await host.close(this.#pane).catch(() => undefined);
     }

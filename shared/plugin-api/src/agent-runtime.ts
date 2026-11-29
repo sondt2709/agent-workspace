@@ -46,6 +46,7 @@ export interface LaunchInput {
    * adapter maps it to the flag of its agent.
    */
   permissionMode: string;
+  /** The model, or null: the adapter selects (for a session of untrusted input too). */
   model: string | null;
   /**
    * A session that reads untrusted text, for example the triage session of the Inbox (openspec

@@ -40,6 +40,7 @@ import {
   useSources,
   useTask,
 } from "../queries.ts";
+import { MarkdownText } from "./common.tsx";
 import { cardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -284,14 +285,14 @@ function AnswerBox(props: {
       ) : (
         <>
           {card.answer && (
-            <Typography sx={{ whiteSpace: "pre-wrap" }}>
-              {card.answer.text}
+            <Box>
+              <MarkdownText text={card.answer.text} breaks />
               {card.answer.from && (
-                <Typography component="span" variant="caption" color="text.secondary">
-                  {` · ${card.answer.from}`}
+                <Typography variant="caption" color="text.secondary">
+                  {card.answer.from}
                 </Typography>
               )}
-            </Typography>
+            </Box>
           )}
           {sent && (
             <Typography
@@ -364,7 +365,7 @@ function Ask({
             >
               {c.kind === "ask" ? "You" : "Agent"}
             </Typography>
-            <Typography sx={{ whiteSpace: "pre-wrap" }}>{c.text}</Typography>
+            <MarkdownText text={c.text} breaks />
           </Stack>
         ))}
       {waiting && (
@@ -649,9 +650,10 @@ export function CardDialog(props: {
                       {m.quote}
                     </Typography>
                   )}
-                  <Typography sx={{ whiteSpace: "pre-wrap", color: "aw.text2", maxWidth: "68ch" }}>
-                    {m.text}
-                  </Typography>
+                  {/* The words of the source as Markdown, like Mattermost shows them. */}
+                  <Box sx={{ color: "aw.text2", maxWidth: "68ch" }}>
+                    <MarkdownText text={m.text} breaks />
+                  </Box>
                 </Stack>
               ))}
             </Section>

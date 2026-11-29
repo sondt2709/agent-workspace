@@ -2334,6 +2334,123 @@ components:
           additionalProperties: {}
         removed:
           type: boolean
+        topics:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                maxLength: 63
+                pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+              name:
+                type: string
+                minLength: 1
+                maxLength: 100
+              projects:
+                maxItems: 20
+                type: array
+                items:
+                  type: string
+                  maxLength: 63
+                  pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+              channels:
+                maxItems: 500
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      minLength: 1
+                      maxLength: 200
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 200
+                    kind:
+                      type: string
+                      enum:
+                        - direct
+                        - group
+                        - channel
+                    read:
+                      type: string
+                      enum:
+                        - all
+                        - tagged
+                  required:
+                    - id
+                    - name
+                    - kind
+                    - read
+                  additionalProperties: false
+              direct:
+                type: boolean
+              mentions:
+                type: boolean
+              session:
+                type: object
+                properties:
+                  every_min:
+                    type: integer
+                    minimum: 1
+                    maximum: 1440
+                  days:
+                    maxItems: 7
+                    type: array
+                    items:
+                      type: integer
+                      minimum: 1
+                      maximum: 7
+                  from:
+                    type:
+                      - string
+                      - "null"
+                  to:
+                    type:
+                      - string
+                      - "null"
+                  instruction:
+                    type: string
+                    maxLength: 8000
+                  paused:
+                    type: boolean
+                required:
+                  - every_min
+                  - days
+                  - from
+                  - to
+                  - instruction
+                  - paused
+                additionalProperties: false
+            required:
+              - id
+              - name
+              - projects
+              - channels
+              - direct
+              - mentions
+              - session
+            additionalProperties: {}
+        projects:
+          type: array
+          items:
+            type: object
+            properties:
+              project:
+                type: string
+            required:
+              - project
+            additionalProperties: {}
+        no_project:
+          type: object
+          properties:
+            direct:
+              type: boolean
+          required:
+            - direct
+          additionalProperties: {}
         configured:
           type: object
           properties:
@@ -2409,6 +2526,27 @@ components:
                   type:
                     - string
                     - "null"
+                sessions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      topic:
+                        type: string
+                      state:
+                        type: string
+                      waiting:
+                        type: number
+                      last_batch_at:
+                        type:
+                          - string
+                          - "null"
+                    required:
+                      - topic
+                      - state
+                      - waiting
+                      - last_batch_at
+                    additionalProperties: {}
               required:
                 - last_read_at
                 - last_batch_at
@@ -11704,6 +11842,103 @@ paths:
                       type: boolean
                 removed:
                   type: boolean
+                topics:
+                  maxItems: 200
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        maxLength: 63
+                        pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+                      name:
+                        type: string
+                        minLength: 1
+                        maxLength: 100
+                      projects:
+                        maxItems: 20
+                        type: array
+                        items:
+                          type: string
+                          maxLength: 63
+                          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+                      channels:
+                        maxItems: 500
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              minLength: 1
+                              maxLength: 200
+                            name:
+                              type: string
+                              minLength: 1
+                              maxLength: 200
+                            kind:
+                              type: string
+                              enum:
+                                - direct
+                                - group
+                                - channel
+                            read:
+                              type: string
+                              enum:
+                                - all
+                                - tagged
+                          required:
+                            - id
+                            - name
+                            - kind
+                            - read
+                      direct:
+                        type: boolean
+                      mentions:
+                        type: boolean
+                      session:
+                        type: object
+                        properties:
+                          every_min:
+                            type: integer
+                            minimum: 1
+                            maximum: 1440
+                          days:
+                            maxItems: 7
+                            type: array
+                            items:
+                              type: integer
+                              minimum: 1
+                              maximum: 7
+                          from:
+                            type:
+                              - string
+                              - "null"
+                          to:
+                            type:
+                              - string
+                              - "null"
+                          instruction:
+                            type: string
+                            maxLength: 8000
+                          paused:
+                            type: boolean
+                        required:
+                          - every_min
+                          - days
+                          - from
+                          - to
+                          - instruction
+                          - paused
+                    required:
+                      - id
+                      - name
+                      - projects
+                      - channels
+                      - direct
+                      - mentions
+                      - session
               required:
                 - name
                 - server_url

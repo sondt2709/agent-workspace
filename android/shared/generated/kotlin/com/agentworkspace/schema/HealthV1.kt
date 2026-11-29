@@ -185,6 +185,7 @@ data class HealthV1(
         @SerialName("waiting") val waiting: Long = 0L,
         @SerialName("triage") val triage: String,
         @SerialName("error") val error: String? = null,
+        @SerialName("sessions") val sessions: List<SessionsItem> = emptyList(),
     ) {
         init {
             AwChecks.pattern(source, PATTERN_6, "source")
@@ -200,6 +201,26 @@ data class HealthV1(
             AwChecks.oneOf(triage, VALUES_7, "triage")
             if (error != null) {
                 AwChecks.maxLength(error, 2000, "error")
+            }
+            AwChecks.maxItems(sessions, 201, "sessions")
+        }
+
+        @Serializable
+        data class SessionsItem(
+            @SerialName("topic") val topic: String,
+            @SerialName("state") val state: String,
+            @SerialName("waiting") val waiting: Long = 0L,
+            @SerialName("last_batch_at") val lastBatchAt: String? = null,
+        ) {
+            init {
+                AwChecks.pattern(topic, PATTERN_0, "topic")
+                AwChecks.maxLength(topic, 63, "topic")
+                AwChecks.oneOf(state, VALUES_7, "state")
+                AwChecks.atLeast(waiting, 0L, "waiting")
+                AwChecks.atMost(waiting, 9007199254740991L, "waiting")
+                if (lastBatchAt != null) {
+                    AwChecks.pattern(lastBatchAt, PATTERN_2, "last_batch_at")
+                }
             }
         }
     }
