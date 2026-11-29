@@ -1200,7 +1200,8 @@ export class WorkspaceService {
           () => true,
           () => false,
         );
-      for (let n = 2; used.has(path) || (await exists(path)); n++) path = `${dir}/${n}-${image.name}`;
+      for (let n = 2; used.has(path) || (await exists(path)); n++)
+        path = `${dir}/${n}-${image.name}`;
       used.add(path);
       // An image is binary: the files layer writes its bytes as they are.
       const written = await this.files.writeFile(`${folder}/${path}`, image.bytes);

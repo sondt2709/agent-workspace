@@ -168,11 +168,23 @@ describe("images of a message (openspec image-attachments)", () => {
     expect(sent.data).toMatchObject({
       text: "",
       attachments: [
-        { path: "artifacts/macbook-pro/image.png", size: PNG.length, sha256: sha(PNG), type: "image/png" },
-        { path: "artifacts/macbook-pro/2-image.png", size: JPEG.length, sha256: sha(JPEG), type: "image/jpeg" },
+        {
+          path: "artifacts/macbook-pro/image.png",
+          size: PNG.length,
+          sha256: sha(PNG),
+          type: "image/png",
+        },
+        {
+          path: "artifacts/macbook-pro/2-image.png",
+          size: JPEG.length,
+          sha256: sha(JPEG),
+          type: "image/jpeg",
+        },
       ],
     });
-    const file = await readFile(join(d.folder, "tasks", task.id, "artifacts", "macbook-pro", "image.png"));
+    const file = await readFile(
+      join(d.folder, "tasks", task.id, "artifacts", "macbook-pro", "image.png"),
+    );
     expect(sha(file)).toBe(sha(PNG));
   });
 

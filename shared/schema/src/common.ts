@@ -243,7 +243,10 @@ export type AttachmentType = z.infer<typeof attachmentType>;
  * Inbox ask), the size and the sha256 of the written bytes, and the type.
  */
 export const attachment = z.looseObject({
-  path: z.string().max(1024).regex(/^artifacts\/[a-z0-9]+(?:-[a-z0-9]+)*\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/),
+  path: z
+    .string()
+    .max(1024)
+    .regex(/^artifacts\/[a-z0-9]+(?:-[a-z0-9]+)*\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/),
   size: z.int().min(1).max(MAX_ATTACHMENT_BYTES),
   sha256,
   type: attachmentType,

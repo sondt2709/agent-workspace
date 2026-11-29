@@ -282,7 +282,11 @@ export function sessionSettings(input: SessionSettingsInput): string {
     `Bash(aw ${command})`,
     `Bash(aw ${command} *)`,
   ]);
-  const settings: Record<string, unknown> = { permissions: { allow: ALLOWED_TOOLS, deny } };
+  // `//` starts an absolute path in a permission rule of Claude Code: the images of the task.
+  const reads = (input.readDirs ?? []).map((dir) => `Read(/${dir}/**)`);
+  const settings: Record<string, unknown> = {
+    permissions: { allow: [...ALLOWED_TOOLS, ...reads], deny },
+  };
   if (input.statusLine !== null) {
     settings.statusLine = { type: "command", command: input.statusLine, padding: 0 };
   }

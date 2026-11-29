@@ -2,7 +2,15 @@
 // A person writes the configuration and the card actions; the awd of the collecting device writes
 // the cards, the answers and the reply results.
 import { z } from "zod";
-import { attachments, deviceSlug, entryName, isoTime, linkRef, projectSlug, uuidv7 } from "./common.ts";
+import {
+  attachments,
+  deviceSlug,
+  entryName,
+  isoTime,
+  linkRef,
+  projectSlug,
+  uuidv7,
+} from "./common.ts";
 
 /** The longest text of one message of a card (design 3). */
 export const MAX_CARD_MESSAGE_CHARS = 8000;

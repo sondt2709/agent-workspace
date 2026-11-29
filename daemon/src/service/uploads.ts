@@ -99,7 +99,11 @@ export class UploadStore {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     await this.prune();
     const upload = newId(this.#clock);
-    const meta: UploadMeta = { name: safeAttachmentName(name, kind), type: kind, at: this.#clock.now() };
+    const meta: UploadMeta = {
+      name: safeAttachmentName(name, kind),
+      type: kind,
+      at: this.#clock.now(),
+    };
     await writeFile(join(this.#dir, `${upload}.bin`), bytes, { mode: 0o600 });
     await writeFile(join(this.#dir, `${upload}.json`), JSON.stringify(meta), { mode: 0o600 });
     const sha256 = createHash("sha256").update(bytes).digest("hex");

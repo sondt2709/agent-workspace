@@ -39,6 +39,8 @@ export interface TriageOptions {
   stateDir: string;
   /** The knowledge folder of the workspace: the session can read it. */
   knowledgeDir: string;
+  /** The folder of the images of the Inbox asks (openspec image-attachments), or absent. */
+  imagesDir?: string;
   /**
    * The checkouts of the projects of the topic on this device: the session can read them, not
    * write them (spec inbox-triage "Triage session"). Read at each start.
@@ -183,7 +185,11 @@ export class TriageSession {
       join(this.folder, "CLAUDE.md"),
       triageGuide(this.#o.instruction, this.#o.topic, this.#o.projects, checkouts),
     );
-    const readDirs = [this.#o.knowledgeDir, ...checkouts];
+    const readDirs = [
+      this.#o.knowledgeDir,
+      ...(this.#o.imagesDir ? [this.#o.imagesDir] : []),
+      ...checkouts,
+    ];
     // The token before the window: aw-launch reads it (the same file as a task session).
     await this.#o.tokens.ensure(this.id);
     // The session reads messages of other people: no user settings, only the AW MCP server, and

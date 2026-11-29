@@ -1,25 +1,25 @@
 ## 1. Before evidence and docs
 
 - [ ] 1.1 Capture the current New task, message box and Inbox ask on the desktop and the phone (screenshots in `.claude/evidences/image-attachments/before/`)
-- [ ] 1.2 Update `docs/phase-1.md` (3.1 file layout `tasks/inbox/artifacts/`, 3.3 the `attachments` field, the delivery wait, the phone ignore lines, the read rules)
-- [ ] 1.3 Update `docs/design.md` (the attachment box, the thumbnails, the image viewer) and `docs/prd.md` (new requirement for images in messages)
+- [x] 1.2 Update `docs/phase-1.md` (3.1 file layout `tasks/inbox/artifacts/`, 3.3 the `attachments` field, the delivery wait, the phone ignore lines, the read rules)
+- [x] 1.3 Update `docs/design.md` (the attachment box, the thumbnails, the image viewer) and `docs/prd.md` (new requirement for images in messages)
 
 ## 2. Schema, files and contracts
 
-- [ ] 2.1 Test first: `attachments` in `task.created`, `message.sent`, `message.human`, `inbox.ask`; old events parse; a path outside `artifacts/`, a sixth record, a size over 2.5 MiB and an unknown type fail
-- [ ] 2.2 Add `attachment`, `MAX_ATTACHMENT_BYTES`, `MAX_ATTACHMENTS` and the field to `shared/schema`
-- [ ] 2.3 Test first, then add the ownership rule `inbox-artifact` (`tasks/inbox/artifacts/<device>/<name>`) and its redaction in `shared/core`
-- [ ] 2.4 Run `pnpm schema:generate`; check `contracts/schemas`, `contracts/samples` and the Kotlin classes
+- [x] 2.1 Test first: `attachments` in `task.created`, `message.sent`, `message.human`, `inbox.ask`; old events parse; a path outside `artifacts/`, a sixth record, a size over 2.5 MiB and an unknown type fail
+- [x] 2.2 Add `attachment`, `MAX_ATTACHMENT_BYTES`, `MAX_ATTACHMENTS` and the field to `shared/schema`
+- [x] 2.3 Test first, then add the ownership rule `inbox-artifact` (`tasks/inbox/artifacts/<device>/<name>`) and its redaction in `shared/core`
+- [x] 2.4 Run `pnpm schema:generate`; check `contracts/schemas`, `contracts/samples` and the Kotlin classes
 
 ## 3. awd
 
-- [ ] 3.1 Test first: the route `POST /v1/workspaces/:ws/attachments` (200, 413 over 2.5 MiB, 400 wrong magic bytes, 400 unknown type, person caller only, upload removed after 1 h with the fake clock)
-- [ ] 3.2 Implement the upload store in `daemon/src/service/` and the route; body limit 2.5 MiB on this route only
-- [ ] 3.3 Test first, then `createTask`, `sendMessage` and `askCard` take upload ids, move the files and write the records; an unknown id gives 400 and no event
-- [ ] 3.4 Update `shared/client` bodies and calls; run `pnpm api:generate` and check `contracts/openapi.yaml`
-- [ ] 3.5 Test first: delivery waits for a missing file, checks the sha256, adds `[AW image <path>]` lines, and after 10 min writes the comment and delivers; `message.human` copies the records
-- [ ] 3.6 Implement the wait in `daemon/src/sessions/manager.ts` (messages and the first input) and in `daemon/src/inbox/collector.ts` (asks)
-- [ ] 3.7 Test first, then add the read rules: task artifacts in `sessionSettings` of agent-claude, the Inbox artifacts folder in the read folders of the Inbox session
+- [x] 3.1 Test first: the route `POST /v1/workspaces/:ws/attachments` (200, 413 over 2.5 MiB, 400 wrong magic bytes, 400 unknown type, person caller only, upload removed after 1 h with the fake clock)
+- [x] 3.2 Implement the upload store in `daemon/src/service/` and the route; body limit 2.5 MiB on this route only
+- [x] 3.3 Test first, then `createTask`, `sendMessage` and `askCard` take upload ids, move the files and write the records; an unknown id gives 400 and no event
+- [x] 3.4 Update `shared/client` bodies and calls; run `pnpm api:generate` and check `contracts/openapi.yaml`
+- [x] 3.5 Test first: delivery waits for a missing file, checks the sha256, adds `[AW image <path>]` lines, and after 10 min writes the comment and delivers; `message.human` copies the records
+- [x] 3.6 Implement the wait in `daemon/src/sessions/manager.ts` (messages and the first input) and in `daemon/src/inbox/collector.ts` (asks)
+- [x] 3.7 Test first, then add the read rules: task artifacts in `sessionSettings` of agent-claude, the Inbox artifacts folder in the read folders of the Inbox session
 
 ## 4. Desktop
 

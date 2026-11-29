@@ -29,6 +29,7 @@ import type {
 } from "@aw/plugin-api";
 import {
   newId,
+  type Attachment,
   type EventData,
   type EventType,
   type HealthInbox,
@@ -108,6 +109,7 @@ import type { CleanupItem } from "../service/project-remove.ts";
 import type { WorkspaceService, WriteResult } from "../service/workspace.ts";
 import type { Settings } from "../settings.ts";
 import { AW_VERSION } from "../version.ts";
+import { attachmentsOf, imageLines, imageOrigin, ImageWaits, withImages } from "./attachments.ts";
 import { EventBuffer } from "./buffer.ts";
 import {
   checkpointBranch,
@@ -259,6 +261,8 @@ interface DeliveryItem {
   id: string;
   text: string;
   order: { hlc: string; dev: string; id: string };
+  /** The images of a message of a person (openspec image-attachments). */
+  images?: Attachment[];
 }
 
 interface Attempt {
@@ -304,12 +308,15 @@ export function sessionSettingsFile(
     agentTeams: boolean;
     agentOptions?: Record<string, string | boolean>;
     adapter?: AgentRuntimeAdapter;
+    /** The folders that the agent reads with no prompt (the images of the task). */
+    readDirs?: readonly string[];
   },
 ): string {
   return (options.adapter ?? tools.adapter).sessionSettings({
     permissionMode: options.permissionMode,
     agentTeams: options.agentTeams,
     ...(options.agentOptions ? { agentOptions: options.agentOptions } : {}),
+    ...(options.readDirs?.length ? { readDirs: options.readDirs } : {}),
     personCommands: [...HUMAN_COMMANDS],
     statusLine: tools.awStatusline ? `"${join(tools.pluginDir, "bin", "aw-statusline")}"` : null,
   });
@@ -360,6 +367,8 @@ export class SessionManager {
   readonly #records = new Map<string, SessionRecord>();
   readonly #queue = new PQueue({ concurrency: 1 });
   readonly #attempts = new Map<string, Attempt>();
+  /** The waits of the texts whose images did not sync yet (openspec image-attachments). */
+  readonly #images: ImageWaits;
   /** The cause of the last "Orca is off or missing" comment of each task. */
   readonly #hostNotices = new Map<string, string>();
   /**
@@ -433,6 +442,7 @@ export class SessionManager {
     this.service = options.service;
     this.#settings = options.settings;
     this.#clock = options.clock;
+    this.#images = new ImageWaits(options.clock);
     this.#log = options.log.child({ sessions: options.service.id });
     this.#tools = options.tools;
     this.#waits = options.waits;
@@ -1052,8 +1062,11 @@ export class SessionManager {
       // The person start that this try belongs to: read once, before the start, so a newer start
       // that merges during the try is not marked as failed.
       const start = this.#personStart(task.id);
+      // The images of the first message: the start waits until they are on this device.
+      const images = await this.#firstImages(task);
+      if (images === null) continue;
       try {
-        await this.#startSession(task);
+        await this.#startSession(task, images);
         this.#startErrors.delete(task.id);
         working++;
       } catch (error) {
@@ -1402,7 +1415,22 @@ export class SessionManager {
     }
   }
 
-  async #startSession(task: TaskView): Promise<void> {
+  /**
+   * The `[AW image …]` lines of the first message, or null while an image of it is not on this
+   * device yet (openspec image-attachments). After IMAGE_WAIT_MS the start goes on without it.
+   */
+  async #firstImages(task: TaskView): Promise<string[] | null> {
+    const created = this.#rows(task.id).find((r) => r.type === "task.created");
+    const images = attachmentsOf(created ? data(created).attachments : undefined);
+    if (images.length === 0) return [];
+    const folder = `tasks/${task.id}`;
+    const check = await this.#images.check(`first-${task.id}`, this.service.root, folder, images);
+    if (check.state === "wait") return null;
+    if (check.gaveUp) await this.#imagesMissing(task, check.missing);
+    return imageLines(this.service.root, folder, check.present);
+  }
+
+  async #startSession(task: TaskView, images: string[] = []): Promise<void> {
     const binding = await this.#binding(task.project);
     const checkout = binding.checkout;
     const project = this.service.view.projects.find((p) => p.slug === task.project);
@@ -1491,7 +1519,10 @@ export class SessionManager {
     const paths = sessionPaths(this.#settings.home, id);
     await prepareSessionFolder(paths);
     const fresh = this.#task(task.id) ?? task;
-    await writePrivate(paths.firstInput, firstInput(fresh, await this.#proposalText(fresh)));
+    await writePrivate(
+      paths.firstInput,
+      firstInput(fresh, await this.#proposalText(fresh), images),
+    );
     await writePrivate(
       paths.settings,
       sessionSettingsFile(this.#tools, {
@@ -1499,6 +1530,8 @@ export class SessionManager {
         agentTeams: options.agent_teams,
         agentOptions,
         adapter: plugin.adapter,
+        // The images of the messages of the task (openspec image-attachments): reads only.
+        readDirs: [join(this.service.root, "tasks", task.id, "artifacts")],
       }),
     );
     await this.#save(record);
@@ -2922,12 +2955,32 @@ export class SessionManager {
     record.first_seen = true;
     if (delivery) this.#attempts.delete(delivery);
     if (delivery && wasBusy) record.busy_deliveries = [...record.busy_deliveries, delivery];
+    // The images of the delivered text: a copy of the records of its message.sent or task.created.
+    const images = this.#deliveredImages(task, source, delivery);
     await write(
       "human",
       "message.human",
-      { text, source, session: record.id, delivery_id: delivery },
+      {
+        text,
+        source,
+        session: record.id,
+        delivery_id: delivery,
+        ...(images.length > 0 ? { attachments: images } : {}),
+      },
       actor,
     );
+  }
+
+  /** The image records of a delivered text (openspec image-attachments). */
+  #deliveredImages(task: string, source: string, delivery: string | null): Attachment[] {
+    const rows = this.#rows(task);
+    if (source === "first") {
+      const created = rows.find((r) => r.type === "task.created");
+      return attachmentsOf(created ? data(created).attachments : undefined);
+    }
+    if (delivery === null || (source !== "typed" && source !== "phone")) return [];
+    const sent = rows.find((r) => r.type === "message.sent" && data(r).id === delivery);
+    return attachmentsOf(sent ? data(sent).attachments : undefined);
   }
 
   /** The person of the answer that resolved the gate, else of the denial. */
@@ -3250,12 +3303,14 @@ export class SessionManager {
       if (record.first_delivery === d.id) continue;
       const by = (row.event as { by?: string }).by ?? "";
       const body = typeof d.text === "string" ? d.text : "";
+      const images = attachmentsOf(d.attachments);
       items.push({
         id: d.id,
         text: by.startsWith("aw@")
           ? `[AW notice ${d.id}] ${body}`
           : `[AW message ${d.id} from ${row.dev}] ${body}`,
         order: row,
+        ...(images.length > 0 ? { images } : {}),
       });
     }
     return items.sort((a, b) => compareOrder(a.order, b.order));
@@ -3349,6 +3404,8 @@ export class SessionManager {
       );
       return;
     }
+    const text = await this.#textWithImages(task, item);
+    if (text === null) return;
     const host = this.#hostOf(record);
     if (!(await host.alive(pane))) return;
     const dialog = await this.#dialogOpen(record, pane);
@@ -3361,15 +3418,43 @@ export class SessionManager {
     attempt.last = now;
     this.#attempts.set(item.id, attempt);
     if (host.submit) {
-      await host.submit(pane, item.text);
+      await host.submit(pane, text);
     } else {
-      await host.paste(pane, item.text);
+      await host.paste(pane, text);
       await host.keys(pane, ["Enter"]);
     }
     this.#log.info(
       { session: record.id, delivery: item.id, attempt: attempt.count },
       "Text delivered to the session",
     );
+  }
+
+  /**
+   * The text of a delivery with one `[AW image …]` line per image, or null while an image is not on
+   * this device yet (openspec image-attachments, design D5). After IMAGE_WAIT_MS each missing image
+   * gets one comment, and the text goes with the images that are here.
+   */
+  async #textWithImages(task: TaskView, item: DeliveryItem): Promise<string | null> {
+    const images = item.images ?? [];
+    if (images.length === 0) return item.text;
+    const folder = `tasks/${task.id}`;
+    const check = await this.#images.check(item.id, this.service.root, folder, images);
+    if (check.state === "wait") return null;
+    if (check.gaveUp) await this.#imagesMissing(task, check.missing);
+    return withImages(item.text, imageLines(this.service.root, folder, check.present));
+  }
+
+  /** One comment per image that did not arrive in IMAGE_WAIT_MS. */
+  async #imagesMissing(task: TaskView, missing: readonly Attachment[]): Promise<void> {
+    for (const image of missing) {
+      const { device, name } = imageOrigin(image);
+      await this.#buffer.now(
+        task.id,
+        "comment.added",
+        { text: `Image ${name} did not arrive from ${device}.` },
+        this.#aw,
+      );
+    }
   }
 
   /** A dialog on the screen that blocks a delivery for long gets one comment (principle 9). */

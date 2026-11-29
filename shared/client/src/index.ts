@@ -279,12 +279,11 @@ export class AwClient {
     );
   /** Keeps one image for 1 h; a create, a message or an ask then names its upload id. */
   uploadAttachment = (ws: string, bytes: Uint8Array, type: string, name: string) =>
-    this.request<T.UploadReply>(
-      "POST",
-      `/v1/workspaces/${encode(ws)}/attachments`,
-      S.uploadReply,
-      { body: bytes, contentType: type, query: { name } },
-    );
+    this.request<T.UploadReply>("POST", `/v1/workspaces/${encode(ws)}/attachments`, S.uploadReply, {
+      body: bytes,
+      contentType: type,
+      query: { name },
+    });
   thread = (ws: string, task: string, query: T.ThreadQuery = {}) =>
     this.request<T.ThreadReply>(
       "GET",
