@@ -321,6 +321,13 @@ describe("WorkspaceFiles", () => {
       expect((await disk(path)).toString("utf8")).toBe(written);
     });
 
+    it("redacts a text file in the Inbox artifacts folder", async () => {
+      const ws = secretOpen();
+      const path = "tasks/inbox/artifacts/ubuntu-01/note.txt";
+      await ws.writeFile(path, `key ${value}\n`);
+      expect((await disk(path)).toString("utf8")).toBe("key [redacted:staging-api-key]\n");
+    });
+
     it("redacts a text artifact given as a string or as UTF-8 bytes", async () => {
       const ws = secretOpen();
       const long = task("artifacts/ubuntu-01/text-0193a7d0.md");

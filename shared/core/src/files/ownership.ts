@@ -176,6 +176,12 @@ const rules: Rule[] = [
     info: (m) => ({ writer: device(m.d!), format: file, task: m.t! }),
   },
   {
+    // The images of the Inbox asks (openspec image-attachments).
+    name: "inbox-artifact",
+    pattern: new RegExp(`^tasks/inbox/artifacts/(?<d>${SLUG})/${ANY}$`),
+    info: (m) => ({ writer: device(m.d!), format: file }),
+  },
+  {
     name: "task-terminal",
     pattern: new RegExp(`^tasks/(?<t>${UUID7})/terminal/(?<d>${SLUG})\\.txt$`),
     info: (m) => ({ writer: device(m.d!), format: file, task: m.t! }),

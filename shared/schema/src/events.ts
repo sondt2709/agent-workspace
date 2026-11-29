@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   actorRef,
   agentRef,
+  attachments,
   count,
   deviceSlug,
   entryName,
@@ -91,6 +92,8 @@ export const eventDataV1 = {
     project: projectSlug,
     title: z.string().min(1).max(500),
     first_message: text,
+    /** The images of the first message (openspec image-attachments). */
+    attachments: attachments.optional(),
     assignee: agentRef.nullable().default(null),
     parent: uuidv7.nullable().default(null),
     depends_on: z.array(uuidv7).default([]),
@@ -157,6 +160,8 @@ export const eventDataV1 = {
     source: z.enum(["first", "typed", "answer", "phone", "notice"]),
     session: uuidv7,
     delivery_id: z.string().min(1).nullable().default(null),
+    /** The images of the delivered message: a copy of the records of its message.sent or task.created. */
+    attachments: attachments.optional(),
   }),
   /**
    * `source` (openspec agent-pushes-updates): `turn` is the text of an agent turn (the Stop hook,
@@ -174,6 +179,8 @@ export const eventDataV1 = {
     text,
     to_session: uuidv7,
     kind: z.enum(["nudge"]).optional(),
+    /** The images of the message, in the task folder (openspec image-attachments). */
+    attachments: attachments.optional(),
   }),
   /**
    * `kind: start_failed`: the comment of awd when the session of the task did not start on its

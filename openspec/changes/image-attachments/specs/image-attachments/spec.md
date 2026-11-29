@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Images in a new task, a task message and an Inbox ask
-A person SHALL attach images to New task, to the task message box and to the Inbox "Ask the agent" box, on the desktop and on the phone. The types SHALL be PNG, JPEG, WebP and GIF. A message SHALL have at most 5 images. A message with images and no text SHALL be allowed in the task message box and in the Inbox ask; New task SHALL keep its first message rule.
+A person SHALL attach images to New task, to the task message box and to the Inbox "Ask the agent" box, on the desktop and on the phone. The types SHALL be PNG, JPEG, WebP and GIF. A message SHALL have at most 5 images. A message with images and no text SHALL be allowed in the task message box. The Inbox ask and New task SHALL keep their text rules.
 
 #### Scenario: Task message with an image
 - **WHEN** a person adds `screen.png` to the message box of AW-3 and sends "Fix this layout"

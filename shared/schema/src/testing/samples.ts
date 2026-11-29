@@ -16,6 +16,13 @@ export function fixtureDocument(kind: string, slug?: string): Record<string, unk
 export const ID = "01a2038e-7f00-7000-8000-000000000001";
 export const ID2 = "01a2038e-7f00-7000-8000-000000000002";
 export const HASH = "a".repeat(64);
+/** One image of a message (openspec image-attachments). */
+const IMAGE = {
+  path: "artifacts/macbook-pro/screen.png",
+  size: 307200,
+  sha256: HASH,
+  type: "image/png",
+};
 
 /** Valid data for each event type. A test checks that each type in the registry has one. */
 export const validData: Record<EventType, Record<string, unknown>> = {
@@ -537,6 +544,82 @@ export const eventSamples: { name: string; value: unknown; invalidPath?: string 
     name: "message.agent with an unknown source",
     value: event("message.agent", { text: "Done.", session: ID, source: "other" }),
     invalidPath: "data.source",
+  },
+  {
+    name: "message.sent with an image",
+    value: event("message.sent", {
+      id: ID,
+      text: "Fix this layout.",
+      to_session: ID2,
+      attachments: [IMAGE],
+    }),
+  },
+  {
+    name: "message.sent with only an image",
+    value: event("message.sent", { id: ID, text: "", to_session: ID2, attachments: [IMAGE] }),
+  },
+  {
+    name: "message.sent with an attachment outside artifacts",
+    value: event("message.sent", {
+      id: ID,
+      text: "x",
+      to_session: ID2,
+      attachments: [{ ...IMAGE, path: "log/macbook-pro.jsonl" }],
+    }),
+    invalidPath: "data.attachments.0.path",
+  },
+  {
+    name: "message.sent with an image over 2.5 MiB",
+    value: event("message.sent", {
+      id: ID,
+      text: "x",
+      to_session: ID2,
+      attachments: [{ ...IMAGE, size: 2_621_441 }],
+    }),
+    invalidPath: "data.attachments.0.size",
+  },
+  {
+    name: "message.sent with a PDF attachment",
+    value: event("message.sent", {
+      id: ID,
+      text: "x",
+      to_session: ID2,
+      attachments: [{ ...IMAGE, type: "application/pdf" }],
+    }),
+    invalidPath: "data.attachments.0.type",
+  },
+  {
+    name: "message.sent with 6 images",
+    value: event("message.sent", {
+      id: ID,
+      text: "x",
+      to_session: ID2,
+      attachments: Array.from({ length: 6 }, () => IMAGE),
+    }),
+    invalidPath: "data.attachments",
+  },
+  {
+    name: "message.human with the images of its message.sent",
+    value: event("message.human", {
+      text: "Fix this layout.",
+      source: "typed",
+      session: ID,
+      delivery_id: ID2,
+      attachments: [IMAGE],
+    }),
+  },
+  {
+    name: "task.created with an image in the first message",
+    value: event("task.created", { ...validData["task.created"], attachments: [IMAGE] }),
+  },
+  {
+    name: "inbox.ask with an image",
+    value: event("inbox.ask", { card: ID, ask: ID2, text: "Same error?", attachments: [IMAGE] }),
+  },
+  {
+    name: "inbox.ask with an image and no text",
+    value: event("inbox.ask", { card: ID, ask: ID2, text: "", attachments: [IMAGE] }),
+    invalidPath: "data.text",
   },
   {
     name: "message.sent nudge notice",

@@ -30,6 +30,7 @@ import {
 import {
   generatedSchemasDir,
   newId,
+  type Attachment,
   type AwEvent,
   type BindingsDocument,
   type DeviceDocument,
@@ -43,6 +44,7 @@ import {
   type SessionOptions,
   type WorkIn,
 } from "@aw/schema";
+import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import PQueue from "p-queue";
@@ -52,6 +54,7 @@ import { KnowledgeService } from "./knowledge.ts";
 import { removedCheckouts } from "./project-remove.ts";
 import { rekeyDuplicates } from "./rekey.ts";
 import { watchTree, type TreeWatcher } from "./tree-watcher.ts";
+import { UploadStore, type UploadReceipt } from "./uploads.ts";
 
 /** The days that awd keeps its own heartbeat files (docs/phase-1.md 3.1). */
 export const HEARTBEAT_RETENTION_DAYS = 7;
@@ -174,6 +177,8 @@ export interface CreateTaskInput {
   session_host?: "tmux" | "orca" | undefined;
   /** The session options of a person (openspec session-options). */
   session_options?: SessionOptionsInput | undefined;
+  /** The upload ids of the images of the first message (openspec image-attachments). */
+  attachments?: string[] | undefined;
 }
 
 /** The session options of a request; a field that is left out takes its default. */
@@ -278,6 +283,8 @@ export class WorkspaceService {
   readonly #verifyDeviceRecord: ((raw: unknown) => boolean) | undefined;
   /** Writes and refreshes run one at a time (design decision 5). */
   readonly #queue = new PQueue({ concurrency: 1 });
+  /** The images that a person attached and did not send yet (openspec image-attachments). */
+  readonly #uploads: UploadStore;
   #index: WorkspaceIndex | null = null;
   #engine: MergeEngine | null = null;
   #files: WorkspaceFiles | null = null;
@@ -316,6 +323,7 @@ export class WorkspaceService {
     this.#device = typeof device === "function" ? device : () => device;
     this.#clock = options.clock;
     this.#stateDir = options.stateDir;
+    this.#uploads = new UploadStore(options.stateDir, options.clock);
     this.#log = options.log.child({ workspace: options.id });
     this.#onChange = options.onChange;
     this.#onWrite = options.onWrite;
@@ -868,6 +876,9 @@ export class WorkspaceService {
       const dependsOn = (input.depends_on ?? []).map((ref) => this.#resolveTask(ref).id);
       const id = newId(this.#clock);
       const person = isHuman(by);
+      const attachments = person
+        ? await this.#placeAttachments(`tasks/${id}`, input.attachments ?? [])
+        : [];
       const result = await this.#writeTaskEvent(
         id,
         "task.created",
@@ -876,6 +887,7 @@ export class WorkspaceService {
           project: input.project,
           title: input.title,
           first_message: input.first_message,
+          ...(attachments.length > 0 ? { attachments } : {}),
           assignee: person ? (input.assignee ?? null) : null,
           parent,
           depends_on: dependsOn,
@@ -972,7 +984,11 @@ export class WorkspaceService {
    * Writes `message.sent` for the running session of the task (docs/workflow.md 4.3). The session
    * device delivers it as the next input. A task with no running session gives `conflict`.
    */
-  sendMessage(ref: string, text: string): Promise<WriteResult & { task: TaskView }> {
+  sendMessage(
+    ref: string,
+    text: string,
+    uploads: readonly string[] = [],
+  ): Promise<WriteResult & { task: TaskView }> {
     return this.#queue.add(async () => {
       const task = this.#resolveTask(ref);
       const session = task.session;
@@ -983,10 +999,12 @@ export class WorkspaceService {
           { task: task.id },
         );
       }
+      const attachments = await this.#placeAttachments(`tasks/${task.id}`, uploads);
       const result = await this.#writeTaskEvent(task.id, "message.sent", {
         id: newId(this.#clock),
         text,
         to_session: session.session,
+        ...(attachments.length > 0 ? { attachments } : {}),
       });
       return { ...result, task: this.#task(task.id) };
     });
@@ -1153,6 +1171,51 @@ export class WorkspaceService {
    * Writes a file of a task folder (an approach version, an artifact) as this device. A text file is
    * redacted (docs/phase-1.md 3.3.5); returns the written content.
    */
+  /** Checks and keeps one image of a person for 1 h (openspec image-attachments). */
+  putUpload(bytes: Uint8Array, type: string, name: string): Promise<UploadReceipt> {
+    return this.#uploads.put(bytes, type, name);
+  }
+
+  /**
+   * Moves the uploads into `<folder>/artifacts/<this device>/` (a task folder or `tasks/inbox`) and
+   * returns their records. The Inbox service calls it before it writes `inbox.ask`.
+   */
+  placeAttachments(folder: string, uploads: readonly string[]): Promise<Attachment[]> {
+    return this.#queue.add(() => this.#placeAttachments(folder, uploads));
+  }
+
+  async #placeAttachments(folder: string, uploads: readonly string[]): Promise<Attachment[]> {
+    if (uploads.length === 0) return [];
+    const ids = [...new Set(uploads)];
+    // Each id is checked before the first write: an unknown id writes no file.
+    const taken = [];
+    for (const upload of ids) taken.push(await this.#uploads.read(upload));
+    const dir = `artifacts/${this.device.slug}`;
+    const used = new Set<string>();
+    const records: Attachment[] = [];
+    for (const image of taken) {
+      let path = `${dir}/${image.name}`;
+      const exists = (p: string) =>
+        stat(join(this.root, ...`${folder}/${p}`.split("/"))).then(
+          () => true,
+          () => false,
+        );
+      for (let n = 2; used.has(path) || (await exists(path)); n++) path = `${dir}/${n}-${image.name}`;
+      used.add(path);
+      // An image is binary: the files layer writes its bytes as they are.
+      const written = await this.files.writeFile(`${folder}/${path}`, image.bytes);
+      const bytes = typeof written === "string" ? Buffer.from(written) : written;
+      records.push({
+        path,
+        size: bytes.byteLength,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        type: image.type,
+      });
+    }
+    for (const upload of ids) await this.#uploads.discard(upload);
+    return records;
+  }
+
   writeTaskFile(path: string, content: string | Uint8Array): Promise<string | Uint8Array> {
     return this.#queue.add(() => this.files.writeFile(path, content));
   }

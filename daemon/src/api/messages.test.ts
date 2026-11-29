@@ -1,7 +1,8 @@
 // Route tests of POST /v1/workspaces/{ws}/tasks/{task}/messages (add-desktop-app-shell), and its
 // caller rule (add-mcp-server): it is a person route, so a session caller gets 403 refused.
 import { AwApiError, AwClient } from "@aw/client";
-import { eventV1 } from "@aw/schema";
+import { eventV1, MAX_ATTACHMENT_BYTES } from "@aw/schema";
+import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -126,6 +127,81 @@ const peerTools: PeerTools = {
   },
 };
 
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(300 * 1024, 7),
+]);
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2048, 1)]);
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+describe("images of a message (openspec image-attachments)", () => {
+  beforeEach(async () => {
+    d = await startTestDaemon({ workspace: true });
+  });
+
+  it("keeps an upload and gives its id, size and sha256", async () => {
+    const reply = await d.client.uploadAttachment("-", PNG, "image/png", "screen.png");
+    expect(reply).toMatchObject({ size: PNG.length, sha256: sha(PNG), type: "image/png" });
+    expect(reply.upload).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("gives 413 for a body over 2.5 MiB", async () => {
+    const big = Buffer.concat([PNG, Buffer.alloc(MAX_ATTACHMENT_BYTES)]);
+    const error = await apiError(d.client.uploadAttachment("-", big, "image/png", "big.png"));
+    expect(error.status).toBe(413);
+  });
+
+  it("gives 400 for text bytes sent as an image", async () => {
+    const error = await apiError(
+      d.client.uploadAttachment("-", Buffer.from("not an image at all"), "image/png", "a.png"),
+    );
+    expect(error.status).toBe(400);
+    expect(error.message).toBe("Not a PNG image");
+  });
+
+  it("moves the images of a message into the task and writes their records", async () => {
+    const { task } = await taskWithSession("running");
+    const a = await d.client.uploadAttachment("-", PNG, "image/png", "image.png");
+    const b = await d.client.uploadAttachment("-", JPEG, "image/jpeg", "image.png");
+    await d.client.sendMessage("-", "AW-1", "", [a.upload, b.upload]);
+    const sent = eventV1.parse(JSON.parse((await linesOf(task.id)).at(-1)!));
+    expect(sent.data).toMatchObject({
+      text: "",
+      attachments: [
+        { path: "artifacts/macbook-pro/image.png", size: PNG.length, sha256: sha(PNG), type: "image/png" },
+        { path: "artifacts/macbook-pro/2-image.png", size: JPEG.length, sha256: sha(JPEG), type: "image/jpeg" },
+      ],
+    });
+    const file = await readFile(join(d.folder, "tasks", task.id, "artifacts", "macbook-pro", "image.png"));
+    expect(sha(file)).toBe(sha(PNG));
+  });
+
+  it("gives 400 for an unknown upload id and writes nothing", async () => {
+    const { task } = await taskWithSession("running");
+    const before = await linesOf(task.id);
+    const error = await apiError(
+      d.client.sendMessage("-", "AW-1", "x", ["01a2038e-7f00-7000-8000-0000000000ff"]),
+    );
+    expect(error.status).toBe(400);
+    expect(error.message).toContain("unknown or expired");
+    expect(await linesOf(task.id)).toEqual(before);
+  });
+
+  it("writes the images of the first message in task.created", async () => {
+    const a = await d.client.uploadAttachment("-", PNG, "image/png", "sketch.png");
+    const { task } = await d.client.createTask("-", {
+      project: "billing-api",
+      title: "Layout",
+      first_message: "Build this layout",
+      attachments: [a.upload],
+    });
+    const created = eventV1.parse(JSON.parse((await linesOf(task.id))[0]!));
+    expect(created.data).toMatchObject({
+      attachments: [{ path: "artifacts/macbook-pro/sketch.png", type: "image/png" }],
+    });
+  });
+});
+
 describe("message to a session by a session caller", () => {
   const session = "s-fake";
   beforeEach(async () => {
@@ -157,6 +233,15 @@ describe("message to a session by a session caller", () => {
     expect(error.code).toBe("refused");
     expect(error.message).toContain("is an action of a person");
     expect(await linesOf(task.id)).toEqual(before);
+  });
+
+  it("refuses an image upload by the session token with 403 (openspec image-attachments)", async () => {
+    await mkdir(join(sessionsRoot(d.home), session), { recursive: true, mode: 0o700 });
+    const token = await d.server.daemon.sessions!.tokens.ensure(session);
+    const agent = new AwClient({ socketPath: d.settings.socketPath, token });
+    const error = await apiError(agent.uploadAttachment("-", PNG, "image/png", "a.png"));
+    expect(error.status).toBe(403);
+    expect(error.code).toBe("refused");
   });
 
   it("refuses a process of the session tree with no token", async () => {

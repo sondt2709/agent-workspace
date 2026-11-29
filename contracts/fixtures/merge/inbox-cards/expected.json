@@ -50,6 +50,14 @@
         "chat": [
           {
             "answered": true,
+            "attachments": [
+              {
+                "path": "artifacts/pixel-9/limit.jpg",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "size": 48211,
+                "type": "image/jpeg"
+              }
+            ],
             "by": "human@pixel-9",
             "dev": "pixel-9",
             "event": "01a20400-0000-7000-8000-000000000010",
