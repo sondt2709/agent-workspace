@@ -47,8 +47,8 @@ class RealEngineTest {
                             }),
                         scope = scope,
                         engineSettings = { EngineSettings("pixel-9", "tcp://127.0.0.1:$port") },
-                        // No community servers in a test.
-                        setupSettings = { SetupSettings(community = false) },
+                        // No relay and no discovery server in a test.
+                        setupSettings = { SetupSettings() },
                     )
                 try {
                     controller.addWorkspace("ws1")

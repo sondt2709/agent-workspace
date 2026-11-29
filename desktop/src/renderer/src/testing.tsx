@@ -16,6 +16,7 @@ import type {
   SessionChoices,
   SessionHostsReply,
   StatusReply,
+  SyncNetworkView,
   Task,
 } from "../../shared/channels.ts";
 import type { AgentDescription, HostDescription } from "./agent-session-model.ts";
@@ -57,6 +58,15 @@ export const PROJECT: Project = {
   test_servers: ["k3d"],
   links: [],
   tasks: [],
+};
+
+/** The Relay and Discovery choices of this device: none (openspec sync-relay-discovery). */
+export const NETWORK: SyncNetworkView = {
+  workspace: "ws-1",
+  relay: { choice: "none", address: null, token_set: false },
+  discovery: { choice: "none", address: null },
+  env_override: false,
+  routes: [],
 };
 
 /** The last session choices of a project with no task of a person (openspec agent-session-link). */
@@ -157,6 +167,7 @@ export function installBridge(handlers: Handlers = {}) {
         ancestors: [],
       }),
       connection: () => ({ state: "online", version: "0.0.0", device: "macbook-pro" }),
+      syncNetwork: () => NETWORK,
       ...handlers,
     };
     const handler = all[method] as ((a: unknown) => unknown) | undefined;

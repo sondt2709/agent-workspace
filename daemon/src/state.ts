@@ -1,7 +1,14 @@
 // The state folder of this device (`~/.aw`, never synced): the folder modes and `config.yaml` with
 // the device and the registered workspace folders (docs/phase-1.md 3.1).
 import { writeFileAtomic } from "@aw/core";
-import { deviceRole, deviceSlug, uuidv7 } from "@aw/schema";
+import {
+  deviceRole,
+  deviceSlug,
+  discoveryAddress,
+  networkChoice,
+  relayAddress,
+  uuidv7,
+} from "@aw/schema";
 import { chmod, mkdir, readFile, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -27,10 +34,33 @@ export const awdConfig = z.looseObject({
   }),
   workspaces: z.array(z.object({ id: uuidv7, path: z.string().min(1) })).default([]),
   /**
-   * The sync settings of this device (gap-setup): `community` is the switch "Use community
-   * discovery and relay servers". Not set: on (decision D18). `AW_SYNC_COMMUNITY` wins.
+   * The sync settings of this device: the Relay and Discovery choices of each workspace (openspec
+   * sync-relay-discovery). They do not sync. A missing entry is `none`. The token of an own relay
+   * is in the keystore, never here. awd ignores the old `community` key.
    */
-  sync: z.looseObject({ community: z.boolean().optional() }).optional(),
+  sync: z
+    .looseObject({
+      workspaces: z
+        .record(
+          uuidv7,
+          z.looseObject({
+            relay: z
+              .looseObject({
+                choice: networkChoice,
+                address: relayAddress.nullable().default(null),
+              })
+              .default({ choice: "none", address: null }),
+            discovery: z
+              .looseObject({
+                choice: networkChoice,
+                address: discoveryAddress.nullable().default(null),
+              })
+              .default({ choice: "none", address: null }),
+          }),
+        )
+        .default({}),
+    })
+    .optional(),
 });
 export type AwdConfig = z.infer<typeof awdConfig>;
 export type WorkspaceEntry = AwdConfig["workspaces"][number];

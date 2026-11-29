@@ -303,7 +303,7 @@ export function syncChecks(sync: SyncProbe, now: number): DoctorCheck[] {
       title,
       "warn",
       detail,
-      `Check that ${peer.device} is on and awd runs there (aw doctor on ${peer.device}), and that both devices are on the same LAN or Tailscale, or that community relays are on.`,
+      `Check that ${peer.device} is on and awd runs there (aw doctor on ${peer.device}), and that both devices are on the same network or Tailscale, or that both use the same relay (aw sync relay).`,
     );
   });
   return [engine, ...peers];

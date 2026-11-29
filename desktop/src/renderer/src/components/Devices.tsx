@@ -1,6 +1,7 @@
 // The Devices & sync page (docs/phase-1.md 6.4, 6.5, 6.8; openspec screens-align): a card for each
 // device with its role, presence, sync state per folder and route, agent and sessions, session
-// hosts and test slots; the sync engine and the folders; "Sync", "Add device" and "Revoke".
+// hosts and test slots; the Relay and Discovery rows of this device (openspec sync-relay-discovery);
+// the sync engine and the folders; "Sync", "Add device" and "Revoke".
 import Computer from "@mui/icons-material/ComputerOutlined";
 import PhoneAndroid from "@mui/icons-material/PhoneAndroidOutlined";
 import Sync from "@mui/icons-material/SyncOutlined";
@@ -50,11 +51,12 @@ import {
 import { useBindings } from "../setup-queries.ts";
 import { Empty, LoadingRows, PageHeader, PropertyRow, Section } from "./common.tsx";
 import { useDialogs } from "./dialogs.tsx";
+import { NetworkRows } from "./SyncNetwork.tsx";
 
 const ROUTE_TEXT: Record<string, string> = {
   lan: "LAN",
   tailscale: "Tailscale",
-  relay: "Community relay",
+  relay: "Relay",
   internet: "Internet",
   storage: "Storage",
 };
@@ -341,6 +343,7 @@ export function DevicesPage() {
             </>
           }
         />
+        {ws && <NetworkRows ws={ws} />}
         {devices.isError && <Alert severity="error">{errorText(devices.error)}</Alert>}
         {devices.isPending && <LoadingRows rows={3} height={160} label="Loading the devices" />}
         {devices.data?.length === 0 && (

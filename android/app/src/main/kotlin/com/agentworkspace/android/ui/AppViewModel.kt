@@ -1,6 +1,7 @@
 package com.agentworkspace.android.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import com.agentworkspace.control.WorkspaceSwitcher
 import com.agentworkspace.engine.PeerStatus
 import com.agentworkspace.engine.PendingReason
 import com.agentworkspace.engine.SyncResult
+import com.agentworkspace.engine.WorkspaceNetwork
 import com.agentworkspace.shared.merge.TaskView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -461,6 +463,26 @@ class AppViewModel(
     fun setMobileDataAllowed(on: Boolean) {
         viewModelScope.launch(Dispatchers.IO) { graph.mobileData.set(on) }
         mobileData = on
+    }
+
+    /** The count of saved Relay and Discovery choices: Devices reads the choices again after a save. */
+    var networkSaves by mutableIntStateOf(0)
+        private set
+
+    /** The Relay and Discovery choices of this phone for a workspace (openspec sync-relay-discovery). */
+    fun network(workspace: String): WorkspaceNetwork = graph.networkChoices.read(workspace)
+
+    /** Save of a Relay or Discovery dialog: the file, then the engine options and the peers at once. */
+    fun saveNetwork(
+        workspace: String,
+        network: WorkspaceNetwork,
+    ) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { graph.networkChoices.write(workspace, network) }
+            networkSaves++
+            runCatching { withContext(Dispatchers.IO) { graph.applyNetwork() } }
+                .onFailure { messageFlow.tryEmit("The sync engine gets the new choice at its next start.") }
+        }
     }
 
     /** Download: the network rule, then the request and the new ignore list of the engine. */

@@ -33,8 +33,7 @@ describe("settings", () => {
         engine: "/tmp/x/engine/syncthing",
         engineFromEnv: false,
         listen: "tcp://0.0.0.0:22300",
-        community: true,
-        communityFromEnv: false,
+        noCommunity: false,
         testPeers: false,
       },
       sessions: {
@@ -94,8 +93,7 @@ describe("settings", () => {
       engine: "/opt/aw/syncthing",
       engineFromEnv: true,
       listen: "tcp://127.0.0.1:22310",
-      community: false,
-      communityFromEnv: true,
+      noCommunity: true,
       testPeers: true,
     });
     expect(loadSettings({ HOME: "/h" }).sync.testPeers).toBe(false);

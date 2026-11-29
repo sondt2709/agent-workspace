@@ -121,14 +121,16 @@ describe("SettingsPage", () => {
           notification_error: null,
         };
       },
-      syncSettings: () => ({ community: true, source: "default", text: "Community text." }),
     });
     renderApp(<SettingsPage />);
     const startup = await screen.findByRole("region", { name: "Startup" });
     expect(within(startup).getByRole("switch", { name: "Open at login" })).toBeTruthy();
-    for (const title of ["Appearance", "Notifications", "Sync across networks", "Setup check"]) {
+    for (const title of ["Appearance", "Notifications", "Setup check"]) {
       expect(screen.getByRole("region", { name: title })).toBeTruthy();
     }
+    // The Relay and Discovery choices are on the Devices page (openspec sync-relay-discovery).
+    expect(screen.queryByRole("region", { name: "Sync across networks" })).toBeNull();
+    expect(screen.queryByText(/community/i)).toBeNull();
     const group = screen.getByRole("radiogroup", { name: "Appearance" });
     expect(within(group).getByRole<HTMLInputElement>("radio", { name: "System" }).checked).toBe(
       true,
@@ -445,7 +447,6 @@ describe("Copy and save of the recovery phrase (keys-backup)", () => {
         notifications: true,
         notification_error: null,
       }),
-      syncSettings: () => ({ community: true, source: "default", text: "Community text." }),
     });
     renderApp(<SettingsPage />);
     const appearance = await screen.findByRole("region", { name: "Appearance" });

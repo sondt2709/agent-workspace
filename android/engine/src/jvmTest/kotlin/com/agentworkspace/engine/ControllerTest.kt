@@ -330,6 +330,14 @@ class SyncEngineControllerTest {
                     assertEquals(Ids.PHONE, controller.startForPairing(5_000))
                     controller.addPairingDevice(Ids.MAC, "macbook-pro", emptyList())
                     assertEquals("[\"dynamic\"]", api.devices.getValue(Ids.MAC)["addresses"].toString())
+                    // A pairing device with addresses gets dynamic too (openspec sync-relay-discovery).
+                    controller.addPairingDevice(Ids.SERVER, "ubuntu-01", listOf("tcp://192.0.2.10:22300"))
+                    assertEquals(
+                        "[\"tcp://192.0.2.10:22300\",\"dynamic\"]",
+                        api.devices.getValue(Ids.SERVER)["addresses"].toString(),
+                    )
+                    // That second pairing ends: the steps below use ubuntu-01 as a peer only.
+                    controller.removePairingDevice(Ids.SERVER)
                     val folder = dir.resolve("pairing/n1").toString()
                     controller.addPairingFolder("aw-pair-n1", folder, Ids.MAC)
                     val shared = api.folders.getValue("aw-pair-n1")

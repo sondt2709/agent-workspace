@@ -13,6 +13,7 @@ import {
   masterFromPhrase,
   signRecord,
   signRequest,
+  signRoutes,
   toBase64,
   toBase64Url,
   toHex,
@@ -118,6 +119,46 @@ export async function deterministicVectors() {
     { name: "signature not base64", raw: { ...computer, signature: "not base64!" }, valid: false },
   ];
 
+  // A routes file of the computer, signed with its device key (openspec sync-relay-discovery).
+  const routesFile = signRoutes(
+    {
+      kind: "device-routes",
+      schema: 1,
+      slug: "macbook-pro",
+      seq: 2,
+      relays: [
+        {
+          kind: "own",
+          address:
+            "relay://203.0.113.10:22067/?id=AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH",
+        },
+      ],
+      updated_at: "2026-11-29T12:00:00.000Z",
+    },
+    fixed("showing-ed25519"),
+  );
+  const unsigned = Object.fromEntries(
+    Object.entries(routesFile).filter(([k]) => k !== "signature"),
+  );
+  const routes = {
+    device_ed25519: showing.ed25519,
+    files: [
+      { name: "own relay", raw: routesFile, valid: true },
+      { name: "changed address", raw: { ...routesFile, relays: [] }, valid: false },
+      { name: "changed seq", raw: { ...routesFile, seq: 3 }, valid: false },
+      {
+        name: "signed by another device key",
+        raw: signRoutes(unsigned, fixed("phone-ed25519")),
+        valid: false,
+      },
+      {
+        name: "record signature domain",
+        raw: signRecord(unsigned, fixed("showing-ed25519")),
+        valid: false,
+      },
+    ],
+  };
+
   const offer: PairingOffer = {
     v: 1,
     user: master.user,
@@ -155,6 +196,7 @@ export async function deterministicVectors() {
       secret_hex: toHex(master.secret),
     },
     records,
+    routes,
     pairing: {
       offer,
       code,

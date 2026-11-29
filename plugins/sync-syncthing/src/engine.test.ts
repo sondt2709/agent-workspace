@@ -23,6 +23,7 @@ import {
  * 2026-11-22 with the default config: "global discovery server", "Joined relay", "Relay listener",
  * "Detected NAT", "New external port opened" (UPnP, NAT-PMP).
  */
+const RELAY_ID = "6AFLBRG-CI6FHD6-OBHAZ24-IFOR5NV-RUBSAFT-SZKH76N-2TD3TOB-RUQVPQ2";
 const LEAK_LINE =
   /global discovery|discovery\.syncthing|relay|\bnat\b|upnp|nat-pmp|external port|stun|usage report|crash report|data\.syncthing/i;
 
@@ -58,15 +59,52 @@ describe("first start", () => {
     expect(log.split("\n").filter((line) => LEAK_LINE.test(line))).toEqual([]);
   });
 
-  it("applies the community switch at once, with no engine restart", async () => {
-    // Off stays off: a test never sends traffic to the community servers.
-    expect(await node.transport.setCommunity(false)).toBe(true);
+  it("turns on only local discovery with no relay and no discovery choice", async () => {
+    const options = await node.transport.engineOptions();
+    expect(options).toMatchObject({
+      localAnnounceEnabled: true,
+      globalAnnounceEnabled: false,
+      relaysEnabled: false,
+      natEnabled: false,
+      listenAddresses: [`tcp://127.0.0.1:${node.port}`],
+    });
+  });
+
+  it("listens on an own relay at once, with no engine restart and no token in a log line", async () => {
+    // A relay on a closed local port: the test sends no traffic to a server.
+    const relay = `relay://127.0.0.1:9/?id=${RELAY_ID}`;
+    const token = "test-token-0123456789";
+    const own = {
+      relay: { choice: "own" as const, address: relay, token },
+      discovery: { choice: "none" as const },
+    };
+    expect(await node.transport.setNetwork([own])).toBe(true);
     const config = readConfigText(await readFile(join(node.home, "sync", "config.xml"), "utf8"));
     const rest = new EngineRest({ socket: config.socket!, apiKey: config.apiKey! });
     expect(await rest.restartRequired()).toBe(false);
+    expect(await node.transport.engineOptions()).toMatchObject({
+      relaysEnabled: true,
+      globalAnnounceEnabled: false,
+      listenAddresses: [`tcp://127.0.0.1:${node.port}`, `${relay}&token=${token}`],
+    });
+    // A relay that the engine did not join gives no route.
+    expect(await node.transport.relayRoutes()).toEqual([]);
+    // The engine logs its relay listener; the log file has the line with no token.
+    const logPath = join(node.home, "logs", "sync-engine.log");
+    const logged = await waitFor(async () => {
+      const text = await readFile(logPath, "utf8").catch(() => "");
+      return text.includes("Relay listener") ? text : null;
+    }, 20_000);
+    expect(logged).not.toContain(token);
+    expect(logged).toContain("token=[redacted]");
+    expect(await node.transport.setNetwork([])).toBe(true);
+    expect((await node.transport.engineOptions()).listenAddresses).toEqual([
+      `tcp://127.0.0.1:${node.port}`,
+    ]);
+    expect(JSON.stringify(node.log.entries)).not.toContain(token);
   });
 
-  it("turns on only local discovery with the community switch off", async () => {
+  it("keeps usage reports, crash reports and upgrades off", async () => {
     const options = await node.transport.engineOptions();
     expect(options).toMatchObject({
       localAnnounceEnabled: true,
@@ -129,7 +167,6 @@ describe("supervision", () => {
         home: node.home,
         device: { slug: "macbook-pro", role: "local" },
         listen: `tcp://127.0.0.1:${node.port}`,
-        community: false,
         clock: systemClock,
         log: second.log,
       });

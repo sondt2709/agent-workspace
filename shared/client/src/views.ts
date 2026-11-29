@@ -258,13 +258,23 @@ export interface EditProjectInput {
   permission_mode?: "default" | "accept_edits" | "skip";
 }
 
-/** "Use community discovery and relay servers" (prd SYN-06, decision D18). */
-export interface SyncSettingsView {
-  community: boolean;
-  /** `env`: AW_SYNC_COMMUNITY sets it, and the switch is read-only. */
-  source: "env" | "config" | "default";
-  /** The disclosure text of prd SYN-06. */
-  text: string;
+/** A choice: no server, the Syncthing servers, or an own server (openspec sync-relay-discovery). */
+export type NetworkChoice = "none" | "syncthing" | "own";
+
+/** The Relay and Discovery choices of this device for a workspace. They do not sync. */
+export interface SyncNetworkView {
+  workspace: string;
+  relay: { choice: NetworkChoice; address: string | null; token_set: boolean };
+  discovery: { choice: NetworkChoice; address: string | null };
+  /** `AW_SYNC_COMMUNITY=off`: this device uses no Syncthing server. */
+  env_override: boolean;
+  /** The relay routes of this engine now for this workspace, with no token. */
+  routes: { kind: "syncthing" | "own"; address: string }[];
   /** After a change: `now` (the running engine has it) or `next_start`. */
   applied?: "now" | "next_start";
+}
+
+export interface SyncNetworkInput {
+  relay?: { choice: NetworkChoice; address?: string; token?: string };
+  discovery?: { choice: NetworkChoice; address?: string };
 }

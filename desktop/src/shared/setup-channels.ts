@@ -1,5 +1,5 @@
 // The bridge calls of the setup screens (openspec gap-setup): create, rename, edit (openspec
-// permissions-default) and remove a workspace, edit and remove a project (openspec project-remove), the bindings of this device and the community switch. Types only, so
+// permissions-default) and remove a workspace, edit and remove a project (openspec project-remove), the bindings of this device and the Relay and Discovery choices (openspec sync-relay-discovery). Types only, so
 // the sandboxed preload bundle stays small. channels.ts adds them to `CallMap`.
 import type { ProjectRemovalView, RemoveProjectReply } from "@aw/client/setup";
 import type {
@@ -13,7 +13,8 @@ import type {
   EditBindingsInput,
   EditProjectInput,
   EditWorkspaceInput,
-  SyncSettingsView,
+  SyncNetworkInput,
+  SyncNetworkView,
   WorkspaceFolderReply,
   WorkspaceRemoveReply,
 } from "@aw/client/views";
@@ -41,8 +42,12 @@ export interface SetupCallMap {
   removeProject: { args: Ws & { project: string }; result: RemoveProjectReply };
   bindings: { args: Ws; result: BindingsView };
   editBindings: { args: Ws & { body: EditBindingsInput }; result: BindingsView };
-  syncSettings: { args: Record<string, never>; result: SyncSettingsView };
-  setSyncSettings: { args: { community: boolean }; result: SyncSettingsView };
+  /** The Relay and Discovery choices of this device for a workspace. They do not sync. */
+  syncNetwork: { args: { workspace: string }; result: SyncNetworkView };
+  setSyncNetwork: {
+    args: { workspace: string; body: SyncNetworkInput };
+    result: SyncNetworkView;
+  };
 }
 
 export type SetupCallMethod = keyof SetupCallMap;
@@ -61,6 +66,6 @@ export const SETUP_CALLS: readonly SetupCallMethod[] = [
   "removeProject",
   "bindings",
   "editBindings",
-  "syncSettings",
-  "setSyncSettings",
+  "syncNetwork",
+  "setSyncNetwork",
 ];

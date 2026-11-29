@@ -11,6 +11,7 @@ import {
   newRecoveryPhrase,
   openKeystore,
   signRecord,
+  signRoutes,
   toBase64,
   userIdOf,
   verifyRecord,
@@ -18,7 +19,14 @@ import {
   type Keystore,
   type MasterKey,
 } from "@aw/identity";
-import { deviceV1, uuidv7, type DeviceDocument, type DeviceRole } from "@aw/schema";
+import {
+  deviceRoutesV1,
+  deviceV1,
+  uuidv7,
+  type DeviceDocument,
+  type DeviceRole,
+  type DeviceRoutesDocument,
+} from "@aw/schema";
 import { chmod, mkdir, readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
@@ -78,6 +86,11 @@ export interface IdentityServiceOptions {
   log: Logger;
   /** The keystore; default from `settings.keystore`. Tests give a file keystore. */
   keystore?: Keystore;
+}
+
+/** The keystore name of the token of an own relay (openspec sync-relay-discovery). */
+export function relayTokenName(workspace: string): string {
+  return `relay-token-${uuidv7.parse(workspace)}`;
 }
 
 export class IdentityService {
@@ -228,6 +241,33 @@ export class IdentityService {
     const parsed = deviceV1.safeParse(signed);
     if (!parsed.success) throw invalid(`The device record is not valid: ${parsed.error.message}`);
     return signed as unknown as DeviceDocument;
+  }
+
+  /**
+   * Signs the routes file of this device with its device key (openspec sync-relay-discovery). Each
+   * field must be explicit.
+   */
+  signRoutes(fields: Omit<DeviceRoutesDocument, "signature">): DeviceRoutesDocument {
+    const explicit = JSON.parse(JSON.stringify(fields)) as Record<string, unknown>;
+    delete explicit.signature;
+    const secret = fromBase64(this.device.secret.ed25519);
+    const signed = signRoutes(explicit, secret);
+    secret.fill(0);
+    const parsed = deviceRoutesV1.safeParse(signed);
+    if (!parsed.success) throw invalid(`The routes file is not valid: ${parsed.error.message}`);
+    return signed as unknown as DeviceRoutesDocument;
+  }
+
+  /** The token of the own relay of a workspace, from the keystore, or null. */
+  relayToken(workspace: string): Promise<string | null> {
+    return this.#keystore.get(relayTokenName(workspace));
+  }
+
+  /** Saves the token of the own relay of a workspace in the keystore, or deletes it (null). */
+  async setRelayToken(workspace: string, token: string | null): Promise<void> {
+    const name = relayTokenName(workspace);
+    if (token === null) await this.#keystore.delete(name);
+    else await this.#keystore.set(name, token);
   }
 
   /** The record of this device with its keys. */

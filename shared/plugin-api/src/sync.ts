@@ -86,7 +86,9 @@ export type SyncEvent =
   | { type: "folder"; folder: string; state: string; at: string }
   | { type: "changed"; folder: string; path: string; local: boolean; at: string }
   | { type: "conflict"; folder: string; path: string; action: string; at: string }
-  | { type: "engine"; state: string; at: string };
+  | { type: "engine"; state: string; at: string }
+  /** The relay listen addresses of this engine may have changed (openspec sync-relay-discovery). */
+  | { type: "routes"; at: string };
 
 export interface SyncTransport {
   /** `syncthing`, `r2`, `iroh`, `gdrive`. */

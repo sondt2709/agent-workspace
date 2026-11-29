@@ -1,5 +1,5 @@
 // The setup routes of the local API (openspec gap-setup): edit and remove a workspace, edit a
-// project, the bindings of this device and the community switch. A thin adapter over
+// project, the bindings and the Relay and Discovery choices of this device. A thin adapter over
 // service/setup.ts and the daemon. Each write is a person route: a session caller gets 403 refused.
 import { errorReplies, projectView, workspaceSummary } from "@aw/client/schemas";
 import {
@@ -13,21 +13,14 @@ import {
   removeProjectReply,
   setupWsParams,
   setWorkspaceFolderBody,
-  syncSettingsBody,
-  syncSettingsView,
+  syncNetworkBody,
+  syncNetworkView,
   workspaceFolderReply,
   workspaceRemoveReply,
 } from "@aw/client/setup";
 import type { Daemon } from "../service/daemon.ts";
 import { projectRemoval, removeProject } from "../service/project-remove.ts";
-import {
-  editBindings,
-  editProject,
-  editWorkspace,
-  readBindings,
-  setSyncSettings,
-  syncSettings,
-} from "../service/setup.ts";
+import { editBindings, editProject, editWorkspace, readBindings } from "../service/setup.ts";
 import type { ZodApi } from "./knowledge.ts";
 
 const person = { access: "person" } as const;
@@ -206,31 +199,34 @@ export function registerSetupRoutes(api: ZodApi, daemon: Daemon): void {
   );
 
   api.get(
-    "/v1/sync/settings",
+    "/v1/workspaces/:ws/sync/network",
     {
       schema: {
         tags: ["sync"],
-        operationId: "getSyncSettings",
-        summary: "The switch 'Use community discovery and relay servers', its source and its text",
-        response: { 200: syncSettingsView, ...errorReplies },
+        operationId: "getSyncNetwork",
+        summary:
+          "The Relay and Discovery choices of this device for a workspace (never the relay token)",
+        params: setupWsParams,
+        response: { 200: syncNetworkView, ...errorReplies },
       },
     },
-    () => reply(syncSettings(daemon)),
+    (request) => reply(daemon.network.view(ws(request.params.ws).id)),
   );
 
   api.put(
-    "/v1/sync/settings",
+    "/v1/workspaces/:ws/sync/network",
     {
       config: person,
       schema: {
         tags: ["sync"],
-        operationId: "setSyncSettings",
+        operationId: "setSyncNetwork",
         summary:
-          "Save the community switch in config.yaml and apply it to the engine. 409 when AW_SYNC_COMMUNITY sets it.",
-        body: syncSettingsBody,
-        response: { 200: syncSettingsView, ...errorReplies },
+          "Save the Relay and Discovery choices of this device for a workspace and apply them to the engine. The token goes to the keystore.",
+        params: setupWsParams,
+        body: syncNetworkBody,
+        response: { 200: syncNetworkView, ...errorReplies },
       },
     },
-    (request) => reply(setSyncSettings(daemon, request.body.community)),
+    (request) => reply(daemon.network.set(ws(request.params.ws).id, request.body)),
   );
 }

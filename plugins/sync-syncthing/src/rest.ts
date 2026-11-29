@@ -97,6 +97,14 @@ export type EngineFolderConfig = z.infer<typeof folderConfigSchema>;
 
 const optionsSchema = z.record(z.string(), z.unknown());
 const statusSchema = z.looseObject({ myID: z.string() });
+const listenerSchema = z.looseObject({
+  error: z.string().nullable().optional(),
+  lanAddresses: z.array(z.string()).nullable().optional(),
+  wanAddresses: z.array(z.string()).nullable().optional(),
+});
+const listenersSchema = z.looseObject({
+  connectionServiceStatus: z.record(z.string(), listenerSchema).nullable().optional(),
+});
 const ignoresSchema = z.looseObject({ ignore: z.array(z.string()).nullable().optional() });
 const connectionsSchema = z.looseObject({ connections: z.record(z.string(), connectionSchema) });
 const deviceStatsSchema = z.record(z.string(), z.looseObject({ lastSeen: z.string().optional() }));
@@ -150,6 +158,7 @@ export const ENGINE_EVENT_TYPES = [
   "DeviceResumed",
   "FolderErrors",
   "PendingDevicesChanged",
+  "ListenAddressesChanged",
 ] as const;
 
 export class EngineRest {
@@ -231,6 +240,14 @@ export class EngineRest {
 
   async myId(): Promise<string> {
     return (await this.#get(statusSchema, "/rest/system/status")).myID;
+  }
+
+  /**
+   * The state of each listener (`connectionServiceStatus` of `/rest/system/status`). A relay key
+   * and its addresses can hold a relay token: never log them.
+   */
+  async listeners(): Promise<Record<string, z.infer<typeof listenerSchema>>> {
+    return (await this.#get(listenersSchema, "/rest/system/status")).connectionServiceStatus ?? {};
   }
 
   options(): Promise<Record<string, unknown>> {

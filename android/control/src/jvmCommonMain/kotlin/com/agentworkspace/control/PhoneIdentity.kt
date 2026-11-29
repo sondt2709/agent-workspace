@@ -1,7 +1,10 @@
 package com.agentworkspace.control
 
+import com.agentworkspace.engine.Network
 import com.agentworkspace.engine.PeerRecord
 import com.agentworkspace.engine.PeerStore
+import com.agentworkspace.engine.RelayRoute
+import com.agentworkspace.engine.WorkspaceNetwork
 import com.agentworkspace.identity.Encoding
 import com.agentworkspace.identity.Records
 import kotlinx.serialization.json.Json
@@ -122,8 +125,18 @@ class PhoneIdentityStore(
 }
 
 /**
+ * The device records of one workspace with the Relay and Discovery choices of the phone for it and the
+ * accepted relay routes of each device slug (openspec sync-relay-discovery).
+ */
+data class WorkspaceRecords(
+    val records: List<JsonObject>,
+    val network: WorkspaceNetwork = WorkspaceNetwork(),
+    val routes: Map<String, List<RelayRoute>> = emptyMap(),
+)
+
+/**
  * The peers of the phone from the signed device records (docs/phase-1.md 6.2 and 7.5): each record
- * that is not revoked and is not this phone, with a valid sync device id; its addresses, or `dynamic`.
+ * that is not revoked and is not this phone, with a valid sync device id; its addresses, then `dynamic`.
  * A device key or sync device id that any record revokes is no peer (openspec revoke-device), as on
  * awd: give the records of all workspaces in one call.
  */
@@ -160,7 +173,7 @@ object RecordPeers {
                                 }?.content
                                 ?.takeIf(String::isNotEmpty)
                         }.orEmpty()
-                PeerRecord(slug, sync, text(record, "role") ?: "remote", addresses.ifEmpty { listOf("dynamic") })
+                PeerRecord(slug, sync, text(record, "role") ?: "remote", (addresses + Network.DYNAMIC).distinct())
                     .takeIf { PeerStore.problem(it) == null }
             }.distinctBy { it.syncId }
             .sortedBy { it.device }
@@ -193,5 +206,29 @@ object RecordPeers {
     fun plan(
         perWorkspace: List<List<JsonObject>>,
         mySlug: String?,
-    ): List<PeerRecord>? = if (perWorkspace.all { it.isEmpty() }) null else of(perWorkspace.flatten(), mySlug)
+    ): List<PeerRecord>? = plan(perWorkspace.map { WorkspaceRecords(it) }, mySlug)
+
+    /**
+     * The peer list over each workspace with the relay routes: each peer gets the routes that the Relay
+     * choice of a workspace allows, in each workspace where it has a record that is not revoked.
+     */
+    @JvmName("planWithRoutes")
+    fun plan(
+        workspaces: List<WorkspaceRecords>,
+        mySlug: String?,
+    ): List<PeerRecord>? {
+        if (workspaces.all { it.records.isEmpty() }) return null
+        return of(workspaces.flatMap { it.records }, mySlug).map { peer ->
+            val addresses =
+                workspaces.fold(peer.addresses) { acc, w ->
+                    val record =
+                        w.records.firstOrNull {
+                            text(it, "sync_device_id") == peer.syncId && text(it, "kind") == "device" && !isRevoked(it)
+                        }
+                    val slug = record?.let { text(it, "slug") } ?: return@fold acc
+                    Network.peerAddresses(acc, w.routes[slug].orEmpty(), listOf(w.network))
+                }
+            peer.copy(addresses = addresses)
+        }
+    }
 }

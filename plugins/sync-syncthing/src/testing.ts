@@ -78,7 +78,6 @@ export async function testNode(input: {
     home,
     device: { slug: input.slug, role: input.role },
     listen: `tcp://127.0.0.1:${port}`,
-    community: false,
     clock: systemClock,
     log,
     files: (ws) => (ws === input.workspace ? (files ?? undefined) : undefined),
