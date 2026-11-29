@@ -239,6 +239,30 @@ describe("Collector triage session", () => {
     });
   });
 
+  it("opens the session again after a person Stop and Start of a stopped topic", async () => {
+    const { clock, sessions, view, collector, source } = start();
+    await collector.tick();
+    sessions[0]!.kill();
+    await collector.tick();
+    expect(collector.health()!.sessions[0]!.state).toBe("crashed");
+    const paused = (on: boolean) =>
+      ({ ...SOURCE, triage: { ...SOURCE.triage, paused: on } }) as unknown as SourceView;
+    view.sources = [paused(true)];
+    await collector.tick();
+    expect(collector.health()!.sessions[0]).toMatchObject({ state: "paused", cause: null });
+    view.sources = [paused(false)];
+    source.add({
+      id: "m3",
+      conversation: "dm-lan",
+      text: "Any news?",
+      at: new Date(clock.now()).toISOString(),
+    });
+    clock.advance(15 * 60_000 + 1);
+    await collector.tick();
+    expect(sessions.flatMap((x) => x.opened).map((o) => o.mode)).toEqual(["new", "resume"]);
+    expect(collector.health()!.sessions[0]).toMatchObject({ state: "running", cause: null });
+  });
+
   it("ignores a resume request from before this device collected", async () => {
     const { sessions, view, collector } = start();
     const request = { ...ref, request: "r0", action: "resume" };
