@@ -1,5 +1,5 @@
 // The engine log that awd writes (openspec sync-relay-discovery): no relay token, rotation.
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -47,5 +47,15 @@ describe("EngineLog", () => {
     expect(await readFile(`${path}.1`, "utf8")).toBe(`${"4".repeat(60)}\n`);
     expect(await readFile(`${path}.3`, "utf8")).toBe(`${"2".repeat(60)}\n`);
     await expect(readFile(`${path}.4`, "utf8")).rejects.toThrow(/ENOENT/);
+  });
+
+  it("sets mode 0600 on the log file of an older engine", async () => {
+    dir = await mkdtemp(join(tmpdir(), "aw-englog-"));
+    const path = join(dir, "sync-engine.log");
+    await writeFile(path, "old line\n");
+    await chmod(path, 0o664);
+    new EngineLog(path).write("new line\n");
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await readFile(path, "utf8")).toBe("old line\nnew line\n");
   });
 });

@@ -2,7 +2,7 @@
 // the engine into it, not the engine. So awd removes each relay token first (openspec
 // sync-relay-discovery): the engine logs its listen addresses, and an own relay address has the
 // token. The file rotates at 10 MB and keeps 3 old files (`.1` to `.3`), as the engine did.
-import { appendFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** The largest log file before a rotation. */
@@ -60,6 +60,8 @@ export class EngineLog {
       if (this.#size < 0) {
         mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
         this.#size = sizeOf(this.#path);
+        // A file of an older engine can have another mode.
+        if (this.#size > 0) chmodSync(this.#path, 0o600);
       }
       if (this.#size > 0 && this.#size + bytes > this.#maxBytes) this.#rotate();
       appendFileSync(this.#path, text, { mode: 0o600 });
