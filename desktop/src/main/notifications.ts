@@ -5,7 +5,7 @@
 // tested and the real check waits for the signed app.
 import type { ShownPause } from "@aw/client/pause";
 import type { Task, UnassignedTaskView } from "../shared/channels.ts";
-import { pauseLabel } from "../shared/pause-text.ts";
+import { pauseLabel, sessionStopText } from "../shared/pause-text.ts";
 
 /** The bytes of a notification body that macOS shows; a longer command gets no action. */
 export const BODY_BYTES = 256;
@@ -17,7 +17,7 @@ const GATE_LABEL: Record<string, string> = {
   question: "Reply to a question",
   reply: "Reply to a question",
   approve_proposal: "Approve proposal",
-  assign: "Assign task",
+  assign: "Start a session",
   approve_command: "Approve command",
   approve_result: "Approve result",
   continue_after_limit: "Continue after usage limit",
@@ -37,7 +37,10 @@ export interface NotificationAnswer {
 }
 
 export interface NotificationSpec {
-  /** `<gate>:v<version>` (a new version is a new notification), or `done:<task>`, `paused:<task>:<cause>`, `assign:<task>`. */
+  /**
+   * `<gate>:v<version>` (a new version is a new notification), or `done:<task>`,
+   * `session_stopped:<task>:<session>`, `paused:<task>:<cause>`, `assign:<task>`.
+   */
   id: string;
   /** The task id. */
   groupId: string;
@@ -121,6 +124,16 @@ export function gateNotification(ws: string, task: Task, gate: GateOf): Notifica
   };
 }
 
+/**
+ * The end reasons of a session that AW reports (openspec agent-session-link): AW does not start the
+ * session again, so the person resumes it. A stop by a person needs no notification.
+ */
+const STOP_NOTICE = new Set(["crashed", "device_restart"]);
+
+interface SessionField {
+  session?: { session: string; state: string; reason: string | null } | null;
+}
+
 interface PausedField {
   paused?: (Pick<ShownPause, "cause" | "needs_human" | "next_step"> & Partial<ShownPause>) | null;
 }
@@ -133,7 +146,10 @@ function pausedTitle(paused: NonNullable<PausedField["paused"]>): string {
   return pauseLabel({ since: "", resumes_at: null, ...paused });
 }
 
-/** The notifications of one task: its open gates, "done", and a pause that needs the human. */
+/**
+ * The notifications of one task: its open gates, "done", a session that stopped with no person
+ * (agent-session-link), and a pause that needs the human.
+ */
 export function taskNotifications(ws: string, task: Task): NotificationSpec[] {
   if (task.archived) return [];
   const specs: NotificationSpec[] = [];
@@ -152,6 +168,16 @@ export function taskNotifications(ws: string, task: Task): NotificationSpec[] {
       target,
     });
   }
+  const session = (task as Task & SessionField).session;
+  if (session?.state === "ended" && STOP_NOTICE.has(session.reason ?? "")) {
+    specs.push({
+      ...base,
+      id: `session_stopped:${task.id}:${session.session}`,
+      title: `${label(task)} · Session stopped: ${sessionStopText(session.reason)}`,
+      body: cutBytes(task.title ?? "", BODY_BYTES),
+      target,
+    });
+  }
   const paused = (task as Task & PausedField).paused;
   if (paused?.needs_human) {
     specs.push({
@@ -166,7 +192,7 @@ export function taskNotifications(ws: string, task: Task): NotificationSpec[] {
 }
 
 /**
- * The "Assign task" notifications (openspec queue-and-assign): one for each task with no assignee
+ * The "Start a session" notifications (openspec queue-and-assign): one for each task with no assignee
  * that an agent created, as the push rule of the gate table (docs/workflow.md 3). A task that a
  * person created gets none. The notification goes away when the task gets an assignee.
  */

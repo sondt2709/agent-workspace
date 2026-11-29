@@ -265,7 +265,7 @@ describe.skipIf(!TEST_TMUX)("gates, moves and agent commands", () => {
     const pid = awd.server.daemon.sessions!.list().find((s) => s.id === session)!.pid!;
     // The agent and its sleep (sh can exec the sleep itself).
     await waitFor(async () => (await pgidMembers(pid)) >= 2, 10_000);
-    await awd.aw(["task", "assign", task.id, "claude@ubuntu-01"]);
+    await awd.eventFrom("ubuntu-01", task.id, "task.assigned", { assignee: "claude@ubuntu-01" });
     const ended = await awd.waitRow(task.id, (r) => r.type === "session.ended");
     expect(data(ended)).toMatchObject({ session, reason: "moved" });
     await awd.waitRow(task.id, (r) => r.type === "task.released");
@@ -322,13 +322,13 @@ describe.skipIf(!TEST_TMUX)("gates, moves and agent commands", () => {
     const task = await awd.createTask("reply ready");
     await awd.waitRow(task.id, (r) => r.type === "message.agent" && text(r) === "ready");
     const session = awd.session(task.id);
-    await awd.aw(["task", "assign", task.id, "codex@macbook-pro"]);
+    await awd.eventFrom("ubuntu-01", task.id, "task.assigned", { assignee: "codex@macbook-pro" });
     const ended = await awd.waitRow(task.id, (r) => r.type === "session.ended");
     expect(data(ended)).toMatchObject({ session, reason: "replaced" });
     await awd.waitRow(task.id, (r) => r.type === "task.released");
     await waitFor(async () => (await awd!.host.list()).length === 0, 10_000);
     // The same agent again: one new session with a new claim, after the old one stopped.
-    await awd.aw(["task", "assign", task.id, "claude@macbook-pro"]);
+    await awd.eventFrom("ubuntu-01", task.id, "task.assigned", { assignee: "claude@macbook-pro" });
     await awd.waitRow(task.id, (r) => r.type === "task.claimed" && data(r).epoch === 2);
     await awd.waitRow(
       task.id,
@@ -341,7 +341,7 @@ describe.skipIf(!TEST_TMUX)("gates, moves and agent commands", () => {
     expect((await awd.host.list()).filter((p) => !p.dead)).toHaveLength(1);
     // The same agent again while that session runs: it stops before the next session claims.
     const second = running[0]!.id;
-    await awd.aw(["task", "assign", task.id, "claude@macbook-pro"]);
+    await awd.eventFrom("ubuntu-01", task.id, "task.assigned", { assignee: "claude@macbook-pro" });
     await awd.waitRow(task.id, (r) => r.type === "task.claimed" && data(r).epoch === 3);
     const replaced = await awd.waitRow(
       task.id,
@@ -372,7 +372,7 @@ describe.skipIf(!TEST_TMUX)("gates, moves and agent commands", () => {
     );
     const gate = String(data(question).gate);
     // A person gives the task to the agent again: a new session claims it, the question stays open.
-    await awd.aw(["task", "assign", task.id, "claude@macbook-pro"]);
+    await awd.eventFrom("ubuntu-01", task.id, "task.assigned", { assignee: "claude@macbook-pro" });
     await awd.waitRow(task.id, (r) => r.type === "task.claimed" && data(r).epoch === 2);
     const human = await awd.waitRow(
       task.id,
@@ -525,7 +525,9 @@ describe.skipIf(!TEST_TMUX)("gates, moves and agent commands", () => {
     const own = await awd.aw(["gate", "answer", askGate, "1000/min"], io);
     expect(own.code).toBe(1);
     expect(own.stderr).toContain("aw gate answer is a command of a person");
-    expect((await awd.aw(["task", "assign", key, "claude@ubuntu-01"], io)).code).toBe(1);
+    expect((await awd.aw(["session", "start", key, "--agent", "claude@ubuntu-01"], io)).code).toBe(
+      1,
+    );
     expect((await awd.aw(["session", "stop", session], io)).code).toBe(1);
     const gateView = (await awd.task(task.id)).gates.find((g) => g.gate === askGate);
     expect(gateView).toMatchObject({ state: "open", answers: [] });

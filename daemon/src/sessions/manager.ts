@@ -15,9 +15,11 @@ import {
   type TaskView,
 } from "@aw/core";
 import type {
+  AgentDescription,
   AgentHookEvent,
   AgentInfo,
   AgentRuntimeAdapter,
+  HostDescription,
   HostInfo,
   PaneRef,
   PaneState,
@@ -57,23 +59,15 @@ import {
 } from "../continuity/pause.ts";
 import { diskUse, processInfo, runsSession } from "../continuity/processes.ts";
 import { isWorking, queueOrder, startBlock } from "../continuity/queue.ts";
-import {
-  lostNote,
-  MAX_RESTARTS,
-  MAX_RESUMES,
-  PROGRESS_ALIVE_MS,
-  recentResumes,
-  resumePlan,
-} from "../continuity/resume.ts";
+import { lostNote, paneEndPlan, resumeMode, stopCause } from "../continuity/resume.ts";
 import { SlotService, type AcquireResult } from "../continuity/slots.ts";
 import {
-  CONTINUE_AFTER_RESET_MS,
   fiveHourUse,
   limitPlan,
   limitText,
-  MAX_CONTINUES,
   QUEUE_USAGE_LIMIT,
   readUsage,
+  resetText,
   shortTime,
   type UsageState,
 } from "../continuity/usage.ts";
@@ -106,7 +100,7 @@ import {
   type CredentialProvider,
 } from "../loop/credentials.ts";
 import { TaskLoop, type LoopHost, type TaskLoopOptions } from "../loop/loop.ts";
-import { loginPush } from "../loop/rules.ts";
+import { loginPush, sessionPush } from "../loop/rules.ts";
 import { isCloseAnswer } from "../loop/stale-gates.ts";
 import type { SessionTokens } from "../mcp/tokens.ts";
 import { ServiceError } from "../service/errors.ts";
@@ -153,6 +147,7 @@ import {
 import { cleanupTarget, keptComment, type CleanupTarget } from "./removed.ts";
 import { dialogOnScreen, trustCursor } from "./screen.ts";
 import { hookEventId, markDone, markFailed, pruneDone, readSpool } from "./spool.ts";
+import { startFailedFor } from "./start-failure.ts";
 import { taskPaths } from "./task-paths.ts";
 import { redactScreen, TerminalSnapshots, type SnapshotInput } from "./terminal-snapshot.ts";
 
@@ -162,14 +157,20 @@ export const TICK_MS = 500;
 export const PANE_CHECK_TICKS = 10;
 export const DELIVERY_RETRY_MS = 30_000;
 export const DELIVERY_ATTEMPTS = 3;
-// The resume limits live in the continuity module (add-continuity); the tests import them here.
-export { MAX_RESTARTS, MAX_RESUMES };
-/** The retry waits of an agent error (StopFailure that is not a usage limit). */
-export const AGENT_RETRY_MS = [60_000, 120_000, 240_000];
 /** The disk use is read at most this often. */
 const DISK_CHECK_MS = 60_000;
-/** The wait before AW tries again to start a session that failed to start. */
-export const START_RETRY_MS = 60_000;
+/** The Orca session id of a session is read at most this often (openspec session-host-orca). */
+export const LINK_CHECK_MS = 30_000;
+/** The notice of a person resume to a live session (openspec agent-session-control). */
+export const RESUME_NOTICE = "The person resumed the session. Continue the interrupted step.";
+/** The pause causes that a person resume ends. */
+const RESUME_ENDS: readonly PauseCause[] = [
+  "usage_limit",
+  "usage_limit_weekly",
+  "agent_error",
+  "continue_cap",
+  "device_restart",
+];
 /** The tries of one spool file before it moves to `spool/failed/`. */
 export const SPOOL_ATTEMPTS = 5;
 /** The time after a window opens in which AW looks for the trust screen. */
@@ -187,19 +188,6 @@ export const ORCA_DETECT_MS = 60_000;
 export const HOST_NOTICE_MS = 120_000;
 /** The gates that wait for an answer to the turn of the agent: one of them stops a Reply gate. */
 const TURN_GATES = new Set(["question", "approve_proposal", "reply"]);
-/** The events of an agent that count as an update of its turn (openspec agent-pushes-updates). */
-const UPDATE_TYPES = new Set([
-  "message.agent",
-  "gate.opened",
-  "proposal.proposed",
-  "task.ready",
-  "result.posted",
-  "task.done",
-  "task.learned",
-]);
-/** The text of the notice after a turn with no AW update. */
-export const NUDGE_TEXT =
-  "Your turn ended with no AW update, and the human reads only AW. Send the update now: `message` (short), or `ask`, `proposal`, `result` or `gate`. Then end your turn.";
 const DONE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface SessionTools {
@@ -207,8 +195,14 @@ export interface SessionTools {
   host: SessionHost;
   /** The optional hosts by name, for example `orca` (off by default, on per device). */
   hosts?: Map<string, SessionHost>;
+  /** The default agent adapter (Claude Code) and what its detect() found. */
   adapter: AgentRuntimeAdapter;
   agent: AgentInfo;
+  /**
+   * The registered agent plugins by name (openspec agent-plugin-description). Absent: only
+   * `adapter`.
+   */
+  agents?: Map<string, { adapter: AgentRuntimeAdapter; info: AgentInfo }>;
   /** The AW plugin directory (`--plugin-dir`). */
   pluginDir: string;
   /** `daemon/bin/aw-launch`, `daemon/src/bin/aw.ts`, `daemon/src/bin/aw-hook.ts`. */
@@ -228,8 +222,6 @@ export interface SessionManagerOptions {
   waits: PermissionWaits;
   /** The records of this workspace, read at start. */
   records: SessionRecord[];
-  /** The wait before a new try of a failed start. Default START_RETRY_MS (tests give a short one). */
-  startRetryMs?: number;
   /** The session tokens of this device (add-mcp-server). */
   tokens: SessionTokens;
   /** The work loop: push, sync check and the push records (add-task-loop). */
@@ -307,11 +299,17 @@ function hostLabel(host: string): string {
  */
 export function sessionSettingsFile(
   tools: Pick<SessionTools, "adapter" | "pluginDir" | "awStatusline">,
-  options: { permissionMode: string; agentTeams: boolean },
+  options: {
+    permissionMode: string;
+    agentTeams: boolean;
+    agentOptions?: Record<string, string | boolean>;
+    adapter?: AgentRuntimeAdapter;
+  },
 ): string {
-  return tools.adapter.sessionSettings({
+  return (options.adapter ?? tools.adapter).sessionSettings({
     permissionMode: options.permissionMode,
     agentTeams: options.agentTeams,
+    ...(options.agentOptions ? { agentOptions: options.agentOptions } : {}),
     personCommands: [...HUMAN_COMMANDS],
     statusLine: tools.awStatusline ? `"${join(tools.pluginDir, "bin", "aw-statusline")}"` : null,
   });
@@ -357,14 +355,11 @@ export class SessionManager {
   readonly #snapshots: TerminalSnapshots;
   /** The redaction of the files layer: each cut of agent or screen text runs after it (0-41). */
   readonly #redact = (text: string): string => this.service.files.redactText(text);
-  readonly #startRetryMs: number;
   readonly #tokens: SessionTokens;
   readonly #hostNoticeMs: number;
   readonly #records = new Map<string, SessionRecord>();
   readonly #queue = new PQueue({ concurrency: 1 });
   readonly #attempts = new Map<string, Attempt>();
-  /** Tasks with no checkout on this device: the comment is written once per awd start. */
-  readonly #noCheckout = new Set<string>();
   /** The cause of the last "Orca is off or missing" comment of each task. */
   readonly #hostNotices = new Map<string, string>();
   /**
@@ -376,16 +371,15 @@ export class SessionManager {
   readonly #stopWaitNoticed = new Set<string>();
   /** The last detect of Orca, at most once per ORCA_DETECT_MS. */
   #orcaInfo: { at: number; info: HostInfo } | null = null;
-  /** Tasks whose session did not start: the last error, so AW tries again only after a wait. */
-  readonly #startErrors = new Map<
-    string,
-    {
-      at: number;
-      message: string;
-      /** The newest applied person `task.assigned` at the failure: a newer one is a restart. */
-      assigned: string | null;
-    }
-  >();
+  /**
+   * Tasks whose session did not start: the error and the person start at the failure. AW tries
+   * again only at a newer person start (openspec agent-session-link).
+   */
+  readonly #startErrors = new Map<string, { message: string; start: string | null }>();
+  /** The last read of the link of each session from its host (LINK_CHECK_MS). */
+  readonly #linkChecks = new Map<string, number>();
+  /** The last detect of tmux, for device health `hosts`. */
+  #tmuxInfo: { at: number; available: boolean } | null = null;
   /** Failed tries of each spool file. */
   readonly #spoolFailures = new Map<string, number>();
   /** The written steps of each spool file that failed in a later step (see HookWrite). */
@@ -400,8 +394,6 @@ export class SessionManager {
   /** The work loop of the workspace (add-task-loop). */
   readonly #work: TaskLoop;
   readonly #credentials: CredentialProvider;
-  /** Tasks whose ended session AW starts again with a notice as the first input. */
-  readonly #restarts = new Map<string, { id: string; text: string }>();
   /** Sessions that got the comment about a credential with no value. */
   readonly #credentialNoticed = new Set<string>();
   // ---- Continuity (add-continuity) ----
@@ -458,7 +450,6 @@ export class SessionManager {
       save: (target) => this.#queue.add(() => this.#save(target as SessionRecord)),
       log: this.#log,
     });
-    this.#startRetryMs = options.startRetryMs ?? START_RETRY_MS;
     this.#tokens = options.tokens;
     this.#credentials = options.credentials ?? noCredentials;
     this.#hostNoticeMs = options.hostNoticeMs ?? HOST_NOTICE_MS;
@@ -515,14 +506,6 @@ export class SessionManager {
         const record = claim ? this.#records.get(claim.session) : undefined;
         return record?.state === "running" && claim?.device === this.#me ? record : undefined;
       },
-      restartWith: (task, notice) => {
-        if (!this.#restarts.has(task)) this.#restarts.set(task, notice);
-      },
-      stoppedByPerson: (task) => {
-        const claim = this.#task(task)?.claim;
-        const record = claim ? this.#records.get(claim.session) : undefined;
-        return claim?.device === this.#me && record?.state === "stopped";
-      },
       finish: (record) => this.#finish(record),
       permissionTimeoutMs: this.#waits.timeoutMs,
     };
@@ -538,6 +521,20 @@ export class SessionManager {
 
   #agentActor(record: SessionRecord): string {
     return `${record.agent}@${this.#me}`;
+  }
+
+  /** The registered agent plugin of a name, or undefined (openspec agent-plugin-description). */
+  #agentPlugin(name: string): { adapter: AgentRuntimeAdapter; info: AgentInfo } | undefined {
+    const found = this.#tools.agents?.get(name);
+    if (found) return found;
+    return name === this.#tools.adapter.name
+      ? { adapter: this.#tools.adapter, info: this.#tools.agent }
+      : undefined;
+  }
+
+  /** The adapter of a session: the plugin of its agent, else the default adapter. */
+  #adapter(record: SessionRecord): AgentRuntimeAdapter {
+    return this.#agentPlugin(record.agent)?.adapter ?? this.#tools.adapter;
   }
 
   get records(): SessionRecord[] {
@@ -593,6 +590,7 @@ export class SessionManager {
         await this.#drainSpools();
         if (!this.service.ready) return;
         await this.#claims();
+        await this.#resumeRequests();
         await this.#removedProjects();
         if (full) await this.#panes();
         await this.#gatesAndDeliveries();
@@ -996,10 +994,22 @@ export class SessionManager {
     for (const task of view.tasks) {
       if (task.archived || task.stage === "done" || task.created === null) continue;
       if (assigneeDevice(task.assignee) !== this.#me) continue;
-      if (agentOf(task.assignee) !== this.#tools.adapter.name) continue;
+      const agent = agentOf(task.assignee);
+      if (agent === null) continue;
       // A task starts only when its dependencies are done (docs/workflow.md 4.6.4).
       if (task.open_dependencies.length > 0) continue;
       if (!this.#needsClaim(task)) continue;
+      // A failed start waits for a newer person start (openspec agent-session-link).
+      if (this.#startFailedSince(task.id)) continue;
+      // An agent with no plugin: one comment, and no window (openspec agent-plugin-description).
+      if (!this.#agentPlugin(agent)) {
+        await this.#startFailed(
+          task,
+          new Error(`no agent plugin ${agent}`),
+          this.#personStart(task.id),
+        );
+        continue;
+      }
       // Two agents must never work in one folder. A session of the task that did not stop (its
       // host does not answer, and its agent can still run) keeps the task: the new session starts
       // only after that stop, at a later check.
@@ -1008,13 +1018,6 @@ export class SessionManager {
         await this.#stopWaitNotice(task, old, notStopped.get(old.id));
         continue;
       }
-      // One task that cannot start never blocks the other sessions of the workspace.
-      const last = this.#startErrors.get(task.id);
-      // "Restart agent": a newer person assignment drops the wait and the memory of the cause, so
-      // the start runs now and a new failure gets its comment again (openspec restart-agent).
-      if (last && last.assigned !== this.#personAssignment(task.id)) {
-        this.#startErrors.delete(task.id);
-      } else if (last && this.#clock.now() - last.at < this.#startRetryMs) continue;
       candidates.push(task);
     }
     if (candidates.length === 0) return;
@@ -1046,12 +1049,15 @@ export class SessionManager {
         break;
       }
       this.#queueBlock = null;
+      // The person start that this try belongs to: read once, before the start, so a newer start
+      // that merges during the try is not marked as failed.
+      const start = this.#personStart(task.id);
       try {
         await this.#startSession(task);
         this.#startErrors.delete(task.id);
         working++;
       } catch (error) {
-        await this.#startFailed(task, error);
+        await this.#startFailed(task, error, start);
       }
     }
   }
@@ -1085,11 +1091,17 @@ export class SessionManager {
     if (task.archived) return "stopped";
     if (assigneeDevice(task.assignee) !== this.#me) return "moved";
     // "Stop session" of a person on any device: the merge applies the request only from a person
-    // (openspec session-options, task-actions).
-    const stop = this.#rows(task.id).some(
-      (r) => r.type === "session.stop_requested" && r.applied && data(r).session === record.id,
-    );
-    if (stop) return "stopped";
+    // (openspec session-options, task-actions). A newer person resume of the session wins.
+    const rows0 = this.#rows(task.id);
+    const stop = rows0
+      .filter(
+        (r) => r.type === "session.stop_requested" && r.applied && data(r).session === record.id,
+      )
+      .at(-1);
+    const resume = record.resume_request
+      ? rows0.find((r) => r.id === record.resume_request)
+      : undefined;
+    if (stop && (!resume || compareOrder(stop, resume) > 0)) return "stopped";
     if (task.claim !== null && task.claim.session !== record.id) {
       return task.claim.device === this.#me ? "replaced" : "moved";
     }
@@ -1121,23 +1133,23 @@ export class SessionManager {
     this.#stopWaitNoticed.add(old.id);
   }
 
-  async #startFailed(task: TaskView, error: unknown): Promise<void> {
+  /**
+   * One comment with the cause of a failed start (`kind: start_failed`). AW does not try again
+   * until a person starts the session again (openspec agent-session-link).
+   */
+  async #startFailed(task: TaskView, error: unknown, start: EventRow | null): Promise<void> {
     const message = (error as Error)?.message ?? String(error);
-    const last = this.#startErrors.get(task.id);
-    this.#startErrors.set(task.id, {
-      at: this.#clock.now(),
-      message,
-      assigned: this.#personAssignment(task.id),
-    });
-    if (last?.message === message) return;
+    this.#startErrors.set(task.id, { message, start: start?.id ?? null });
     this.#log.error({ err: error, task: task.id }, "The session did not start");
     try {
       await this.#buffer.now(
         task.id,
         "comment.added",
         {
-          text: `The session did not start on ${this.#me}: ${message.slice(0, 1000)}. AW tries again in ${Math.round(this.#startRetryMs / 1000)} s.`,
+          text: `The session did not start on ${this.#me}: ${message.slice(0, 1000)}.`,
           kind: "start_failed",
+          // The person start that failed: a newer start is not blocked by this comment.
+          ...(start ? { start: start.id } : {}),
         },
         this.#aw,
       );
@@ -1146,36 +1158,47 @@ export class SessionManager {
     }
   }
 
-  /** The id of the newest applied `task.assigned` of a person for the task, or null. */
-  #personAssignment(task: string): string | null {
-    const row = this.#rows(task)
-      .filter((r) => r.type === "task.assigned" && r.applied)
-      .filter((r) => isHuman((r.event as { by?: string | null }).by ?? null))
-      .at(-1);
-    return row?.id ?? null;
+  /**
+   * True when the start of the newest person start failed on this device: in this run of awd, or
+   * by a `start_failed` comment of this device after that person event (after an awd restart).
+   */
+  #startFailedSince(task: string): boolean {
+    const start = this.#personStart(task);
+    const last = this.#startErrors.get(task);
+    if (last && last.start === (start?.id ?? null)) return true;
+    if (start === null) return false;
+    return startFailedFor(this.#rows(task), start, this.#me);
   }
 
+  /**
+   * The event of a person that starts a session (openspec agent-session-control): the newest
+   * applied event that set the assignee (a `task.created` with an assignee, or a `task.assigned`),
+   * when a person wrote it. Null when an agent or AW set the assignee, or no event did.
+   */
+  #personStart(task: string): EventRow | null {
+    const row = this.#rows(task)
+      .filter(
+        (r) =>
+          r.applied &&
+          (r.type === "task.assigned" ||
+            (r.type === "task.created" && typeof data(r).assignee === "string")),
+      )
+      .at(-1);
+    return row && isHuman((row.event as { by?: string | null }).by ?? null) ? row : null;
+  }
+
+  /**
+   * A task needs a claim only for a person start that is newer than its accepted claim. awd never
+   * claims again by itself after its session ended, never for an agent assignment, and never
+   * because another device is offline (docs/decisions/2026-11-23-manual-move.md).
+   */
   #needsClaim(task: TaskView): boolean {
+    const start = this.#personStart(task.id);
+    if (start === null) return false;
     const claim = task.claim;
     if (claim === null) return true;
-    // A notice for a parent whose session ended: a new session (docs/workflow.md 4.10.4).
-    if (this.#restarts.has(task.id) && claim.device === this.#me) {
-      const record = this.#records.get(claim.session);
-      if (record?.state !== "running") return true;
-      this.#restarts.delete(task.id);
-    }
-    const rows = this.#rows(task.id);
-    const claimRow = rows.find((r) => r.id === claim.event);
-    const assigned = rows.filter((r) => r.type === "task.assigned" && r.applied).at(-1);
-    if (assigned && claimRow && compareOrder(assigned, claimRow) > 0) return true;
-    if (claim.device === this.#me) {
-      // The record of the claim decides: running, or ended by the human or a failure. With no
-      // record (a new AW_HOME), this device claims again.
-      return !this.#records.has(claim.session);
-    }
-    // AW never moves a task by itself (docs/decisions/2026-11-23-manual-move.md): a claim of
-    // another device ends only with its release, never because that device is offline.
-    return task.released_epoch !== null && task.released_epoch >= claim.epoch;
+    const claimRow = this.#rows(task.id).find((r) => r.id === claim.event);
+    return claimRow !== undefined && compareOrder(start, claimRow) > 0;
   }
 
   #maxEpoch(task: TaskView): number {
@@ -1385,20 +1408,14 @@ export class SessionManager {
     const project = this.service.view.projects.find((p) => p.slug === task.project);
     const options = effectiveSessionOptions(task, project);
     if (checkout === null && options.work_in !== "folder") {
-      if (!this.#noCheckout.has(task.id)) {
-        this.#noCheckout.add(task.id);
-        this.#log.warn({ task: task.id }, "No checkout of the project on this device");
-        await this.#buffer.now(
-          task.id,
-          "comment.added",
-          {
-            text: `No checkout of ${task.project ?? "the project"} on ${this.#me}. Bind it with 'aw binding set ${task.project ?? "<project>"} <path>' on ${this.#me} (or in the project Settings), then assign the task again.`,
-          },
-          this.#aw,
-        );
-      }
-      return;
+      throw new Error(
+        `No checkout of ${task.project ?? "the project"} on ${this.#me}. Bind it with 'aw binding set ${task.project ?? "<project>"} <path>' on ${this.#me} (or in the project Settings), then start a session again`,
+      );
     }
+    const agent = agentOf(task.assignee) ?? this.#tools.adapter.name;
+    const plugin = this.#agentPlugin(agent);
+    if (!plugin) throw new Error(`no agent plugin ${agent}`);
+    const agentOptions = options.agent_options;
     const { cwd, branch, base, hostName } = await this.#folder(task, binding, options);
     const id = newId(this.#clock);
     const claim = await this.#buffer.now(
@@ -1413,7 +1430,6 @@ export class SessionManager {
       this.#aw,
     );
     if (!claim.applied) {
-      // A start failure: AW tries again after START_RETRY_MS, not at each tick.
       throw new Error(`The merge did not apply the claim (${claim.reason ?? "no reason"})`);
     }
     if (task.stage === "backlog") {
@@ -1424,8 +1440,6 @@ export class SessionManager {
         this.#aw,
       );
     }
-    const notice = this.#restarts.get(task.id) ?? null;
-    this.#restarts.delete(task.id);
     const record: SessionRecord = {
       kind: "aw-session",
       schema: 1,
@@ -1433,7 +1447,7 @@ export class SessionManager {
       workspace: this.service.id,
       task: task.id,
       key: task.key,
-      agent: this.#tools.adapter.name,
+      agent,
       epoch: (claim.event.data as { epoch: number }).epoch,
       claim_event: claim.event.id,
       cwd,
@@ -1446,6 +1460,7 @@ export class SessionManager {
         permission_mode: options.permission_mode,
         model: this.#settings.sessions.claudeModel,
         agent_teams: options.agent_teams,
+        agent_options: agentOptions,
       },
       work_in: options.work_in,
       host: hostName,
@@ -1468,7 +1483,7 @@ export class SessionManager {
       busy: false,
       busy_deliveries: [],
       failed_deliveries: [],
-      first_delivery: notice?.id ?? null,
+      first_delivery: null,
       rules: [],
       approvals: [],
       foreign_sessions: [],
@@ -1476,15 +1491,14 @@ export class SessionManager {
     const paths = sessionPaths(this.#settings.home, id);
     await prepareSessionFolder(paths);
     const fresh = this.#task(task.id) ?? task;
-    await writePrivate(
-      paths.firstInput,
-      notice?.text ?? firstInput(fresh, await this.#proposalText(fresh)),
-    );
+    await writePrivate(paths.firstInput, firstInput(fresh, await this.#proposalText(fresh)));
     await writePrivate(
       paths.settings,
       sessionSettingsFile(this.#tools, {
         permissionMode: options.permission_mode,
         agentTeams: options.agent_teams,
+        agentOptions,
+        adapter: plugin.adapter,
       }),
     );
     await this.#save(record);
@@ -1492,20 +1506,11 @@ export class SessionManager {
       await this.#open(record, "new");
     } catch (error) {
       // No window, so no agent: AW forgets this record. The claim in the log then has no session
-      // of this device, and the next try (after the start wait) claims again with a new epoch.
+      // of this device, and the next person start claims again with a new epoch.
       this.#records.delete(record.id);
       await this.#tokens.revoke(record.id).catch(() => undefined);
       await rm(paths.dir, { recursive: true, force: true }).catch(() => undefined);
       throw error;
-    }
-    if (notice) {
-      // The notice is the first input: the thread shows it as delivered by that input.
-      await this.#work.notice(
-        task.id,
-        id,
-        notice.id,
-        notice.text.replace(/^\[AW notice [^\]]+\] /, ""),
-      );
     }
     this.#log.info(
       { task: task.id, session: id, cwd, host: hostName, mode: options.permission_mode },
@@ -1525,7 +1530,7 @@ export class SessionManager {
   ): Promise<{ cwd: string; branch: string | null; base: string | null; hostName: string }> {
     const checkout = binding.checkout;
     if (options.work_in === "folder") {
-      const folder = await this.#chosenFolder(options.folder, task.id);
+      const folder = await this.#chosenFolder(options.folder);
       return {
         cwd: folder,
         branch: null,
@@ -1536,8 +1541,8 @@ export class SessionManager {
     if (checkout === null) throw new Error(`No checkout of ${task.project ?? "the project"}`);
     if (options.work_in === "checkout" && !options.switch_branch) {
       // The checkout as it is: no branch, no switch, no checkpoint push and no wake commit, as
-      // `work_in: folder` (openspec project-checkout-no-worktree).
-      await this.#checkoutFree(checkout, task);
+      // `work_in: folder` (openspec project-checkout-no-worktree). AW changes nothing in the
+      // folder, so it can share it with the sessions of other tasks.
       return {
         cwd: checkout,
         branch: null,
@@ -1647,7 +1652,7 @@ export class SessionManager {
    * A folder that a person chose (`work_in: folder`): an absolute folder that exists, outside the
    * AW state folder and the workspace folders, and that does not hold one of them. AW makes no worktree and changes no branch there.
    */
-  async #chosenFolder(folder: string | null, task: string): Promise<string> {
+  async #chosenFolder(folder: string | null): Promise<string> {
     if (folder === null || !isAbsolute(folder)) {
       throw new Error(
         `The task works in another folder, but it has no absolute folder. Start a new session with "Work in" set to a folder of ${this.#me}`,
@@ -1677,38 +1682,32 @@ export class SessionManager {
         );
       }
     }
-    // Two agents never work in one folder: the folder of a running session of another task (a
-    // project checkout too), a folder in it, or a folder that holds it (check soc-9).
-    for (const other of this.#running()) {
-      if (other.task === task) continue;
-      const cwd = await realpath(other.cwd).catch(() => other.cwd);
-      if (within(real, cwd) || within(cwd, real)) {
-        const key = this.#task(other.task)?.key ?? other.task;
-        throw new Error(
-          `The session of ${key} works in ${other.cwd}. AW runs one session at a time in a folder: stop that session, or choose another folder`,
-        );
-      }
-    }
+    // AW changes nothing in this folder, so the sessions of other tasks can work in it too.
     return folder;
   }
 
-  /** Throws when a session of another task runs in the checkout: one session at a time there. */
-  async #checkoutFree(checkout: string, task: TaskView): Promise<void> {
+  /**
+   * Throws when a session of another task works in the checkout, in a folder in it, or in a
+   * folder that holds it: the branch switch changes the files under that session.
+   */
+  async #checkoutFree(checkout: string, task: TaskView, local: string): Promise<void> {
     const real = (path: string) => realpath(path).catch(() => path);
     const target = await real(checkout);
     for (const other of this.#running()) {
-      if (other.task !== task.id && (await real(other.cwd)) === target) {
+      if (other.task === task.id) continue;
+      const cwd = await real(other.cwd);
+      if (within(cwd, target) || within(target, cwd)) {
         const key = this.#task(other.task)?.key ?? other.task;
         throw new Error(
-          `The checkout ${checkout} has the session of ${key}. AW runs one session at a time in a project checkout: stop that session, or use "Separate worktree"`,
+          `The checkout ${checkout} has the session of ${key}. The switch to ${local} changes the files under that session: stop that session, turn off "Switch to the task branch", or use "Separate worktree"`,
         );
       }
     }
   }
 
   /**
-   * The project checkout on the task branch (`work_in: checkout`): one session at a time in a
-   * checkout. AW prepares the branch from `origin` as for a worktree, then runs `git switch` in
+   * The project checkout on the task branch (`work_in: checkout`): no switch under a session of
+   * another task. AW prepares the branch from `origin` as for a worktree, then runs `git switch` in
    * the checkout. Local changes that conflict stop the start (git refuses), and so does a branch
    * that is checked out in another folder.
    */
@@ -1724,7 +1723,7 @@ export class SessionManager {
         `${checkout} is not a git repository. A session in the project checkout works on the branch ${local}: make the checkout a git repository, or use "Separate worktree"`,
       );
     }
-    await this.#checkoutFree(checkout, task);
+    await this.#checkoutFree(checkout, task, local);
     let taken = await this.#branchFolder(checkout, local);
     if (taken !== null && (await real(taken)) !== target) {
       // The AW worktree of an earlier session of this task gives the branch free when it is clean.
@@ -1769,10 +1768,12 @@ export class SessionManager {
     }
     const credentialsDir = await this.#writeCredentials(record, task);
     const userStatusline = await this.#userStatusline();
+    const message = messageFile ?? (mode === "new" ? paths.firstInput : paths.continueInput);
     const launch: LaunchFile = {
       mode,
+      agent: record.agent,
       binary: this.#settings.sessions.claude,
-      args: this.#tools.adapter.launchArgs({
+      args: this.#adapter(record).launchArgs({
         mode,
         sessionId: record.id,
         name: record.launch.name,
@@ -1780,8 +1781,9 @@ export class SessionManager {
         settingsFile: record.launch.settings_file,
         permissionMode: record.launch.permission_mode,
         model: record.launch.model,
+        ...(record.launch.agent_options ? { agentOptions: record.launch.agent_options } : {}),
       }),
-      message_file: messageFile ?? (mode === "new" ? paths.firstInput : paths.continueInput),
+      message_file: message,
       socket: this.#settings.socketPath,
       env: {
         AW_SESSION: record.id,
@@ -1803,7 +1805,7 @@ export class SessionManager {
         ...(this.#tools.awStatusline ? { AW_STATUSLINE: this.#tools.awStatusline } : {}),
         ...(userStatusline ? { AW_USER_STATUSLINE: userStatusline } : {}),
       },
-      trust: this.#tools.agent.covered,
+      trust: this.#agentPlugin(record.agent)?.info.covered ?? false,
       state_file: join(
         this.#settings.sessions.claudeConfigEnv ?? this.#settings.userHome,
         ".claude.json",
@@ -1826,6 +1828,7 @@ export class SessionManager {
       env: { AW_NODE: process.execPath, AW_HOME: this.#settings.home },
     });
     record.opened_at = this.#clock.now();
+    record.last_open = { mode, message_file: message };
     record.notification = null;
     record.busy = false;
     await this.#save(record);
@@ -2062,8 +2065,13 @@ export class SessionManager {
     });
   }
 
-  // ---- Reconcile and resume (design decision 15) -------------------------------------------
+  // ---- Reconcile, stop and resume (openspec agent-session-link) -----------------------------
 
+  /**
+   * Matches the running sessions to their panes. A dead or gone pane stops the session with its
+   * cause: awd never resumes by itself. Only an exit 3 of aw-launch (awd was not ready) during a
+   * start or resume of a person opens the window again.
+   */
   async #panes(): Promise<void> {
     const running = this.#running();
     if (running.length === 0) return;
@@ -2071,12 +2079,11 @@ export class SessionManager {
     const panes = running.some((r) => !this.#tools.hosts?.has(r.host))
       ? await this.#tools.host.list()
       : [];
-    const now = this.#clock.now();
     for (const record of running) {
       const task = this.#task(record.task);
       if (!task || task.claim?.session !== record.id) continue;
       try {
-        // A host that cannot tell throws (Orca does not answer): AW neither resumes nor stops the
+        // A host that cannot tell throws (Orca does not answer): AW neither stops nor reopens the
         // session then, because its agent can still run (design decision 4).
         let pane: PaneState | undefined;
         try {
@@ -2086,26 +2093,11 @@ export class SessionManager {
           continue;
         }
         await this.#hostAnswers(record);
-        if (pane && !pane.dead) {
-          // 10 min alive is progress: the resume count goes back to 0 (add-continuity, decision 2).
-          if (
-            (record.resumes > 0 || record.launch_waits > 0) &&
-            record.opened_at !== undefined &&
-            now - record.opened_at >= PROGRESS_ALIVE_MS
-          ) {
-            record.resumes = 0;
-            record.launch_waits = 0;
-            await this.#save(record);
-          }
-          continue;
-        }
-        // A usage limit: the resumed agent would stop at the limit again. AW waits for the reset.
-        const usage = record.usage_pause;
-        if (usage?.resets_at && now < usage.resets_at + CONTINUE_AFTER_RESET_MS) continue;
+        if (pane && !pane.dead) continue;
         // The adopt check reads the windows of tmux only: an Orca terminal has no `aw-<task>` name.
-        await this.#resume(record, pane, this.#hostOf(record) === this.#tools.host ? panes : []);
+        await this.#paneEnded(record, pane, this.#hostOf(record) === this.#tools.host ? panes : []);
       } catch (error) {
-        this.#log.error({ err: error, session: record.id }, "The session did not resume");
+        this.#log.error({ err: error, session: record.id }, "The session check failed");
       }
     }
   }
@@ -2150,18 +2142,81 @@ export class SessionManager {
 
   /** The agent has a conversation of the session: true, false, or undefined (cannot tell). */
   async #conversation(record: SessionRecord): Promise<boolean | undefined> {
-    return this.#tools.adapter
+    return this.#adapter(record)
       .hasConversation?.({ sessionId: record.id, cwd: record.cwd })
       .catch(() => undefined);
   }
 
-  async #failed(record: SessionRecord, text: string): Promise<void> {
+  /**
+   * Stops the dead pane of a session: a background command of the dead agent keeps running in its
+   * process group, so the next window must not run the same step twice (docs/phase-1.md 9.7). With
+   * no window (a reboot, a tmux kill-server) the stored pids can belong to other programs now: AW
+   * signals nothing then.
+   */
+  async #closeDead(record: SessionRecord, pane: PaneState | undefined): Promise<void> {
+    if (!record.pane) return;
+    const host = this.#hostOf(record);
+    if (pane) {
+      await host.stop(record.pane, { graceMs: 1000 });
+      await host.close(record.pane);
+    } else if (host.find) {
+      // The host still knows the handle, but with another process (another incarnation): close it
+      // with no signal, so the old terminal does not stay next to the new one.
+      await host.close(record.pane).catch(() => undefined);
+    }
+  }
+
+  /** A pane of a running session that is dead or gone: adopt, open again after exit 3, or stop. */
+  async #paneEnded(
+    record: SessionRecord,
+    pane: PaneState | undefined,
+    panes: PaneState[],
+  ): Promise<void> {
+    // awd was killed between the window open and the record save: the live window is the session.
+    if (await this.#adoptOrStop(record, panes)) return;
+    const plan = paneEndPlan({
+      now: this.#clock.now(),
+      status: pane ? (pane.status ?? -1) : null,
+      launchWaits: record.launch_waits,
+      openedAt: record.opened_at,
+    });
+    if (plan === "wait") return;
+    const opened = record.pane?.opened;
+    await this.#closeDead(record, pane);
+    if (plan === "reopen") {
+      record.launch_waits++;
+      const last = record.last_open ?? {
+        mode: "new" as const,
+        message_file: sessionPaths(this.#settings.home, record.id).firstInput,
+      };
+      this.#log.info(
+        { session: record.id },
+        "aw-launch found awd not ready: the window opens again",
+      );
+      await this.#open(record, last.mode, last.message_file);
+      return;
+    }
+    await this.#crashed(
+      record,
+      stopCause({ pane: pane !== undefined, opened, bootMs: this.#bootMs }),
+    );
+  }
+
+  /**
+   * The agent process ended with no person action: the session stops with `session.ended
+   * {crashed}`, one comment with the cause, and the push "Session stopped on <device>: <cause>".
+   * The person resumes it (openspec session-continuity).
+   */
+  async #crashed(record: SessionRecord, cause: string): Promise<void> {
     record.state = "failed";
+    record.launch_waits = 0;
     await this.#save(record);
-    // The agent process ended and no person stopped it: the session crashed (decision 37). Only the
-    // owner writes the state, and only for the session that the task shows.
     const task = this.#task(record.task);
-    if (task?.owner === this.#me && task.session?.session === record.id) {
+    const text = `Session stopped on ${this.#me}: ${cause}`;
+    this.#log.warn({ session: record.id, cause }, "The session stopped");
+    if (task?.owner === this.#me && task.claim?.session === record.id) {
+      // A session that stopped before its first SessionStart: the thread gets it first.
+      if (!(record.announced ?? record.started)) await this.#announce(record);
       await this.#buffer.now(
         record.task,
         "session.ended",
@@ -2169,16 +2224,170 @@ export class SessionManager {
         this.#aw,
       );
     }
-    // The terminal of the session host: tmux attach, or the Orca worktree (integrate-continuity).
-    const hint = this.#terminalHint(record);
-    await this.#buffer.now(record.task, "comment.added", { text: `${text} ${hint}.` }, this.#aw);
-    // The human decides (docs/architecture.md 4.6.4 item 4): "Resume again" sets the session
-    // running again, and the next pane check resumes it.
-    await this.#takeOverGate(
-      record,
-      `${text}\n\n${hint}. Fix the cause, then answer "Resume again", or "Leave it stopped".`,
-      ["Resume again", "Leave it stopped"],
-    );
+    await this.#buffer.now(record.task, "comment.added", { text: `${text}.` }, this.#aw);
+    await this.#push?.send(this.service, sessionPush(record.task, task?.key ?? null, text));
+  }
+
+  /** Writes `session.started` of the session with its link (at the first SessionStart). */
+  async #announce(record: SessionRecord, write?: HookWrite): Promise<void> {
+    const t = this.#task(record.task);
+    const hostRef = record.pane ? this.#hostOf(record).hostRef(record.pane) : {};
+    const agentRef = this.#adapter(record).agentRef({
+      sessionId: record.id,
+      name: record.launch.name,
+    });
+    const body = {
+      session: record.id,
+      host: record.host === "orca" ? ("orca" as const) : ("tmux" as const),
+      cwd: record.cwd,
+      plugin_dir: record.launch.plugin_dir,
+      branch: record.branch,
+      credentials: t?.credentials ?? [],
+      pids: {
+        pane: record.pane?.pid ?? null,
+        claude: record.pane?.pid ?? null,
+        pgid: record.pane?.pgid ?? null,
+      },
+      permission_mode: permissionModeOf(record.launch.permission_mode),
+      agent_teams:
+        record.launch.agent_options?.agent_teams === true || (record.launch.agent_teams ?? false),
+      work_in: record.work_in ?? "worktree",
+      // The link of the task to its agent session and terminal (agent-pushes-updates).
+      name: record.launch.name || null,
+      terminal: { window: record.pane?.window || null, pane: record.pane?.pane || null },
+      agent_ref: Object.keys(agentRef).length > 0 ? agentRef : null,
+      host_ref: Object.keys(hostRef).length > 0 ? hostRef : null,
+    };
+    if (write) await write("started", "session.started", body, this.#aw);
+    else await this.#buffer.now(record.task, "session.started", body, this.#aw);
+    record.announced = true;
+    record.host_ref = hostRef;
+  }
+
+  /**
+   * The person resume requests (openspec agent-session-control): the newest applied
+   * `session.resume_requested` of the current session of each task of this device, once per
+   * request. The merge applies it only from a person.
+   */
+  async #resumeRequests(): Promise<void> {
+    for (const record of this.records) {
+      if (record.state === "moved" || record.state === "replaced") continue;
+      const task = this.#task(record.task);
+      if (!task || task.claim?.session !== record.id || task.claim.device !== this.#me) continue;
+      const row = this.#rows(task.id)
+        .filter(
+          (r) =>
+            r.type === "session.resume_requested" && r.applied && data(r).session === record.id,
+        )
+        .at(-1);
+      if (!row || row.id === record.resume_request) continue;
+      record.resume_request = row.id;
+      await this.#save(record);
+      try {
+        await this.#resumeBy(record, task, row);
+      } catch (error) {
+        this.#log.error({ err: error, session: record.id }, "The session did not resume");
+        await this.#buffer.now(
+          task.id,
+          "comment.added",
+          {
+            text: `The session did not resume on ${this.#me}: ${((error as Error)?.message ?? String(error)).slice(0, 1000)}.`,
+          },
+          this.#aw,
+        );
+      }
+    }
+  }
+
+  /** One person resume: a live session with a pause gets the notice; a stopped one opens again. */
+  async #resumeBy(record: SessionRecord, task: TaskView, request: EventRow): Promise<void> {
+    if (task.archived || task.stage === "done") return;
+    if (record.state === "running") {
+      if (!pausedBy(task.paused, RESUME_ENDS)) return;
+      const id = hookEventId(hlcMs(request.hlc), `resume/${request.id}`);
+      record.usage_pause = null;
+      record.agent_errors = 0;
+      record.agent_retry = null;
+      record.resumes = 0;
+      await this.#save(record);
+      await this.#buffer.now(
+        task.id,
+        "session.resumed",
+        { session: record.id, text: "" },
+        this.#aw,
+      );
+      await this.#unpause(task.id, RESUME_ENDS);
+      await this.#work.notice(task.id, record.id, id, RESUME_NOTICE);
+      this.#log.info({ session: record.id }, "The person resumed the paused session");
+      return;
+    }
+    await this.#reopen(record, task);
+  }
+
+  /**
+   * Opens a stopped session again for a person (openspec session-continuity): `--resume` with the
+   * continue message, or `--session-id` with the first input when the agent has no conversation.
+   */
+  async #reopen(record: SessionRecord, task: TaskView): Promise<void> {
+    const tmuxPanes = record.host === this.#tools.host.name ? await this.#tools.host.list() : [];
+    record.state = "running";
+    record.resumes = 0;
+    record.resume_times = [];
+    record.launch_waits = 0;
+    record.usage_pause = null;
+    record.agent_errors = 0;
+    record.agent_retry = null;
+    await this.#save(record);
+    // The token of the session first: an agent command right after `session.resumed` needs it.
+    await this.#tokens.ensure(record.id);
+    // The task shows the session running before the window opens.
+    if (task.session?.session === record.id && task.session.state === "ended") {
+      await this.#buffer.now(
+        task.id,
+        "session.resumed",
+        { session: record.id, text: "" },
+        this.#aw,
+      );
+    }
+    await this.#unpause(task.id, RESUME_ENDS);
+    if (await this.#adoptOrStop(record, tmuxPanes)) return;
+    const paths = sessionPaths(this.#settings.home, record.id);
+    const pending = record.pending_tool;
+    record.pending_tool = null;
+    const mode = resumeMode({
+      firstSeen: record.first_seen,
+      started: record.started,
+      conversation: await this.#conversation(record),
+    });
+    try {
+      if (mode.action === "fresh" && mode.lost) {
+        // The transcript is gone: the first input again, with a note (review item 3).
+        const first = await readFile(paths.firstInput, "utf8").catch(() => "");
+        await writePrivate(
+          paths.continueInput,
+          `${first}\n\n${lostNote(record.key ?? record.task)}`,
+        );
+        await this.#open(record, "new", paths.continueInput);
+      } else if (mode.action === "fresh") {
+        await this.#open(record, "new");
+      } else if (mode.message === "continue") {
+        // The time of the stop, not of the resume: a person can resume it hours later.
+        const ended = this.#rows(task.id)
+          .filter((r) => r.type === "session.ended" && data(r).session === record.id)
+          .at(-1);
+        const at = new Date(ended ? hlcMs(ended.hlc) : this.#clock.now()).toISOString();
+        await writePrivate(paths.continueInput, continueMessage(at, pending));
+        await this.#open(record, "resume");
+      } else {
+        // No prompt reached the agent yet: the first input is the message (review item 4).
+        await this.#open(record, "resume", paths.firstInput);
+      }
+    } catch (error) {
+      record.state = "failed";
+      await this.#save(record);
+      throw error;
+    }
+    this.#log.info({ session: record.id, mode: mode.action }, "The person resumed the session");
   }
 
   /** Opens "Take over terminal" for the session, unless one is open. */
@@ -2236,109 +2445,14 @@ export class SessionManager {
     return false;
   }
 
-  /**
-   * Resumes a session whose pane is dead (`pane`) or gone (no pane), by the resume policy
-   * (add-continuity, decisions 2 to 6). A session with no conversation yet starts again with
-   * `--session-id` and its first input (not a resume).
-   */
-  async #resume(
-    record: SessionRecord,
-    pane: PaneState | undefined,
-    panes: PaneState[],
-  ): Promise<void> {
-    const now = this.#clock.now();
-    const plan = resumePlan({
-      now,
-      status: pane ? (pane.status ?? -1) : null,
-      firstSeen: record.first_seen,
-      started: record.started,
-      conversation: await this.#conversation(record),
-      resumes: record.resumes,
-      resumeTimes: record.resume_times,
-      restarts: record.restarts,
-      launchWaits: record.launch_waits,
-      openedAt: record.opened_at,
-    });
-    if (plan.action === "wait") return;
-    if (plan.action === "failed") {
-      await this.#failed(record, plan.text);
-      return;
-    }
-    const why = pane ? `exit ${pane.status ?? "?"}` : "no window";
-    const host = this.#hostOf(record);
-    if (record.pane && pane) {
-      // A background command of the dead agent keeps running in its process group: stop it, so
-      // the resumed agent does not run the same step twice (docs/phase-1.md 9.7). With no window
-      // (a reboot, a tmux kill-server), the stored pids can belong to other programs now: AW
-      // signals nothing then.
-      await host.stop(record.pane, { graceMs: 1000 });
-      await host.close(record.pane);
-    } else if (record.pane && host.find) {
-      // The host still knows the handle, but with another process (another incarnation): close it
-      // with no signal, so the old terminal does not stay next to the new one.
-      await host.close(record.pane);
-    }
-    if (await this.#adoptOrStop(record, panes)) return;
-    record.launch_waits = plan.counted ? 0 : record.launch_waits + 1;
-    // The window opened before the boot of this computer: a reboot (the restart comment).
-    const opened = record.pane?.opened;
-    if (!pane && opened !== undefined && this.#bootMs > 0 && opened < this.#bootMs) {
-      record.restart_boot = this.#bootMs;
-      await this.#pause(record.task, {
-        cause: "device_restart",
-        next_step: `${this.#me} restarted at ${shortTime(this.#bootMs, now)}. AW resumes the session.`,
-        resumes_at: null,
-        needs_human: false,
-      });
-    }
-    const paths = sessionPaths(this.#settings.home, record.id);
-    const pending = record.pending_tool;
-    record.pending_tool = null;
-    if (plan.action === "fresh") {
-      if (plan.counted) record.restarts++;
-      if (plan.lost) {
-        // The transcript is gone: the first input again, with a note (review item 3).
-        const first = await readFile(paths.firstInput, "utf8").catch(() => "");
-        await writePrivate(
-          paths.continueInput,
-          `${first}\n\n${lostNote(record.key ?? record.task)}`,
-        );
-        record.resumes = 0;
-        record.resume_times = [];
-        this.#log.info(
-          { session: record.id, why },
-          "Session starts again: the conversation is lost",
-        );
-        await this.#open(record, "new", paths.continueInput);
-        return;
-      }
-      this.#log.info(
-        { session: record.id, why, restarts: record.restarts },
-        "Session starts again",
-      );
-      await this.#open(record, "new");
-      return;
-    }
-    if (plan.message === "continue") {
-      const at = new Date(now).toISOString();
-      await writePrivate(paths.continueInput, continueMessage(at, pending));
-    }
-    if (plan.counted) {
-      record.resumes++;
-      record.resume_times = [...recentResumes(record.resume_times, now), now];
-    }
-    this.#log.info({ session: record.id, why, resumes: record.resumes }, "Session resumes");
-    // No prompt reached the agent yet: the first input is the message (review item 4).
-    await this.#open(record, "resume", plan.message === "first" ? paths.firstInput : undefined);
-  }
-
   // ---- Pauses (add-continuity, decision 8) ---------------------------------------------------
 
-  /** Writes `task.paused` when the cause or the text changed. */
-  async #pause(task: string, input: PauseInput): Promise<void> {
+  /** Writes `task.paused` when the cause or the text changed. True when it wrote. */
+  async #pause(task: string, input: PauseInput): Promise<boolean> {
     const view = this.#task(task);
-    if (!view || view.owner !== this.#me || !pauseChanged(view.paused, input)) return;
+    if (!view || view.owner !== this.#me || !pauseChanged(view.paused, input)) return false;
     await this.#buffer.now(task, "task.paused", pauseData(input), this.#aw);
+    return true;
   }
 
   /** Writes `task.resumed` when the task has a pause of one of these causes. */
@@ -2412,8 +2526,48 @@ export class SessionManager {
       this.#spoolSteps.delete(file.name);
       await markDone(dir, file.name);
     }
+    await this.#laterLink(record);
     await this.#save(record);
     return true;
+  }
+
+  /**
+   * After hook events: the link values that the host learns later (the Orca session id, openspec
+   * session-host-orca), at most once per LINK_CHECK_MS per session. A new value writes
+   * `session.linked`; a failure writes nothing.
+   */
+  async #laterLink(record: SessionRecord): Promise<void> {
+    if (record.state !== "running" || !record.pane || !(record.announced ?? record.started)) return;
+    const host = this.#hostOf(record);
+    if (!host.laterRef) return;
+    const known = record.host_ref ?? {};
+    const keys = host.describe().link.map((l) => l.key);
+    const missing = keys.some((k) => known[k] === undefined);
+    if (!missing && !record.link_due) return;
+    const now = this.#clock.now();
+    const last = this.#linkChecks.get(record.id);
+    if (last !== undefined && now - last < LINK_CHECK_MS) return;
+    this.#linkChecks.set(record.id, now);
+    let found: Record<string, string> | null;
+    try {
+      found = await host.laterRef(record.pane);
+    } catch (error) {
+      this.#log.debug({ err: error, session: record.id }, "The host link was not read");
+      return;
+    }
+    if (found === null) return;
+    record.link_due = false;
+    const changed = Object.fromEntries(
+      Object.entries(found).filter(([key, value]) => value !== "" && known[key] !== value),
+    );
+    if (Object.keys(changed).length === 0) return;
+    await this.#buffer.now(
+      record.task,
+      "session.linked",
+      { session: record.id, host_ref: changed },
+      this.#aw,
+    );
+    record.host_ref = { ...known, ...changed };
   }
 
   /**
@@ -2456,7 +2610,7 @@ export class SessionManager {
    * task. awd keeps the events (openspec agent-pushes-updates, the decision of the maintainer).
    */
   async #checkHookSession(record: SessionRecord, payload: unknown, write: HookWrite) {
-    const id = this.#tools.adapter.hookSessionId?.(payload) ?? null;
+    const id = this.#adapter(record).hookSessionId?.(payload) ?? null;
     if (id === null || id === record.id || record.foreign_sessions.includes(id)) return;
     await write(
       `foreign-session/${id}`,
@@ -2477,7 +2631,7 @@ export class SessionManager {
     write: HookWrite,
     denied: string | null = null,
   ) {
-    const parsed: AgentHookEvent = this.#tools.adapter.parseHook(event, payload);
+    const parsed: AgentHookEvent = this.#adapter(record).parseHook(event, payload);
     const task = record.task;
     const agent = this.#agentActor(record);
     await this.#checkHookSession(record, payload, write);
@@ -2488,55 +2642,39 @@ export class SessionManager {
     }
     switch (parsed.kind) {
       case "session_start": {
-        // A SessionStart alone is no progress: an agent that dies after it must not resume
-        // forever (review item 1). Progress is a Stop or a PostToolUse hook, or 10 min alive.
         record.busy = false;
+        // A boot pause of an older awd ends with the next SessionStart.
         if (record.restart_boot !== null) {
-          const boot = record.restart_boot;
           record.restart_boot = null;
           await this.#unpause(task, ["device_restart"]);
-          const now = this.#clock.now();
-          await write(
-            "restarted",
-            "comment.added",
-            {
-              text: `${this.#me} restarted at ${shortTime(boot, now)}. AW resumed the session at ${shortTime(now, now)}.`,
-            },
-            this.#aw,
-          );
         }
         if (record.pane) {
           this.#startedPanes.set(record.id, record.pane.pane);
           record.ready_pane = record.pane.pane;
         }
-        if (parsed.source === "startup" && !record.started) {
-          const t = this.#task(task);
-          await write(
-            "started",
-            "session.started",
-            {
-              session: record.id,
-              host: record.host === "orca" ? "orca" : "tmux",
-              cwd: record.cwd,
-              plugin_dir: record.launch.plugin_dir,
-              branch: record.branch,
-              credentials: t?.credentials ?? [],
-              pids: {
-                pane: record.pane?.pid ?? null,
-                claude: record.pane?.pid ?? null,
-                pgid: record.pane?.pgid ?? null,
-              },
-              permission_mode: permissionModeOf(record.launch.permission_mode),
-              agent_teams: record.launch.agent_teams ?? false,
-              work_in: record.work_in ?? "worktree",
-              // The link of the task to its agent session and terminal (agent-pushes-updates).
-              name: record.launch.name || null,
-              terminal: { window: record.pane?.window || null, pane: record.pane?.pane || null },
-            },
-            this.#aw,
+        const announced = record.announced ?? record.started;
+        if (parsed.source === "startup") record.started = true;
+        if (parsed.source === "clear") record.link_due = true;
+        if (!announced) {
+          await this.#announce(record, write);
+        } else if (record.pane) {
+          // A new pane after a resume: the newest host link (openspec agent-session-link).
+          const ref = this.#hostOf(record).hostRef(record.pane);
+          const known = record.host_ref ?? {};
+          const changed = Object.fromEntries(
+            Object.entries(ref).filter(([key, value]) => known[key] !== value),
           );
-          record.started = true;
-        } else if (parsed.source === "compact") {
+          if (Object.keys(changed).length > 0) {
+            await write(
+              "linked",
+              "session.linked",
+              { session: record.id, host_ref: changed },
+              this.#aw,
+            );
+            record.host_ref = { ...known, ...changed };
+          }
+        }
+        if (parsed.source === "compact") {
           const time = new Date(this.#clock.now()).toISOString().slice(11, 16);
           await write(
             "compact",
@@ -2587,7 +2725,7 @@ export class SessionManager {
         record.pending_tool = null;
         record.busy = false;
         this.#progress(record);
-        if (record.agent_errors > 0 || record.agent_retry !== null) {
+        if (record.agent_errors > 0) {
           record.agent_errors = 0;
           record.agent_retry = null;
           await this.#unpause(task, ["agent_error"]);
@@ -2623,13 +2761,12 @@ export class SessionManager {
           );
           return;
         }
-        await this.#nudge(record, write);
         return;
       }
       case "stop_failure":
         record.busy = false;
-        if (/rate_limit/i.test(parsed.error)) await this.#usageLimit(record, write);
-        else await this.#agentError(record, parsed.error, write);
+        if (/rate_limit/i.test(parsed.error)) await this.#usageLimit(record);
+        else await this.#agentError(record, parsed.error);
         return;
       case "session_end":
         if (parsed.reason === "prompt_input_exit" || parsed.reason === "logout") {
@@ -2657,177 +2794,57 @@ export class SessionManager {
 
   /** The agent works again: the usage and agent-error pauses end. */
   async #active(record: SessionRecord): Promise<void> {
-    if (record.usage_pause && record.usage_pause.cause !== "continue_cap") {
-      record.usage_pause = null;
-    }
+    record.usage_pause = null;
     record.agent_retry = null;
     const task = this.#task(record.task);
-    if (task && pausedBy(task.paused, ACTIVE_ENDS) && record.usage_pause === null) {
-      await this.#unpause(record.task, ACTIVE_ENDS);
-    }
+    if (task && pausedBy(task.paused, ACTIVE_ENDS)) await this.#unpause(record.task, ACTIVE_ENDS);
   }
 
-  async #usageLimit(record: SessionRecord, write: HookWrite): Promise<void> {
+  /**
+   * A StopFailure `rate_limit`: the pause with the reset time. AW sends no text and no key to the
+   * agent (openspec session-continuity); at the reset the person gets a push.
+   */
+  async #usageLimit(record: SessionRecord): Promise<void> {
     const now = this.#clock.now();
     const usage = await readUsage(sessionPaths(this.#settings.home, record.id).usage);
     this.#usage.set(record.id, usage);
     const plan = limitPlan(usage, now);
-    // AW continues by itself for a weekly limit, or when the auto continue of Claude Code is off.
-    let continueAt = plan.continueAt;
-    if (continueAt === null && record.auto_resume_disabled && plan.resetsAt !== null) {
-      continueAt = plan.resetsAt + CONTINUE_AFTER_RESET_MS;
-    }
-    if (continueAt !== null && record.continues >= MAX_CONTINUES) {
-      record.usage_pause = { cause: "continue_cap", resets_at: plan.resetsAt, continue_at: null };
-      const at =
-        plan.resetsAt === null ? "" : ` The limit resets ${shortTime(plan.resetsAt, now)}.`;
-      await this.#pause(record.task, {
-        cause: "continue_cap",
-        next_step: `${MAX_CONTINUES} automatic continues used.${at} Answer "Continue after usage limit".`,
-        resumes_at: plan.resetsAt,
-        needs_human: true,
-      });
-      const task = this.#task(record.task);
-      if (!task?.gates.some((g) => g.kind === "continue_after_limit" && g.state === "open")) {
-        await write(
-          "cap-gate",
-          "gate.opened",
-          {
-            gate: newId(this.#clock),
-            kind: "continue_after_limit",
-            version: 1,
-            title: "Continue after usage limit",
-            text: `AW continued this session ${MAX_CONTINUES} times after a usage limit.${at} "Continue" sends the agent on after the reset; "Wait" leaves it paused.`,
-            options: ["Continue", "Wait"],
-          },
-          this.#aw,
-        );
-      }
-      return;
-    }
-    record.usage_pause = { cause: plan.cause, resets_at: plan.resetsAt, continue_at: continueAt };
-    const text =
-      continueAt !== null && plan.cause === "usage_limit"
-        ? `Usage limit. Resumes at ${shortTime(plan.resetsAt!, now)}: AW continues the session (continue ${record.continues + 1} of ${MAX_CONTINUES}).`
-        : limitText(plan, now, record.continues);
+    record.usage_pause = { cause: plan.cause, resets_at: plan.resetsAt, continue_at: null };
     await this.#pause(record.task, {
       cause: plan.cause,
-      next_step: text,
+      next_step: limitText(plan, now),
       resumes_at: plan.resetsAt,
       needs_human: false,
     });
   }
 
-  async #agentError(record: SessionRecord, error: string, write: HookWrite): Promise<void> {
-    const now = this.#clock.now();
+  /** Another StopFailure: the pause `agent_error` for the person and one push, no retry. */
+  async #agentError(record: SessionRecord, error: string): Promise<void> {
     record.agent_errors++;
-    const hint = this.#terminalHint(record);
-    if (record.agent_errors >= AGENT_RETRY_MS.length) {
-      record.agent_retry = null;
-      await this.#pause(record.task, {
-        cause: "agent_error",
-        next_step: `Agent error (${error}) ${record.agent_errors} times in a row. Take over the terminal. ${hint}.`,
-        resumes_at: null,
-        needs_human: true,
-      });
-      const task = this.#task(record.task);
-      if (!task?.gates.some((g) => g.kind === "take_over_terminal" && g.state === "open")) {
-        await write(
-          "error-gate",
-          "gate.opened",
-          {
-            gate: newId(this.#clock),
-            kind: "take_over_terminal",
-            version: 1,
-            title: "Take over terminal",
-            text: `The agent failed ${record.agent_errors} times in a row (${error}). ${hint}. Send the agent on, then answer "Done".`,
-            options: ["Done"],
-          },
-          this.#aw,
-        );
-      }
-      return;
-    }
-    const at = now + AGENT_RETRY_MS[record.agent_errors - 1]!;
-    record.agent_retry = { at, error: error.slice(0, 200) };
-    await this.#pause(record.task, {
+    const text = `Agent error (${error.slice(0, 200)}).`;
+    const wrote = await this.#pause(record.task, {
       cause: "agent_error",
-      next_step: `Agent error (${error.slice(0, 200)}). AW retries at ${shortTime(at, now)}.`,
-      resumes_at: at,
-      needs_human: false,
+      next_step: text,
+      resumes_at: null,
+      needs_human: true,
     });
-  }
-
-  /** The quota notifications of Claude Code (docs/architecture.md 4.6.6 items 2 and 3). */
-  async #quotaNotification(record: SessionRecord, type: string): Promise<void> {
-    if (type === "quota_auto_resume_fired") {
-      // Claude Code continued by itself after the reset.
-      record.usage_pause = null;
-      await this.#unpause(record.task, ["usage_limit", "usage_limit_weekly"]);
-    } else if (type === "quota_auto_resume_stale" && record.pane && this.#readsScreen(record)) {
-      await this.#hostOf(record).keys(record.pane, ["Enter"]);
-    } else if (type === "quota_auto_resume_disabled" || type === "quota_auto_resume_stale") {
-      // A host that sends no keys (Orca) cannot press Enter: AW continues after the reset, as for
-      // a disabled auto continue (integrate-continuity).
-      record.auto_resume_disabled = true;
-      const pause = record.usage_pause;
-      if (
-        pause?.cause === "usage_limit" &&
-        pause.resets_at !== null &&
-        pause.continue_at === null
-      ) {
-        pause.continue_at = pause.resets_at + CONTINUE_AFTER_RESET_MS;
-      }
+    if (wrote) {
+      const task = this.#task(record.task);
+      await this.#push?.send(
+        this.service,
+        sessionPush(record.task, task?.key ?? null, `Session paused on ${this.#me}: ${text}`),
+      );
     }
   }
 
   /**
-   * The notice after a turn with no AW update (openspec agent-pushes-updates, design D3 and D4):
-   * the text of a turn goes only to the Session tab, so the agent sends its update through AW. At
-   * most one per turn, never after the turn of a nudge, and not when a person typed in the terminal
-   * (that person reads the terminal) or an open gate already waits for the person.
+   * The quota notifications of Claude Code (docs/architecture.md 4.6.6): its own continue after the
+   * reset ends the pause. AW presses no key for a stale or disabled auto resume.
    */
-  async #nudge(record: SessionRecord, write: HookWrite): Promise<void> {
-    const task = this.#task(record.task);
-    if (!task || task.stage === "done" || task.archived) return;
-    if (task.gates.some((g) => g.state === "open")) return;
-    const rows = this.#rows(task.id);
-    let at = rows.length - 1;
-    while (at >= 0) {
-      const r = rows[at]!;
-      if (
-        (r.type === "message.human" || r.type === "session.resumed") &&
-        data(r).session === record.id
-      )
-        break;
-      at--;
-    }
-    if (at < 0) return;
-    const start = rows[at]!;
-    if (start.type === "message.human") {
-      const { source, delivery_id: delivery } = data(start);
-      if (source === "typed" && (delivery === null || delivery === undefined)) return;
-      const nudged = (r: EventRow) =>
-        r.type === "message.sent" && data(r).id === delivery && data(r).kind === "nudge";
-      if (source === "notice" && rows.some(nudged)) return;
-    }
-    const actor = this.#agentActor(record);
-    const updated = rows
-      .slice(at + 1)
-      .some(
-        (r) =>
-          (r.event as { by?: string }).by === actor &&
-          UPDATE_TYPES.has(r.type) &&
-          (r.type !== "message.agent" || data(r).source === "tool"),
-      );
-    if (updated) return;
-    const id = write.eventId("nudge");
-    await write(
-      "nudge",
-      "message.sent",
-      { id, text: NUDGE_TEXT, to_session: record.id, kind: "nudge" },
-      this.#aw,
-    );
+  async #quotaNotification(record: SessionRecord, type: string): Promise<void> {
+    if (type !== "quota_auto_resume_fired") return;
+    record.usage_pause = null;
+    await this.#unpause(record.task, ["usage_limit", "usage_limit_weekly"]);
   }
 
   /**
@@ -2904,15 +2921,6 @@ export class SessionManager {
     }
     record.first_seen = true;
     if (delivery) this.#attempts.delete(delivery);
-    // A message of the person after "Wait" of "Continue after usage limit" ends that pause (0h).
-    if (
-      (source === "typed" || source === "phone") &&
-      record.usage_pause?.cause === "continue_cap"
-    ) {
-      record.usage_pause = null;
-      record.continues = 0;
-      await this.#unpause(task, ["continue_cap"]);
-    }
     if (delivery && wasBusy) record.busy_deliveries = [...record.busy_deliveries, delivery];
     await write(
       "human",
@@ -3395,32 +3403,8 @@ export class SessionManager {
 
   /** The effects of a continuity gate answer on the running session. */
   async #continuityResolved(record: SessionRecord, gate: GateView, answer: string): Promise<void> {
-    if (gate.kind === "continue_after_limit") {
-      // "Continue": AW sends the continue notice at the reset + 2 min (at once when the reset
-      // passed). "Wait": the pause stays until the next message of the person (fix list 0h).
-      if (/^continue/i.test(answer.trim())) {
-        const now = this.#clock.now();
-        const reset = record.usage_pause?.resets_at ?? null;
-        record.continues = 0;
-        if (reset !== null && reset > now) {
-          record.usage_pause = {
-            cause: "usage_limit",
-            resets_at: reset,
-            continue_at: reset + CONTINUE_AFTER_RESET_MS,
-          };
-          await this.#pause(record.task, {
-            cause: "usage_limit",
-            next_step: `Usage limit. Resumes at ${shortTime(reset, now)}: AW continues the session.`,
-            resumes_at: reset,
-            needs_human: false,
-          });
-        } else {
-          record.usage_pause = { cause: "usage_limit", resets_at: reset, continue_at: now };
-          await this.#unpause(record.task, ["continue_cap"]);
-        }
-        await this.#save(record);
-      }
-    } else if (gate.kind === "take_over_terminal") {
+    void answer;
+    if (gate.kind === "take_over_terminal") {
       record.agent_errors = 0;
       record.agent_retry = null;
       await this.#unpause(record.task, ["agent_error"]);
@@ -3428,36 +3412,32 @@ export class SessionManager {
     }
   }
 
-  /** The timed continues of one running session: after a usage reset, after an agent error. */
+  /**
+   * The usage limit reset of one running session: one push "Usage limit reset: <key>", and the
+   * pause asks the person to resume. AW sends nothing to the agent (openspec session-continuity).
+   */
   async #continuity(record: SessionRecord): Promise<void> {
-    const now = this.#clock.now();
     const usage = record.usage_pause;
+    const now = this.#clock.now();
     if (
-      usage?.continue_at !== null &&
-      usage?.continue_at !== undefined &&
-      now >= usage.continue_at
+      usage &&
+      (usage.cause === "usage_limit" || usage.cause === "usage_limit_weekly") &&
+      usage.resets_at !== null &&
+      now >= usage.resets_at &&
+      usage.asked !== true
     ) {
-      const id = hookEventId(usage.continue_at, `usage-continue/${record.id}/${record.continues}`);
-      record.continues++;
-      usage.continue_at = null;
+      usage.asked = true;
       await this.#save(record);
-      await this.#work.notice(
-        record.task,
-        record.id,
-        id,
-        `The usage limit was reset. Continue the task where you stopped (automatic continue ${record.continues} of ${MAX_CONTINUES}).`,
-      );
-    }
-    const retry = record.agent_retry;
-    if (retry !== null && now >= retry.at) {
-      const id = hookEventId(retry.at, `agent-retry/${record.id}/${record.agent_errors}`);
-      record.agent_retry = null;
-      await this.#save(record);
-      await this.#work.notice(
-        record.task,
-        record.id,
-        id,
-        `The last turn failed with an agent error (${retry.error}). Continue the task where you stopped.`,
+      await this.#pause(record.task, {
+        cause: usage.cause,
+        next_step: resetText({ cause: usage.cause }),
+        resumes_at: usage.resets_at,
+        needs_human: true,
+      });
+      const key = this.#task(record.task)?.key ?? null;
+      await this.#push?.send(
+        this.service,
+        sessionPush(record.task, key, `Usage limit reset: ${key ?? record.task}`, "usage_reset"),
       );
     }
     await this.#login(record);
@@ -3528,6 +3508,7 @@ export class SessionManager {
       ["watchdog", () => this.#watchdog()],
       ["slots", () => this.#slots.expire(this.#bootMs).then(() => undefined)],
       ["failed sessions", () => this.#failedGates()],
+      ["old gates", () => this.#closeOldGates()],
       ["health", () => this.#writeHealth()],
     ];
     for (const [what, run] of parts) {
@@ -3623,7 +3604,10 @@ export class SessionManager {
     }
   }
 
-  /** A failed session whose "Take over terminal" got "Resume again" runs again (4.6.4 item 4). */
+  /**
+   * The "Take over terminal" gate of a failed session of an older awd: "Resume again" is the
+   * answer of a person, so it resumes the session as a person resume request does.
+   */
   async #failedGates(): Promise<void> {
     for (const record of this.records) {
       if (record.state !== "failed") continue;
@@ -3644,24 +3628,28 @@ export class SessionManager {
           },
           this.#aw,
         );
-        if (/^resume/i.test(answer.answer.trim())) {
-          record.state = "running";
-          record.resumes = 0;
-          record.resume_times = [];
-          record.restarts = 0;
-          record.launch_waits = 0;
-          await this.#save(record);
-          // The crashed session runs again: the task shows it running before the next window opens.
-          if (task.session?.session === record.id && task.session.state === "ended") {
-            await this.#buffer.now(
-              task.id,
-              "session.resumed",
-              { session: record.id, text: "" },
-              this.#aw,
-            );
-          }
-          this.#log.info({ session: record.id }, "A failed session runs again (the human answer)");
-        }
+        if (/^resume/i.test(answer.answer.trim())) await this.#reopen(record, task);
+      }
+    }
+  }
+
+  /**
+   * The migration of an older awd (openspec agent-session-link): AW opens "Continue after usage
+   * limit" no more, so each open one of a task of this device closes with "Session ended". The
+   * task then shows "Resume session".
+   */
+  async #closeOldGates(): Promise<void> {
+    for (const task of this.service.view.tasks) {
+      if (task.owner !== this.#me) continue;
+      for (const gate of task.gates) {
+        if (gate.kind !== "continue_after_limit" || gate.state !== "open") continue;
+        await this.#buffer.now(
+          task.id,
+          "gate.resolved",
+          { gate: gate.gate, version: gate.version, answer_event: null, answer: "Session ended" },
+          this.#aw,
+        );
+        this.#log.info({ task: task.id, gate: gate.gate }, "AW closed an old usage limit gate");
       }
     }
   }
@@ -3681,6 +3669,46 @@ export class SessionManager {
       return [];
     }
     return checkoutCommits(checkouts);
+  }
+
+  /**
+   * The agents and hosts of device health (openspec agent-plugin-description): each registered
+   * agent plugin whose detect() found the agent; tmux when it is found; Orca when "Use Orca on
+   * this device" is on and Orca is available.
+   */
+  async #plugins(): Promise<{ agents: AgentDescription[]; hosts: HostDescription[] }> {
+    const plugins =
+      this.#tools.agents ??
+      new Map([
+        [this.#tools.adapter.name, { adapter: this.#tools.adapter, info: this.#tools.agent }],
+      ]);
+    const agents = [...plugins.values()]
+      .filter((p) => p.info.available)
+      .map((p) => p.adapter.describe());
+    const hosts: HostDescription[] = [];
+    const now = this.#clock.now();
+    if (!this.#tmuxInfo || now - this.#tmuxInfo.at >= ORCA_DETECT_MS) {
+      const info = await this.#tools.host.detect().catch(() => null);
+      this.#tmuxInfo = { at: now, available: info?.available ?? false };
+    }
+    if (this.#tmuxInfo.available) hosts.push(this.#tools.host.describe());
+    const orca = this.#tools.hosts?.get("orca");
+    if (orca && (await this.#useOrca()) && (await this.#orca())?.available) {
+      hosts.push(orca.describe());
+    }
+    return { agents, hosts };
+  }
+
+  /** "Use Orca on this device" of the bindings of this device. */
+  async #useOrca(): Promise<boolean> {
+    try {
+      const doc = await this.service.files.readDocument<"bindings">(
+        `tasks/devices/${this.#me}/bindings.yaml`,
+      );
+      return doc.value.use_orca;
+    } catch {
+      return false;
+    }
   }
 
   /** `health.yaml` of this device, at most once per 60 s (docs/architecture.md 4.6.12). */
@@ -3712,6 +3740,7 @@ export class SessionManager {
         loginValid: auth?.valid ?? null,
       },
       inbox: this.#inboxHealth(),
+      ...(await this.#plugins()),
     });
     const key = healthKey(doc);
     if (

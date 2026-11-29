@@ -1,16 +1,18 @@
 // The Inbox service (openspec inbox-mattermost): the person actions on the sources and the cards,
 // and the writes of the collecting awd. The local API, the `aw` CLI and the MCP tools of the triage
 // session call these functions; no transport has logic of its own.
+import { inboxPlan } from "@aw/client/inbox-plan";
 import type { CardView, SourceView } from "@aw/core";
 import {
   MAX_CARD_MESSAGES,
   newId,
   type CardMessage,
   type EventData,
+  type HealthInbox,
   type SourceConfigured,
 } from "@aw/schema";
 import { invalid, notFound, ServiceError } from "../service/errors.ts";
-import type { WorkspaceService } from "../service/workspace.ts";
+import type { SessionOptionsInput, WorkspaceService } from "../service/workspace.ts";
 
 /** The longest JSON of the messages of one card event: under the 64 KiB line limit. */
 const MESSAGES_PER_LINE_BYTES = 40_000;
@@ -104,6 +106,45 @@ export async function requestRun(service: WorkspaceService, id?: string): Promis
   const source = id === undefined ? sources[0] : sources.find((s) => s.source === id);
   if (!source) throw notFound(id === undefined ? "A source" : `Source ${id}`);
   await writeEvent(service, "inbox.run_requested", { source: source.source }, person(service));
+}
+
+/**
+ * The `inbox` health of the collecting device of the source, or null. `local` is the live health
+ * of the collector of this device: health.yaml changes at most once a minute.
+ */
+export function triageHealth(
+  service: WorkspaceService,
+  source: SourceView,
+  local: HealthInbox | null = null,
+): HealthInbox | null {
+  if (source.collector === null) return null;
+  if (source.collector === service.device.slug && local?.source === source.source) return local;
+  const doc = service.lastValidDocument(`tasks/devices/${source.collector}/health.yaml`);
+  const inbox = doc?.kind === "health" ? (doc.value as { inbox?: HealthInbox }).inbox : undefined;
+  return inbox?.source === source.source ? inbox : null;
+}
+
+/**
+ * "Resume session" of a topic whose Inbox session stopped by itself: the person event
+ * `inbox.session_requested` with a new request id. The collecting device acts once on it.
+ */
+export async function requestTopicResume(
+  service: WorkspaceService,
+  id: string,
+  topic: string,
+): Promise<{ request: string }> {
+  const source = getSource(service, id);
+  if (!inboxPlan(source).topics.some((t) => t.id === topic)) {
+    throw notFound(`Topic ${topic} of the source ${source.source}`);
+  }
+  const request = newId(service.clock);
+  await writeEvent(
+    service,
+    "inbox.session_requested",
+    { source: source.source, topic, request, action: "resume" },
+    person(service),
+  );
+  return { request };
 }
 
 // ---- Cards: person actions ----------------------------------------------------------------
@@ -201,7 +242,10 @@ export interface CardTaskInput {
   project: string;
   title: string;
   first_message: string;
+  /** "Start a session now": the agent and the device (openspec agent-session-link). */
   assignee?: string | null;
+  session_host?: "tmux" | "orca" | undefined;
+  session_options?: SessionOptionsInput | undefined;
 }
 
 /** Creates the task of a card with the link `inbox:<card>`, then `inbox.task_created`. */
@@ -223,6 +267,8 @@ export async function createTaskFromCard(
       title: input.title,
       first_message: input.first_message,
       assignee: input.assignee ?? null,
+      ...(input.session_host ? { session_host: input.session_host } : {}),
+      ...(input.session_options ? { session_options: input.session_options } : {}),
       links: [link],
     },
     person(service),

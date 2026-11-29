@@ -49,6 +49,11 @@ const terminalRow = z.looseObject({
   title: z.string().optional(),
   worktreeId: z.string().optional(),
   incarnationId: z.string().optional(),
+  /** The tab and the leaf of the terminal: the pane key of `agent list` is `<tabId>:<leafId>`. */
+  tabId: z.string().optional(),
+  leafId: z.string().optional(),
+  /** `claude` once the agent in the terminal reported to Orca (Orca 1.4.268). */
+  agentIdentity: z.string().nullish(),
   connected: z.boolean(),
   exitCause: z
     .looseObject({
@@ -84,6 +89,16 @@ export const orcaReplies = {
     send: z.looseObject({
       prompt: z.looseObject({ provider: z.string().optional() }).optional(),
     }),
+  }),
+  /** `agent list --worktree <selector>` (Orca 1.4.268, fixtures/orca-1.4.268/agent-list.json). */
+  agentList: z.looseObject({
+    agents: z.array(
+      z.looseObject({
+        agent: z.string().optional(),
+        paneKey: z.string(),
+        orcaSessionId: z.string().optional(),
+      }),
+    ),
   }),
   /** A reply whose fields AW does not read (close, rm, setup-delete). */
   any: z.looseObject({}),

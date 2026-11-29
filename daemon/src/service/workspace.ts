@@ -4,6 +4,7 @@
 import {
   compareOrder,
   indexPath,
+  isHuman,
   MergeEngine,
   nextFreeKey,
   openWorkspace,
@@ -182,6 +183,8 @@ export interface SessionOptionsInput {
   work_in?: WorkIn | undefined;
   folder?: string | null | undefined;
   switch_branch?: boolean | undefined;
+  /** The options of the agent plugin (openspec agent-session-link). */
+  agent_options?: Record<string, string | boolean> | undefined;
 }
 
 /**
@@ -201,12 +204,15 @@ export function sessionOptionsOf(input: SessionOptionsInput): SessionOptions {
       { path: "session_options.work_in", message: "folder" },
     ]);
   }
+  const agentOptions = { ...input.agent_options };
   return {
     permission_mode: input.permission_mode ?? null,
-    agent_teams: input.agent_teams ?? false,
+    // The older field stays for an older awd that reads only agent_teams.
+    agent_teams: input.agent_teams ?? agentOptions.agent_teams === true,
     work_in: workIn,
     folder,
     switch_branch: input.switch_branch ?? true,
+    agent_options: agentOptions,
   };
 }
 
@@ -834,7 +840,8 @@ export class WorkspaceService {
 
   /**
    * Creates a task. `by` is the person of this device, or the agent of a session for a subtask
-   * (add-task-loop): the merge then accepts its assignee only with the project switch on.
+   * (add-task-loop). Only a person starts a session (openspec agent-session-link): a task of an
+   * agent never gets an assignee, a session host or session options.
    */
   createTask(
     input: CreateTaskInput,
@@ -860,6 +867,7 @@ export class WorkspaceService {
       const parent = input.parent ? this.#resolveTask(input.parent).id : null;
       const dependsOn = (input.depends_on ?? []).map((ref) => this.#resolveTask(ref).id);
       const id = newId(this.#clock);
+      const person = isHuman(by);
       const result = await this.#writeTaskEvent(
         id,
         "task.created",
@@ -868,14 +876,14 @@ export class WorkspaceService {
           project: input.project,
           title: input.title,
           first_message: input.first_message,
-          assignee: input.assignee ?? null,
+          assignee: person ? (input.assignee ?? null) : null,
           parent,
           depends_on: dependsOn,
           test_server: input.test_server ?? null,
           credentials: input.credentials ?? [],
           links: input.links ?? [],
-          ...(input.session_host ? { session_host: input.session_host } : {}),
-          ...(input.session_options
+          ...(person && input.session_host ? { session_host: input.session_host } : {}),
+          ...(person && input.session_options
             ? { session_options: sessionOptionsOf(input.session_options) }
             : {}),
         },
@@ -908,19 +916,54 @@ export class WorkspaceService {
     });
   }
 
-  assignTask(
+  /**
+   * Start session (openspec agent-session-link): the person event `task.assigned`. The device of
+   * the agent claims the task; a running session of the task stops first (`replaced`).
+   */
+  startSession(
     ref: string,
-    assignee: string,
-    sessionHost?: "tmux" | "orca",
-    sessionOptions?: SessionOptionsInput,
+    input: {
+      assignee: string;
+      session_host?: "tmux" | "orca" | undefined;
+      session_options?: SessionOptionsInput | undefined;
+    },
   ): Promise<WriteResult & { task: TaskView }> {
     return this.#queue.add(async () => {
       const task = this.#resolveTask(ref);
       const result = await this.#writeTaskEvent(task.id, "task.assigned", {
-        assignee,
-        ...(sessionHost ? { session_host: sessionHost } : {}),
-        ...(sessionOptions ? { session_options: sessionOptionsOf(sessionOptions) } : {}),
+        assignee: input.assignee,
+        ...(input.session_host ? { session_host: input.session_host } : {}),
+        ...(input.session_options
+          ? { session_options: sessionOptionsOf(input.session_options) }
+          : {}),
       });
+      return { ...result, task: this.#task(task.id) };
+    });
+  }
+
+  /**
+   * Resume session (openspec agent-session-link): the person event `session.resume_requested`.
+   * The owner device resumes the session. Only the current session of the task can resume: an
+   * unknown session gives 404, an older session 409.
+   */
+  resumeSession(ref: string, session: string): Promise<WriteResult & { task: TaskView }> {
+    return this.#queue.add(async () => {
+      const task = this.#resolveTask(ref);
+      const label = task.key ?? task.id;
+      if (task.session?.session !== session) {
+        const known = this.#engine!.eventRows(task.id).some(
+          (row) =>
+            row.type === "session.started" &&
+            (row.event as { data?: { session?: string } }).data?.session === session,
+        );
+        if (!known) throw notFound(`Session ${session} of ${label}`);
+        throw new ServiceError(
+          "conflict",
+          `The session ${session} is not the current session of ${label}. Resume the current session, or start a new session.`,
+          { task: task.id, session, current: task.session?.session ?? null },
+        );
+      }
+      const result = await this.#writeTaskEvent(task.id, "session.resume_requested", { session });
       return { ...result, task: this.#task(task.id) };
     });
   }
@@ -936,7 +979,7 @@ export class WorkspaceService {
       if (session?.state !== "running") {
         throw new ServiceError(
           "conflict",
-          `No session runs for ${task.key ?? task.id}. Assign the task to start a session.`,
+          `No session runs for ${task.key ?? task.id}. Start a session first.`,
           { task: task.id },
         );
       }

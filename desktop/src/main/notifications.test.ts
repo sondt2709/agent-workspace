@@ -333,7 +333,40 @@ describe("NotificationCenter", () => {
   });
 });
 
-describe("Assign task notifications (queue-and-assign)", () => {
+describe("Session stopped notifications (agent-session-link)", () => {
+  const ended = (reason: string, state = "ended") => ({
+    session: "01a20400-0000-7001-8000-0000000000a2",
+    device: "macbook-pro",
+    host: "tmux",
+    state,
+    reason,
+  });
+
+  it("gives Session stopped with the cause for a crash or a device restart", () => {
+    const crashed = taskNotifications("w", task({ key: "AW-3", session: ended("crashed") }));
+    expect(crashed.map((s) => [s.id, s.title])).toEqual([
+      [
+        "session_stopped:t1:01a20400-0000-7001-8000-0000000000a2",
+        "AW-3 · Session stopped: the agent exited",
+      ],
+    ]);
+    const restart = taskNotifications("w", task({ key: "AW-3", session: ended("device_restart") }));
+    expect(restart[0]?.title).toBe("AW-3 · Session stopped: the device restarted");
+  });
+
+  it("gives none for a stop by a person, a done or replaced session, or a running one", () => {
+    for (const session of [
+      ended("stopped"),
+      ended("replaced"),
+      ended("done"),
+      ended("", "running"),
+    ]) {
+      expect(taskNotifications("w", task({ session }))).toEqual([]);
+    }
+  });
+});
+
+describe("Start a session notifications (queue-and-assign, agent-session-link)", () => {
   const agentTask = {
     task: "t5",
     key: "AW-5",
@@ -354,7 +387,7 @@ describe("Assign task notifications (queue-and-assign)", () => {
       {
         id: "assign:t5",
         groupId: "t5",
-        title: "AW-5 · Assign task",
+        title: "AW-5 · Start a session",
         body: "Write the tests",
         actions: [],
         hasReply: false,
@@ -371,7 +404,7 @@ describe("Assign task notifications (queue-and-assign)", () => {
     center.update([{ ws: "w", tasks: [], unassigned: [] }]);
     center.update([{ ws: "w", tasks: [], unassigned: [agentTask, personTask] }]);
     center.update([{ ws: "w", tasks: [], unassigned: [agentTask, personTask] }]);
-    expect(shown.map((s) => s.spec.title)).toEqual(["AW-5 · Assign task"]);
+    expect(shown.map((s) => s.spec.title)).toEqual(["AW-5 · Start a session"]);
     shown[0]!.handlers.click();
     expect(open).toHaveBeenCalledWith({ ws: "w", task: "t5" });
     center.update([{ ws: "w", tasks: [], unassigned: [personTask] }]);

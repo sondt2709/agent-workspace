@@ -1,12 +1,37 @@
 // The inbox and source routes of the local API (openspec inbox-mattermost, spec local-api "Inbox
 // routes"): the request and reply schemas, and the client. awd checks each request with these
 // schemas and generates contracts/openapi.yaml from them. Each route is a person route.
+// This file must not load @aw/schema or ./schemas.ts at run time: the desktop renderer reads it,
+// and those modules have Node code (a type import is fine). The schemas below copy the rules of
+// @aw/schema (common.ts).
 import type { NoProjectInbox, ProjectInbox } from "@aw/schema";
 import { z } from "zod";
 import { inboxPlan } from "./inbox-plan.ts";
 import type { AwClient } from "./index.ts";
 
 const selector = z.string().min(1).max(128);
+/** `agent@device`: the rule of `agentRef` of @aw/schema. */
+const agentRef = z
+  .string()
+  .max(127)
+  .regex(/^[a-z][a-z0-9-]*@[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <name>@<device>");
+/** The session options of "Start a session now": the rules of `sessionOptionsBody` of schemas.ts. */
+const sessionOptionsBody = z.object({
+  permission_mode: z.enum(["default", "accept_edits", "skip"]).nullable().optional(),
+  agent_teams: z.boolean().optional(),
+  work_in: z.enum(["worktree", "checkout", "folder"]).optional(),
+  folder: z.string().max(4096).regex(/^\//, "Use an absolute path").nullable().optional(),
+  switch_branch: z.boolean().optional(),
+  agent_options: z
+    .record(
+      z
+        .string()
+        .regex(/^[a-z][a-z0-9_]*$/)
+        .max(64),
+      z.union([z.string().max(200), z.boolean()]),
+    )
+    .optional(),
+});
 const slug = z
   .string()
   .max(63)
@@ -55,6 +80,7 @@ export const cardParams = inboxParams.extend({
   card: selector.describe("The card id or an id prefix of 8+ characters"),
 });
 export const sourceParams = inboxParams.extend({ source: entry });
+export const topicParams = sourceParams.extend({ topic: entry });
 export const cardListQuery = z.object({
   state: z.enum(["open", "done", "all"]).optional(),
   unread: z.enum(["true", "false"]).optional(),
@@ -76,10 +102,19 @@ export const cardTaskBody = z
     project: slug.describe("Required: a task always has a project"),
     title: z.string().min(1).max(500),
     first_message: z.string().min(1).max(60000),
-    assignee: z.string().min(1).max(127).nullable().optional(),
+    assignee: agentRef
+      .nullable()
+      .optional()
+      .describe('"Start a session now": the agent and the device, for example claude@macbook-pro'),
+    session_host: z.enum(["tmux", "orca"]).optional(),
+    session_options: sessionOptionsBody.optional(),
   })
   .strict();
 export const runBody = z.object({ source: entry.optional() }).strict();
+/** "Resume session" of a topic whose Inbox session stopped by itself (openspec agent-session-link). */
+export const topicResumeReply = z
+  .looseObject({ request: z.string().describe("The request id of inbox.session_requested") })
+  .meta({ id: "TopicResumeReply" });
 export const sourceBody = z
   .object({
     name: z.string().min(1).max(200),
@@ -109,7 +144,10 @@ export const sourceBody = z
         from: z.string().nullable().optional(),
         to: z.string().nullable().optional(),
         instruction: z.string().max(8000).optional(),
-        paused: z.boolean().optional(),
+        paused: z
+          .boolean()
+          .optional()
+          .describe("Older field: awd writes false. Use the triage session request to stop."),
       })
       .optional(),
     removed: z.boolean().optional(),
@@ -233,7 +271,7 @@ export const sourceStatus = z
         waiting: z.number(),
         triage: z.string(),
         error: z.string().nullable(),
-        /** The state of the session of each topic (openspec inbox-topics). */
+        /** The state of the session of each topic (openspec inbox-topics, agent-session-link). */
         sessions: z
           .array(
             z.looseObject({
@@ -241,6 +279,10 @@ export const sourceStatus = z
               state: z.string(),
               waiting: z.number(),
               last_batch_at: z.string().nullable(),
+              /** The cause of a `crashed` session; absent from an older awd. */
+              cause: z.string().nullable().optional(),
+              agent_ref: z.record(z.string(), z.string()).nullable().optional(),
+              host_ref: z.record(z.string(), z.string()).nullable().optional(),
             }),
           )
           .optional(),
@@ -359,6 +401,16 @@ export class InboxClient {
       `${this.#base(ws)}/inbox/cards/${encode(card)}/task`,
       cardTaskReply,
       { body },
+    );
+  /**
+   * Resumes the Inbox session of a topic that stopped by itself: `inbox.session_requested`
+   * (openspec agent-session-link). The collecting device acts on it.
+   */
+  resumeTopic = (ws: string, source: string, topic: string) =>
+    this.#client.request<z.infer<typeof topicResumeReply>>(
+      "POST",
+      `${this.#base(ws)}/inbox/sources/${encode(source)}/topics/${encode(topic)}/resume`,
+      topicResumeReply,
     );
   run = (ws: string, source?: string) =>
     this.#client.request<z.infer<typeof okReply>>("POST", `${this.#base(ws)}/inbox/run`, okReply, {

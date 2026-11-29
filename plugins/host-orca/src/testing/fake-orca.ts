@@ -10,6 +10,10 @@
 //   fail-next-close-all  the next `terminal close --worktree` fails with `runtime_unavailable`
 //   fail-next-send   the next `terminal send` sends the text, then fails with `transport_timeout`
 //                    and a request id (a reply that was lost)
+//   agents-hidden    `agent list` lists no agent (the agent did not report to Orca yet)
+//   agent-clear      the next `agent list` gives each agent a new Orca session id (as `/clear`)
+// `agent list` lists the agent of each live terminal whose program has "claude" in its arguments,
+// with the keys of the replies of Orca 1.4.268 (fixtures/orca-1.4.268/).
 // FAKE_ORCA_VERSION sets the version (default 1.4.257).
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -37,6 +41,11 @@ interface Terminal {
   pid: number;
   incarnationId: string;
   closed: boolean;
+  /** The tab and the leaf of the terminal (the pane key of `agent list`). */
+  tabId?: string;
+  leafId?: string;
+  /** The Orca session id of the agent, after the first `agent list` that lists it. */
+  orcaSession?: string;
 }
 interface Request {
   key: string;
@@ -187,6 +196,8 @@ function openTerminal(worktree: Worktree, title: string, command: string): Termi
     pid: Number(pid),
     incarnationId: randomUUID(),
     closed: false,
+    tabId: randomUUID(),
+    leafId: randomUUID(),
   };
   state.terminals.push(terminal);
   return terminal;
@@ -215,8 +226,15 @@ function paneState(t: Terminal): { live: boolean; exitCause?: Record<string, unk
   return { live: false, exitCause: { kind: "exited", exitCode: Number(status) } };
 }
 
+/** True when the program of the terminal is an agent that Orca knows (as `terminal send`). */
+function runsClaude(t: Terminal): boolean {
+  const args = spawnSync("ps", ["-o", "args=", "-p", String(t.pid)], { encoding: "utf8" }).stdout;
+  return /claude/.test(args ?? "");
+}
+
 function terminalRow(t: Terminal) {
   const s = paneState(t);
+  const agent = s.live && runsClaude(t) && !existsSync(join(stateDir, "agents-hidden"));
   const w = state.worktrees.find((x) => x.id === t.worktreeId);
   return {
     handle: t.handle,
@@ -226,6 +244,9 @@ function terminalRow(t: Terminal) {
     worktreeId: t.worktreeId,
     worktreePath: w?.path ?? "",
     branch: w ? `refs/heads/${w.branch}` : "",
+    tabId: t.tabId,
+    leafId: t.leafId,
+    ...(agent ? { agentIdentity: "claude" } : {}),
     title: t.title,
     connected: s.live,
     writable: s.live,
@@ -400,6 +421,37 @@ switch (command) {
       .filter((t) => selector === undefined || `id:${t.worktreeId}` === selector)
       .map(terminalRow);
     ok({ terminals: rows, totalCount: rows.length, truncated: false });
+    break;
+  }
+  case "agent list": {
+    const selector = option(argv, "--worktree");
+    const clear = join(stateDir, "agent-clear");
+    const rotate = existsSync(clear);
+    if (rotate) rmSync(clear);
+    const hidden = existsSync(join(stateDir, "agents-hidden"));
+    const agents = state.terminals
+      .filter((t) => !hidden && !t.closed && paneState(t).live && runsClaude(t))
+      .filter((t) => selector === undefined || `id:${t.worktreeId}` === selector)
+      .map((t) => {
+        if (rotate || !t.orcaSession) t.orcaSession = randomUUID();
+        const w = state.worktrees.find((x) => x.id === t.worktreeId);
+        return {
+          agent: "claude",
+          hostId: "local",
+          kind: "terminal",
+          lastAssistantMessage: "",
+          orcaSessionId: t.orcaSession,
+          paneKey: `${t.tabId}:${t.leafId}`,
+          repo: state.repos.find((r) => r.id === w?.repoId)?.displayName ?? "",
+          state: "working",
+          title: t.title,
+          updatedAt: new Date().toISOString(),
+          workspace: w?.displayName ?? "",
+          worktreeId: t.worktreeId,
+        };
+      });
+    save(state);
+    ok({ agents });
     break;
   }
   case "terminal show": {

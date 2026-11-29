@@ -113,8 +113,27 @@
         "slug": "pixel-9"
       }
     ],
-    "issues": [],
-    "last_hlc": "2026-11-25T09:06:00.000Z#0000",
+    "issues": [
+      {
+        "code": "ignored",
+        "event": "01a20500-0000-7002-8000-00000000000d",
+        "line": 1,
+        "message": "session.linked of macbook-pro not applied: not_owner",
+        "path": "tasks/01a20500-0000-7001-8000-000000000001/log/macbook-pro.jsonl",
+        "reason": "not_owner",
+        "task": "01a20500-0000-7001-8000-000000000001"
+      },
+      {
+        "code": "ignored",
+        "event": "01a20500-0000-7002-8000-00000000000c",
+        "line": 12,
+        "message": "session.resume_requested of ubuntu-01 not applied: not_human",
+        "path": "tasks/01a20500-0000-7001-8000-000000000001/log/ubuntu-01.jsonl",
+        "reason": "not_human",
+        "task": "01a20500-0000-7001-8000-000000000001"
+      }
+    ],
+    "last_hlc": "2026-11-25T09:10:00.000Z#0000",
     "projects": [
       {
         "added_at": null,
@@ -276,11 +295,13 @@
         "released_epoch": null,
         "result": null,
         "session": {
+          "agent_ref": null,
           "agent_teams": null,
           "branch": "aw/AW-7",
           "cwd": "~/code/billing-api/.worktrees/aw-01a2038e-7f00-70eb-b429-fa86d481c263",
           "device": "ubuntu-01",
           "host": "tmux",
+          "host_ref": null,
           "name": null,
           "permission_mode": null,
           "pid": 41250,
@@ -318,16 +339,17 @@
         "created_key": "AW-40",
         "credentials": [],
         "depends_on": [],
-        "event_count": 8,
+        "event_count": 13,
         "first_message": "/opsx:explore Task AW-40",
         "gates": [],
         "id": "01a20500-0000-7001-8000-000000000001",
         "includes": {
-          "ubuntu-01": 8
+          "macbook-pro": 1,
+          "ubuntu-01": 12
         },
         "key": "AW-40",
         "key_state": "ok",
-        "last_hlc": "2026-11-25T09:06:00.000Z#0000",
+        "last_hlc": "2026-11-25T09:10:00.000Z#0000",
         "learned": false,
         "links": [],
         "moving_to": null,
@@ -350,11 +372,18 @@
         "released_epoch": null,
         "result": null,
         "session": {
+          "agent_ref": {
+            "name": "AW-40",
+            "session_id": "01a20500-0000-7003-8000-000000000001"
+          },
           "agent_teams": null,
           "branch": "aw/AW-40",
           "cwd": "/work/billing-api",
           "device": "ubuntu-01",
           "host": "tmux",
+          "host_ref": {
+            "orca_session": "7d1c0b2e-5f4a-4b8e-9c3d-2a1f0e9d8c7b"
+          },
           "name": "AW-40",
           "permission_mode": null,
           "pid": 5151,

@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Date | 2026-11-25 |
-| Status | Accepted by the product owner |
+| Status | Accepted by the product owner. Changed by `2026-11-29-agent-session-link.md`: item 4 (the nudge) and consequence 2 are removed; item 6 also has `agent_ref` and `host_ref`. |
 | Replaces | "Stop writes each agent reply" in Activity: `../phase-1.md` 9.6 item 4 and the hook table, `../architecture.md` 4.5 item 5, `../workflow.md` 4.1 |
 | Related | Principles 4, 7 and 8, `../design.md` 8.6, openspec change `agent-pushes-updates` |
 

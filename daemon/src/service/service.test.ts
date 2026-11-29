@@ -127,7 +127,7 @@ describe("workspace start and watcher", () => {
         first_message: `m${i}`,
       });
     }
-    await d.client.assignTask("-", "AW-2", "claude@ubuntu-01");
+    await d.client.startSession("-", "AW-2", { assignee: "claude@ubuntu-01" });
     await d.restart();
     const service = d.server.daemon.workspace();
     const expected = new WorkspaceIndex(":memory:");

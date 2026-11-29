@@ -132,7 +132,6 @@ export async function startSessionDaemon(
     versionNeeds?: string;
     /** The first `new-window` of tmux fails. */
     tmuxFailsOnce?: boolean;
-    startRetryMs?: number;
     prepareRetryMs?: number;
     /** The wait before a host notice: Orca does not answer, or no SessionStart in Orca. */
     hostNoticeMs?: number;
@@ -195,7 +194,6 @@ export async function startSessionDaemon(
     ...(options.permissionTimeoutMs === undefined
       ? {}
       : { permissionTimeoutMs: options.permissionTimeoutMs }),
-    ...(options.startRetryMs === undefined ? {} : { startRetryMs: options.startRetryMs }),
     ...(options.prepareRetryMs === undefined ? {} : { prepareRetryMs: options.prepareRetryMs }),
     ...(options.hostNoticeMs === undefined ? {} : { hostNoticeMs: options.hostNoticeMs }),
     ...(options.openSource ? { openSource: options.openSource } : {}),

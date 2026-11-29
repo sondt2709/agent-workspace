@@ -10,6 +10,7 @@
 //   it has `@AwOptional` (the reader refuses a JSON null, like zod) and
 //   `@EncodeDefault(EncodeDefault.Mode.NEVER)` (a writer leaves out the key, it never writes null).
 // - `anyOf [X, null]` and `type: [X, "null"]` are nullable. An enum is a `String` with a check.
+// - An `anyOf` of plain values (string, boolean, number) is a `JsonElement`.
 // - `integer` is `Long`, `number` is `Double`, a `number` const is `Int`.
 // - An object with `propertyNames` or a typed `additionalProperties` is a `Map<String, V>`. An
 //   object with no properties and an empty `additionalProperties` is a `JsonObject`.
@@ -140,6 +141,9 @@ function isNull(schema: unknown): boolean {
   return (schema as Schema | undefined)?.type === "null";
 }
 
+const PRIMITIVES = new Set(["string", "boolean", "number", "integer"]);
+const PRIMITIVE_UNION = "x-primitive-union";
+
 /** Removes the null branch of a nullable schema. */
 function unwrap(schema: Schema): { schema: Schema; nullable: boolean } {
   const anyOf = schema.anyOf as Schema[] | undefined;
@@ -152,6 +156,10 @@ function unwrap(schema: Schema): { schema: Schema; nullable: boolean } {
       schema: { ...rest, type: (type as string[]).find((t) => t !== "null") },
       nullable: true,
     };
+  }
+  // A union of plain values, for example `string | boolean` (an agent option value): a JsonElement.
+  if (anyOf && anyOf.every((s) => PRIMITIVES.has(s.type as string))) {
+    return { schema: { type: PRIMITIVE_UNION }, nullable: false };
   }
   if (anyOf) throw new Error(`Unsupported anyOf: ${JSON.stringify(schema)}`);
   return { schema, nullable: false };
@@ -173,7 +181,8 @@ class ClassWriter {
     const { schema, nullable } = unwrap(raw);
     const type = schema.type;
     let kotlin: string;
-    if (type === "string") kotlin = "String";
+    if (type === PRIMITIVE_UNION) kotlin = "JsonElement";
+    else if (type === "string") kotlin = "String";
     else if (type === "boolean") kotlin = "Boolean";
     else if (type === "integer") kotlin = "Long";
     else if (type === "number") kotlin = schema.const === undefined ? "Double" : "Int";

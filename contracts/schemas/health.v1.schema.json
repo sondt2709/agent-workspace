@@ -252,7 +252,10 @@
                 "maxLength": 63,
                 "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
               },
-              "state": { "type": "string", "enum": ["running", "waiting", "paused", "stopped"] },
+              "state": {
+                "type": "string",
+                "enum": ["running", "waiting", "paused", "stopped", "crashed"]
+              },
               "waiting": {
                 "default": 0,
                 "type": "integer",
@@ -269,6 +272,51 @@
                   },
                   { "type": "null" }
                 ]
+              },
+              "cause": {
+                "default": null,
+                "anyOf": [{ "type": "string", "maxLength": 500 }, { "type": "null" }]
+              },
+              "request": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "agent_ref": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    },
+                    "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 500 }
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "host_ref": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    },
+                    "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 500 }
+                  },
+                  { "type": "null" }
+                ]
               }
             },
             "required": ["topic", "state"],
@@ -278,6 +326,91 @@
       },
       "required": ["source", "triage"],
       "additionalProperties": {}
+    },
+    "agents": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "maxLength": 63, "pattern": "^[a-z][a-z0-9-]*$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "options": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*$" },
+                "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "kind": { "type": "string", "enum": ["boolean", "choice"] },
+                "choices": {
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": { "type": "string", "minLength": 1, "maxLength": 200 },
+                      "label": { "type": "string", "minLength": 1, "maxLength": 100 }
+                    },
+                    "required": ["value", "label"],
+                    "additionalProperties": {}
+                  }
+                },
+                "default": {
+                  "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "boolean" }]
+                }
+              },
+              "required": ["key", "label", "kind", "default"],
+              "additionalProperties": {}
+            }
+          },
+          "link": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*$" },
+                "label": { "type": "string", "minLength": 1, "maxLength": 100 }
+              },
+              "required": ["key", "label"],
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": ["name", "label"],
+        "additionalProperties": {}
+      }
+    },
+    "hosts": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "maxLength": 63, "pattern": "^[a-z][a-z0-9-]*$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "link": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*$" },
+                "label": { "type": "string", "minLength": 1, "maxLength": 100 }
+              },
+              "required": ["key", "label"],
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": ["name", "label"],
+        "additionalProperties": {}
+      }
     }
   },
   "required": ["kind", "schema", "device", "updated", "boot_time", "disk"],

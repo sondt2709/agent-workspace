@@ -58,6 +58,78 @@ describe("isTrustedSender", () => {
   });
 });
 
+describe("dispatchCall: agent sessions (openspec agent-session-link)", () => {
+  const options = {
+    permission_mode: "skip",
+    work_in: "worktree",
+    folder: null,
+    switch_branch: true,
+    agent_options: { model: "sonnet", agent_teams: true },
+  } as const;
+
+  it("starts a session with the assignee, the host and the options", async () => {
+    const startSession = vi.fn(() => Promise.resolve({ applied: true }));
+    const result = await dispatchCall(
+      {
+        method: "startSession",
+        args: {
+          ws: "acme",
+          task: "AW-2",
+          assignee: "claude@macbook-pro",
+          session_host: "orca",
+          session_options: options,
+        },
+      },
+      deps({ startSession } as never),
+    );
+    expect(result.ok).toBe(true);
+    expect(startSession).toHaveBeenCalledWith("acme", "AW-2", {
+      assignee: "claude@macbook-pro",
+      session_host: "orca",
+      session_options: options,
+    });
+  });
+
+  it("resumes the named session, and reads the last choices of a project", async () => {
+    const resumeSession = vi.fn(() => Promise.resolve({ applied: true }));
+    const sessionChoices = vi.fn(() => Promise.resolve({ start: true }));
+    const session = "0193a000-0000-7000-8000-000000000001";
+    await dispatchCall(
+      { method: "resumeSession", args: { ws: "acme", task: "AW-2", session } },
+      deps({ resumeSession } as never),
+    );
+    expect(resumeSession).toHaveBeenCalledWith("acme", "AW-2", session);
+    await dispatchCall(
+      { method: "sessionChoices", args: { ws: "acme", project: "billing-api" } },
+      deps({ sessionChoices } as never),
+    );
+    expect(sessionChoices).toHaveBeenCalledWith("acme", "billing-api");
+  });
+
+  it("asks the collecting device to start, resume or stop the triage session", async () => {
+    const requestSession = vi.fn(() => Promise.resolve({ request: "r1" }));
+    const result = await dispatchCall(
+      { method: "triageSession", args: { ws: "acme", source: "mattermost", action: "resume" } },
+      deps({}, { inbox: { requestSession } }),
+    );
+    expect(result).toEqual({ ok: true, value: { request: "r1" } });
+    expect(requestSession).toHaveBeenCalledWith("acme", "mattermost", "resume");
+    const bad = await dispatchCall(
+      { method: "triageSession", args: { ws: "acme", source: "mattermost", action: "pause" } },
+      deps({}, { inbox: { requestSession } }),
+    );
+    expect(bad.ok).toBe(false);
+  });
+
+  it("has no assignTask call any more", async () => {
+    const result = await dispatchCall(
+      { method: "assignTask", args: { ws: "acme", task: "AW-2", assignee: "claude@macbook-pro" } },
+      deps(),
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  });
+});
+
 describe("dispatchCall", () => {
   it("passes a reply of a card to the inbox client, in the thread by default", async () => {
     const reply = vi.fn(() => Promise.resolve({ reply: "r1", card: {} }));

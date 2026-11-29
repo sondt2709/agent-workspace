@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Date | 2026-11-23 |
-| Status | Accepted by the product owner |
+| Status | Accepted by the product owner. Changed by `2026-11-29-agent-session-link.md`: item 3 "Assign to another device…" is now "Start new session…". |
 | Replaces | The failover of `2026-11-22-device-sync.md` (device roles item 3), the default "Queued tasks move to the next device after 10 min offline" of `2026-11-22-approved-defaults.md`, the gate "Continue on another device", the event `task.moved` and the failover by claim of the merge-index review |
 | Related | `2026-11-22-task-model.md` §5.1 and §5.5, `../workflow.md` 4.2 and 5, `../architecture.md` 4.3.4 |
 

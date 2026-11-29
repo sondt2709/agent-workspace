@@ -320,7 +320,10 @@ export const sessionOptionsBody = z
       .describe(
         "default, accept_edits or skip (no gate for each command); null: the project default",
       ),
-    agent_teams: z.boolean().optional().describe("Turn on Claude Code agent teams"),
+    agent_teams: z
+      .boolean()
+      .optional()
+      .describe("Older field: use agent_options.agent_teams (openspec agent-session-link)"),
     work_in: workIn.optional().describe("worktree (default), checkout or folder"),
     folder: absolutePath
       .nullable()
@@ -332,8 +335,48 @@ export const sessionOptionsBody = z
       .describe(
         "With work_in checkout: true (default) checks out aw/<key>; false keeps the branch",
       ),
+    agent_options: z
+      .record(
+        z
+          .string()
+          .regex(/^[a-z][a-z0-9_]*$/)
+          .max(64),
+        z.union([z.string().max(200), z.boolean()]),
+      )
+      .optional()
+      .describe("The options of the agent plugin by the keys of its description"),
   })
   .meta({ id: "SessionOptionsInput" });
+
+export const startSessionBody = z
+  .object({
+    assignee: agentRef.describe("The agent and the device, for example claude@macbook-pro"),
+    session_host: z.enum(["tmux", "orca"]).optional(),
+    session_options: sessionOptionsBody.optional(),
+  })
+  .meta({ id: "StartSessionInput" });
+
+export const resumeSessionBody = z
+  .object({ session: z.uuid().describe("The current session of the task") })
+  .meta({ id: "ResumeSessionInput" });
+
+export const sessionChoicesReply = z
+  .looseObject({
+    start: z.boolean(),
+    agent: z.string().nullable(),
+    device: z.string().nullable(),
+    session_host: z.string().nullable(),
+    session_options: z.looseObject({
+      permission_mode: permissionMode.nullable(),
+      work_in: workIn,
+      folder: z.string().nullable(),
+      switch_branch: z.boolean(),
+      agent_options: z.record(z.string(), z.union([z.string(), z.boolean()])),
+    }),
+    test_server: z.string().nullable(),
+    credentials: z.array(z.string()),
+  })
+  .meta({ id: "SessionChoices" });
 
 export const createTaskBody = z.object({
   project: projectSlug,
@@ -355,14 +398,6 @@ export const editTaskBody = z.object({
   title: z.string().min(1).max(500).optional(),
   first_message: z.string().optional(),
   priority: z.string().min(1).optional(),
-});
-
-export const assignBody = z.object({
-  assignee: agentRef,
-  session_host: sessionHost
-    .optional()
-    .describe("The session host of the new session: tmux (default) or orca."),
-  session_options: sessionOptionsBody.optional(),
 });
 
 /** `aw task archive [--stop]` (openspec task-actions). The client sends `{}` with no stop. */

@@ -110,18 +110,18 @@ class PhoneActionsTest {
                 assertEquals("Add a rate limit", task.title)
                 assertEquals("Add a rate limit\n\nPer client.", task.firstMessage)
                 assertEquals("backlog", task.stage)
-                assertTrue(ScreenStates.needsAssign(task))
+                assertEquals(SessionCard.None, AgentSessionView.card(task))
                 assertEquals(
-                    "Needs you: Assign task",
+                    "Needs you: Start a session",
                     ScreenStates.inbox(snapshot).single { it.id == done.task }.reason,
                 )
 
-                // Assign from the Assign card: a human task.assigned.
+                // "Start session" of the card: a human task.assigned.
                 ws.clock.time += 1_000
-                assertIs<ActionResult.Done>(actions.assign(done.task, "claude@ubuntu-01"))
+                val start = SessionStart("claude@ubuntu-01", null, SessionOptionsDraft())
+                assertIs<ActionResult.Done>(actions.startSession(done.task, start))
                 ws.refresh()
                 assertEquals("claude@ubuntu-01", model.reload().task(done.task)!!.assignee)
-                assertIs<ActionResult.Refused>(actions.assign(done.task, "not an agent"))
             }
         }
 
@@ -162,7 +162,7 @@ class PhoneActionsTest {
                 ws.refresh()
                 model.reload()
                 assertEquals(
-                    ActionResult.Refused("No session runs for this task. Assign it to start one."),
+                    ActionResult.Refused("No session runs for this task. Start a session first."),
                     actions.sendMessage(created.task, "Hello"),
                 )
             }

@@ -236,7 +236,7 @@ describe("WorkspaceSwitcher", () => {
 describe("ProjectSettingsPage", () => {
   const route = { route: "/w/:ws/p/:project/settings", url: "/w/ws-1/p/billing-api/settings" };
 
-  it("saves the device order, the main repository and the subtask switch", async () => {
+  it("saves the device order and the main repository, with no subtask switch", async () => {
     const call = installBridge({
       bindings: () => BINDINGS,
       devices: () => [],
@@ -248,7 +248,8 @@ describe("ProjectSettingsPage", () => {
       screen.getByLabelText("Main repository"),
       "https://github.com/example/billing-api",
     );
-    await userEvent.click(screen.getByLabelText("Assign new subtasks to the default device"));
+    // A subtask waits for a person start (openspec agent-session-link): the switch is gone.
+    expect(screen.queryByLabelText("Assign new subtasks to the default device")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(argsOf(call, "editProject")).toHaveLength(1));
     expect(argsOf(call, "editProject")[0]).toEqual({
@@ -261,7 +262,6 @@ describe("ProjectSettingsPage", () => {
         main_repo: "https://github.com/example/billing-api",
         links: ["https://github.com/example/billing-api"],
         test_servers: ["k3d"],
-        switches: { assign_new_subtasks_to_default_device: true },
         // The project has no permission_mode: the product default skip (polish-skip-default).
         permission_mode: "skip",
       },

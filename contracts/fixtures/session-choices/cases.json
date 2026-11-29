@@ -1,0 +1,1022 @@
+{
+  "description": "The last session choices of a project (openspec agent-session-link, spec agent-session-control \"Last session choices of a project\"). awd (shared/client lastSessionChoices) and the phone (android/control LastSessionChoices) run the same cases. The input has the project devices, the agent and host names of the health of each device (a device with no health is absent), the test servers, the credential names, and the task.created and task.assigned events of the project in any order. Only events by human@<device> count. The newest is the greatest HLC. start, test_server and credentials come from the newest person task.created; agent, device, session_host and session_options come from the newest person task.created with an assignee or person task.assigned. With no event with an assignee, the agent fields are the defaults: the first device of the project, its first agent and its first host, and session_options {permission_mode: skip, work_in: worktree, folder: null, switch_branch: true, agent_options: {}}. From an event, session_options always has the 5 keys, and a missing key gets: permission_mode null (Project default), work_in worktree, folder null, switch_branch true, agent_options {} (an older agent_teams: true becomes agent_options.agent_teams). A device that is not in the project, an agent that the device does not report and a host that the device does not report fall back to the first one; a device with no health uses the agents and hosts of the first device of the project that has health. When no device of the project has health, the agent and the host of the event stay as they are, and with no event they are null. Synthetic data, written by hand on 2026-11-29.",
+  "cases": [
+    {
+      "name": "no-events",
+      "description": "A project with no task of a person: the defaults (the first device, its first agent and host, skip permissions, a worktree).",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": []
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "skip",
+          "work_in": "worktree",
+          "folder": null,
+          "switch_branch": true,
+          "agent_options": {}
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "last-create-with-start",
+      "description": "The newest person task.created with an assignee gives each choice.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@ubuntu-01",
+              "session_host": "tmux"
+            }
+          },
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:02:00.000Z#0000",
+            "dev": "pixel-9",
+            "by": "human@pixel-9",
+            "data": {
+              "key": "AW-2",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@macbook-pro",
+              "session_host": "orca",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              },
+              "test_server": "staging-1",
+              "credentials": ["staging-db"]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "orca",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": "staging-1",
+        "credentials": ["staging-db"]
+      }
+    },
+    {
+      "name": "do-not-start",
+      "description": "The newest person task.created has no assignee: start is false, and the agent fields come from the newest event with an assignee.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.assigned",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "assignee": "claude@ubuntu-01",
+              "session_host": "tmux",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          },
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:02:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-2",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "test_server": "staging-1",
+              "credentials": ["github-token"]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": false,
+        "agent": "claude",
+        "device": "ubuntu-01",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": "staging-1",
+        "credentials": ["github-token"]
+      }
+    },
+    {
+      "name": "assign-newer-than-create",
+      "description": "A person task.assigned (Start session) newer than the newest task.created gives the agent fields; start, the test server and the credentials come from the task.created.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@macbook-pro",
+              "session_host": "tmux",
+              "credentials": []
+            }
+          },
+          {
+            "type": "task.assigned",
+            "hlc": "2026-11-29T10:02:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "assignee": "claude@macbook-pro",
+              "session_host": "orca",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "orca",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "agent-events-ignored",
+      "description": "Events of an agent or of aw@<device> never count.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@ubuntu-01",
+              "session_host": "tmux",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          },
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:02:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "claude@ubuntu-01",
+            "data": {
+              "key": "AW-2",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "test_server": "staging-1",
+              "credentials": ["staging-db"]
+            }
+          },
+          {
+            "type": "task.assigned",
+            "hlc": "2026-11-29T10:03:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "aw@ubuntu-01",
+            "data": {
+              "assignee": "claude@macbook-pro",
+              "session_host": "orca",
+              "session_options": {
+                "permission_mode": "skip",
+                "work_in": "worktree",
+                "folder": null,
+                "switch_branch": true,
+                "agent_options": {}
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "ubuntu-01",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "device-left-project",
+      "description": "A device that is not in the project any more: the first device of the project, and its first host.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@mac-mini-lab",
+              "session_host": "orca",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "host-not-on-device",
+      "description": "A host that the device does not report: the first host of the device.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@ubuntu-01",
+              "session_host": "orca",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "ubuntu-01",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "agent-not-reported",
+      "description": "An agent that the device does not report: the first agent of the device.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "codex@macbook-pro",
+              "session_host": "tmux",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "gone-test-server-and-credential",
+      "description": "A test server or a credential that does not exist any more is dropped.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@macbook-pro",
+              "session_host": "tmux",
+              "test_server": "staging-old",
+              "credentials": ["staging-db", "old-token"]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "skip",
+          "work_in": "worktree",
+          "folder": null,
+          "switch_branch": true,
+          "agent_options": {}
+        },
+        "test_server": null,
+        "credentials": ["staging-db"]
+      }
+    },
+    {
+      "name": "project-default-mode",
+      "description": "permission_mode null (Project default) stays null.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@macbook-pro",
+              "session_host": "tmux",
+              "session_options": {
+                "permission_mode": null
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": null,
+          "work_in": "worktree",
+          "folder": null,
+          "switch_branch": true,
+          "agent_options": {}
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "old-agent-teams",
+      "description": "An older event with agent_teams and no agent_options: agent_options.agent_teams.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@macbook-pro",
+              "session_host": "tmux",
+              "session_options": {
+                "agent_teams": true,
+                "permission_mode": "default"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "macbook-pro",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "default",
+          "work_in": "worktree",
+          "folder": null,
+          "switch_branch": true,
+          "agent_options": {
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "no-health",
+      "description": "A device with no health: the agents and hosts of the first device of the project that has health (here macbook-pro).",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@ubuntu-01",
+              "session_host": "orca",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "ubuntu-01",
+        "session_host": "orca",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "no-device",
+      "description": "A project with no device: no agent, no device and no host; start stays the choice of the person.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": []
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": false,
+        "agent": null,
+        "device": null,
+        "session_host": null,
+        "session_options": {
+          "permission_mode": "skip",
+          "work_in": "worktree",
+          "folder": null,
+          "switch_branch": true,
+          "agent_options": {}
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "hlc-order",
+      "description": "Events arrive in any order; the HLC decides the newest.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {
+          "macbook-pro": {
+            "agents": ["claude"],
+            "hosts": ["tmux", "orca"]
+          },
+          "ubuntu-01": {
+            "agents": ["claude"],
+            "hosts": ["tmux"]
+          }
+        },
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:05:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-5",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@ubuntu-01",
+              "session_host": "tmux",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          },
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:02:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-2",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@macbook-pro",
+              "session_host": "orca"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "ubuntu-01",
+        "session_host": "tmux",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "no-health-anywhere",
+      "description": "No device of the project has health: the agent and the host of the event stay as they are.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {},
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": [
+          {
+            "type": "task.created",
+            "hlc": "2026-11-29T10:01:00.000Z#0000",
+            "dev": "macbook-pro",
+            "by": "human@macbook-pro",
+            "data": {
+              "key": "AW-1",
+              "project": "billing-api",
+              "title": "t",
+              "first_message": "m",
+              "assignee": "claude@ubuntu-01",
+              "session_host": "orca",
+              "session_options": {
+                "permission_mode": "accept_edits",
+                "work_in": "checkout",
+                "folder": null,
+                "switch_branch": false,
+                "agent_options": {
+                  "model": "sonnet",
+                  "agent_teams": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "start": true,
+        "agent": "claude",
+        "device": "ubuntu-01",
+        "session_host": "orca",
+        "session_options": {
+          "permission_mode": "accept_edits",
+          "work_in": "checkout",
+          "folder": null,
+          "switch_branch": false,
+          "agent_options": {
+            "model": "sonnet",
+            "agent_teams": true
+          }
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    },
+    {
+      "name": "no-health-no-event",
+      "description": "No device has health and no person event exists: the first device of the project, no agent and no host.",
+      "input": {
+        "project": {
+          "slug": "billing-api",
+          "devices": ["macbook-pro", "ubuntu-01"]
+        },
+        "devices": {},
+        "test_servers": ["staging-1"],
+        "credentials": ["staging-db", "github-token"],
+        "events": []
+      },
+      "expected": {
+        "start": true,
+        "agent": null,
+        "device": "macbook-pro",
+        "session_host": null,
+        "session_options": {
+          "permission_mode": "skip",
+          "work_in": "worktree",
+          "folder": null,
+          "switch_branch": true,
+          "agent_options": {}
+        },
+        "test_server": null,
+        "credentials": []
+      }
+    }
+  ]
+}

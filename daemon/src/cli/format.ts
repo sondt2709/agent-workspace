@@ -75,9 +75,16 @@ export function formatProjects(list: Project[]): string {
   ]);
 }
 
+/** The words of a Needs you reason: a task with no session needs a person start. */
+const REASON_TEXT: Record<string, string> = { assign: "start a session" };
+
+function reasons(task: Task): string {
+  return task.needs_you_reasons.map((r) => REASON_TEXT[r.reason] ?? r.reason).join(", ");
+}
+
 function lane(task: Task): string {
   if (!task.needs_you_lane) return "";
-  return `needs you: ${task.needs_you_reasons.map((r) => r.reason).join(", ")}`;
+  return `needs you: ${reasons(task)}`;
 }
 
 /** The shown pause of a task: the pause event, else the pause from the presence (`withPause`). */
@@ -128,8 +135,7 @@ export function formatTask(task: Task): string {
   ];
   if (task.priority) lines.push(`Priority:  ${task.priority}`);
   if (task.parent) lines.push(`Parent:    ${task.parent}`);
-  if (task.needs_you_lane)
-    lines.push(`Needs you: ${task.needs_you_reasons.map((r) => r.reason).join(", ")}`);
+  if (task.needs_you_lane) lines.push(`Needs you: ${reasons(task)}`);
   const pause = pauseOf(task);
   if (pause) lines.push(`Paused:    ${pauseText(pause)}. ${pause.next_step}`.trimEnd());
   lines.push(

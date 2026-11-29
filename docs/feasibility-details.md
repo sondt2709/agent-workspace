@@ -7,6 +7,7 @@
 | Date | 2026-11-22 |
 | Readers | System architects, maintainers |
 | Summary | [feasibility.md](feasibility.md) (plain-language summary for stakeholders) |
+| Changed by | [decisions/2026-11-29-agent-session-link.md](decisions/2026-11-29-agent-session-link.md): AW never starts, resumes, continues, retries or nudges an agent alone, and the subtask switch is removed. This report keeps the text of 2026-11-22. |
 | Decisions | [decisions/2026-11-22-phases.md](decisions/2026-11-22-phases.md), [decisions/2026-11-22-device-sync.md](decisions/2026-11-22-device-sync.md), [decisions/2026-11-22-task-model.md](decisions/2026-11-22-task-model.md), [decisions/2026-11-22-relay-transport.md](decisions/2026-11-22-relay-transport.md) |
 
 ## 1. Method

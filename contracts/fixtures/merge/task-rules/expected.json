@@ -167,6 +167,15 @@
       },
       {
         "code": "ignored",
+        "event": "01a203c5-6d80-71d5-940c-45b720662f25",
+        "line": 1,
+        "message": "The assignee of task.created of ubuntu-01 is ignored: only a human assigns a task",
+        "path": "tasks/01a203c5-6d80-7428-9915-5b5a12b91ba1/log/ubuntu-01.jsonl",
+        "reason": "assignee_ignored",
+        "task": "01a203c5-6d80-7428-9915-5b5a12b91ba1"
+      },
+      {
+        "code": "ignored",
         "event": "01a203c5-6d80-71d5-940c-45b720662f26",
         "line": 2,
         "message": "task.assigned of ubuntu-01 not applied: assignment_not_allowed",
@@ -352,11 +361,13 @@
         "released_epoch": null,
         "result": null,
         "session": {
+          "agent_ref": null,
           "agent_teams": null,
           "branch": "aw/AW-7",
           "cwd": "~/code/billing-api/.worktrees/aw-01a2038e-7f00-70eb-b429-fa86d481c263",
           "device": "ubuntu-01",
           "host": "tmux",
+          "host_ref": null,
           "name": null,
           "permission_mode": null,
           "pid": 41250,
@@ -450,11 +461,13 @@
         "released_epoch": null,
         "result": null,
         "session": {
+          "agent_ref": null,
           "agent_teams": null,
           "branch": "aw/AW-20",
           "cwd": "/w",
           "device": "ubuntu-01",
           "host": "tmux",
+          "host_ref": null,
           "name": null,
           "permission_mode": null,
           "pid": null,
@@ -554,7 +567,7 @@
       {
         "archived": false,
         "artifacts": [],
-        "assignee": "claude@ubuntu-01",
+        "assignee": null,
         "branch": null,
         "claim": null,
         "comments": [],
@@ -581,8 +594,12 @@
         "links": [],
         "moving_to": null,
         "needs_you": [],
-        "needs_you_lane": false,
-        "needs_you_reasons": [],
+        "needs_you_lane": true,
+        "needs_you_reasons": [
+          {
+            "reason": "assign"
+          }
+        ],
         "open_dependencies": [],
         "owner": "ubuntu-01",
         "parent": "01a2038e-7f00-70eb-b429-fa86d481c263",

@@ -3,6 +3,7 @@
 import { Validator } from "@cfworker/json-schema";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { effectiveAgentOptions, sessionOptions } from "./common.ts";
 import { eventEnvelope, eventTypes, eventV1 } from "./events.ts";
 import { schemaEntries } from "./registry.ts";
 import { FIXTURE_TASK_ID, fixtureDocuments, fixtureEvents } from "./testing/fixtures.ts";
@@ -12,6 +13,7 @@ import {
   event,
   eventSamples,
   fixtureDocument,
+  ID as SESSION,
   validData,
 } from "./testing/samples.ts";
 
@@ -95,6 +97,55 @@ describe("event samples", () => {
     const parsed = eventV1.parse(docLine);
     expect(parsed.type).toBe("gate.answered");
     if (parsed.type === "gate.answered") expect(parsed.data.answer).toBe("1000/min");
+  });
+
+  it("gives empty agent options to an older event, and reads agent_teams as an agent option", () => {
+    const parsed = eventV1.parse(
+      event("task.assigned", {
+        assignee: "claude@ubuntu-01",
+        session_options: { agent_teams: true },
+      }),
+    );
+    if (parsed.type !== "task.assigned") throw new Error(parsed.type);
+    expect(parsed.data.session_options?.agent_options).toEqual({});
+    expect(effectiveAgentOptions(parsed.data.session_options)).toEqual({ agent_teams: true });
+  });
+
+  it("lets agent_options win over the older agent_teams field", () => {
+    const options = sessionOptions.parse({
+      agent_teams: true,
+      agent_options: { agent_teams: false, model: "sonnet" },
+    });
+    expect(effectiveAgentOptions(options)).toEqual({ agent_teams: false, model: "sonnet" });
+  });
+
+  it("keeps the session link of session.started and refuses a bad link key", () => {
+    const parsed = eventV1.parse(
+      event("session.started", {
+        session: SESSION,
+        host: "orca",
+        cwd: "/work/billing-api",
+        agent_ref: { session_id: SESSION, name: "AW-7" },
+        host_ref: { worktree: "repo::/work/aw-AW-7", terminal: "term_1" },
+      }),
+    );
+    if (parsed.type !== "session.started") throw new Error(parsed.type);
+    expect(parsed.data.host_ref).toEqual({ worktree: "repo::/work/aw-AW-7", terminal: "term_1" });
+    expect(() =>
+      eventV1.parse(event("session.linked", { session: SESSION, host_ref: { "Bad Key": "x" } })),
+    ).toThrow();
+  });
+
+  it("refuses an unknown action of inbox.session_requested", () => {
+    expect(() =>
+      eventV1.parse(
+        event("inbox.session_requested", {
+          source: "mattermost",
+          request: SESSION,
+          action: "pause",
+        }),
+      ),
+    ).toThrow();
   });
 
   it("gives switch_branch true to the session options of an older event", () => {

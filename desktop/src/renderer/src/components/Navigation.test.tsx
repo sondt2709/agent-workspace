@@ -357,7 +357,7 @@ describe("Tasks › Needs you", () => {
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label")),
     ).toEqual([
-      "Assign task: AW-1 Add an audit log",
+      "Start a session: AW-1 Add an audit log",
       "Reply to a question: AW-4 Fix rounding",
       "Fix a file: tasks/projects/broken/project.yaml",
     ]);

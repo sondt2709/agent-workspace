@@ -10,6 +10,7 @@ import {
   gateKind,
   hlcText,
   isoTime,
+  linkRef,
   pauseCause,
   permissionMode,
   projectSlug,
@@ -243,7 +244,18 @@ export const eventDataV1 = {
     permission_mode: permissionMode.optional(),
     agent_teams: z.boolean().optional(),
     work_in: workIn.optional(),
+    /** The link of the agent plugin and of the host plugin (openspec agent-session-link). */
+    agent_ref: linkRef.nullable().optional(),
+    host_ref: linkRef.nullable().optional(),
   }),
+  /** Link values that a plugin learns after the start; the newest value of each key wins. */
+  "session.linked": z.looseObject({
+    session: uuidv7,
+    agent_ref: linkRef.optional(),
+    host_ref: linkRef.optional(),
+  }),
+  /** A person asks the owner device to resume the stopped session (openspec agent-session-link). */
+  "session.resume_requested": z.looseObject({ session: uuidv7 }),
   "session.resumed": z.looseObject({
     session: uuidv7,
     text: z.string().default(""),

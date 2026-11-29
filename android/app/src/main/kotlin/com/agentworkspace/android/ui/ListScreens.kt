@@ -211,7 +211,7 @@ private fun GroupRow(
  * The item screen of an Inbox row (openspec proposal-and-discussion): the reason and "Open task", the
  * key, the project and the stage, the title, then the rows of Activity that need the person (the
  * question message with its buttons and a reply field, the proposal card, or the gate card), and the
- * Assign card or the pause.
+ * agent session card or the pause.
  */
 @Composable
 fun InboxItemScreen(
@@ -220,7 +220,7 @@ fun InboxItemScreen(
     loadThread: suspend (String, Int) -> ThreadWindow,
     parts: TaskDetailParts,
     onAnswer: GateAnswer,
-    onAssign: (String) -> Unit,
+    session: SessionActions,
     onOpenTask: () -> Unit,
 ) {
     val thread by produceState(ThreadWindow.EMPTY, task.id, task.lastHlc, task.eventCount) {
@@ -258,17 +258,8 @@ fun InboxItemScreen(
             GateCardView(card) { answer, comment, sent -> onAnswer(card.gate.gate, answer, comment, sent) }
         }
         items(activity.needsYou, key = { "row-${it.event}" }) { r -> ActivityRowView(r, activity, rowParts) }
-        if (activity.assign) {
-            item(key = "assign") {
-                AssignCard(
-                    "${row.label} · Assign task",
-                    ScreenStates.agentChoices(snapshot, task.project, task.assignee),
-                ) {
-                    onAssign(it)
-                }
-            }
-        }
-        if (activity.topCards.isEmpty() && activity.needsYou.isEmpty() && !activity.assign) {
+        activity.sessionCard?.let { card -> item(key = "session-card") { SessionCardView(card, session) } }
+        if (activity.topCards.isEmpty() && activity.needsYou.isEmpty() && activity.sessionCard == null) {
             item(key = "nothing") { EmptyText("Nothing of this task needs you now.") }
         }
     }

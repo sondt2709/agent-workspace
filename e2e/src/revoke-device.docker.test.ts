@@ -123,8 +123,12 @@ describe("revoke a device that works on a task", () => {
       PROJECT_SLUG,
       "--title",
       "Add rate limit to the billing API",
-      "--assignee",
+      "--start",
+      "--agent",
       `claude@${B}`,
+      // The journey needs the gate "Approve command": new projects skip permissions by default.
+      "--permission-mode",
+      "default",
       "--first-message",
       `bash git ${GIT_USER.join(" ")} commit -q --allow-empty -m work-of-ubuntu-01`,
     ]);
@@ -198,14 +202,14 @@ describe("revoke a device that works on a task", () => {
     });
     expect(ownB.find((d) => d.slug === B)?.state).toBe("revoked");
     expect((await status(A)).peers.map((p) => p.device)).not.toContain(B);
-    expect(show.stdout).toContain("Change the assignee to continue on another device.");
+    expect(show.stdout).toContain("Start a new session on another device.");
     expect(list.stdout).toContain(`(paused: ${B} was revoked)`);
     expect(json.needs_you_lane).toBe(true);
     expect(revokeMs).toBeLessThan(15_000);
   }, 120_000);
 
   it("4. Change assignee to claude@macbook-pro: it continues from aw/<key>", async () => {
-    expect((await aw(A, ["task", "assign", task.key!, `claude@${A}`])).code).toBe(0);
+    expect((await aw(A, ["session", "start", task.key!, "--agent", `claude@${A}`])).code).toBe(0);
     const claim = await waitFor(
       async () =>
         (await thread(A, task.id)).events.find(

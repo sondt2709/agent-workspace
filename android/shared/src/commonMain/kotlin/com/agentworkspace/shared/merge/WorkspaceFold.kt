@@ -77,6 +77,7 @@ fun foldWorkspace(
                 // The sources and the cards of the Inbox (openspec inbox-mattermost).
                 is com.agentworkspace.schema.SourceConfiguredV1,
                 is com.agentworkspace.schema.InboxRunRequestedV1,
+                is com.agentworkspace.schema.InboxSessionRequestedV1,
                 is com.agentworkspace.schema.InboxCardAddedV1,
                 is com.agentworkspace.schema.InboxCardUpdatedV1,
                 is com.agentworkspace.schema.InboxCardSetV1,

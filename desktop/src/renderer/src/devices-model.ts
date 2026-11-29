@@ -7,11 +7,10 @@ import type {
   Project,
   QueuesReply,
   SessionHostsEntry,
-  SessionHostsReply,
   SyncNowReply,
   Task,
 } from "../../shared/channels.ts";
-import { agentChoices, ago, details, taskLabel } from "./model.ts";
+import { ago, details, taskLabel } from "./model.ts";
 
 /** "10:42" in local time. */
 export function clockTime(ms: number): string {
@@ -57,58 +56,6 @@ export function sessionsOn(tasks: Task[], device: string): string[] {
       return !t.archived && session?.state === "running" && session.device === device;
     })
     .map((t) => `${taskLabel(t)} ${t.title ?? ""}`.trim());
-}
-
-/** The `agent@device` choices for a paused task: each choice of its project except its device. */
-export function otherDeviceChoices(projects: Project[], task: Task): string[] {
-  const current = task.assignee?.split("@")[1] ?? task.owner ?? null;
-  return agentChoices(projects, task.project).filter((a) => a.split("@")[1] !== current);
-}
-
-export type SessionHostName = "tmux" | "orca";
-
-export interface SessionHostChoice {
-  /** The host that the dialog selects first: the checkout host, else Orca when it is turned on. */
-  initial: SessionHostName;
-  orcaEnabled: boolean;
-  orcaLabel: string;
-  /** A note under the choice, or null. */
-  note: string | null;
-}
-
-/**
- * The session host choice of New session and "Assign to another device…" (integrate-ui): Orca only
- * when the device has "Use Orca" in its bindings, and, for this device, when awd found Orca. AW
- * cannot detect Orca on another device; there a session runs in tmux when Orca is missing.
- */
-export function sessionHostChoice(
-  hosts: SessionHostsReply | undefined,
-  device: string,
-  project: string | null,
-): SessionHostChoice {
-  const entry = hosts?.devices.find((e) => e.device === device);
-  const off = (label: string, note: string | null = null): SessionHostChoice => ({
-    initial: "tmux",
-    orcaEnabled: false,
-    orcaLabel: label,
-    note,
-  });
-  if (!device) return off("Orca");
-  if (!hosts) return off("Orca · checking…");
-  if (!entry || !entry.use_orca) return off(`Orca · not turned on on ${device}`);
-  if (entry.orca && !entry.orca.available) {
-    return off(`Orca · not available on ${device}`, entry.orca.reason);
-  }
-  const asked = entry.checkouts.find((c) => c.project === project)?.session_host ?? null;
-  return {
-    initial: asked ?? "orca",
-    orcaEnabled: true,
-    orcaLabel: entry.orca?.version ? `Orca ${entry.orca.version}` : "Orca",
-    note:
-      entry.orca === null
-        ? `If Orca is missing on ${device}, the session runs in tmux, and the task gets a comment.`
-        : null,
-  };
 }
 
 /** The text of a pairing state for the dialog. */
@@ -233,7 +180,7 @@ export interface HostSummary {
 /**
  * The session hosts of a computer from the session-hosts route. AW detects Orca only on this
  * device (`orca` is null for another device). A checkout with no host uses Orca when "Use Orca" is
- * on and Orca is not known to be missing, else tmux (the rule of `sessionHostChoice`).
+ * on and Orca is not known to be missing, else tmux.
  */
 export function hostSummary(entry: SessionHostsEntry | undefined): HostSummary | null {
   if (!entry || !entry.may_run) return null;

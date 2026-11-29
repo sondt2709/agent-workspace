@@ -7,6 +7,7 @@ import com.agentworkspace.shared.merge.SessionOptionsView
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import java.nio.file.Files
 import kotlin.io.path.appendText
@@ -17,9 +18,20 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The session options of the phone (openspec session-options): New task, New session, Stop session, the rows. */
+/** The session options of the phone (openspec session-options): New task, Start session, Stop session, the rows. */
 class SessionOptionsActionsTest {
-    private val skipTeamsCheckout = SessionOptionsDraft("skip", agentTeams = true, workIn = "checkout")
+    private val teams = mapOf(SessionOptionsDraft.AGENT_TEAMS to JsonPrimitive(true))
+    private val skipTeamsCheckout = SessionOptionsDraft("skip", workIn = "checkout", agentOptions = teams)
+
+    /** The session of AW-7 ends (ubuntu-01 writes `session.ended`), so a person can start a new one. */
+    private fun endSession(ws: TestWorkspace) =
+        ws.appendRaw(
+            "tasks/$AW7/log/ubuntu-01.jsonl",
+            "{\"v\":1,\"id\":\"01a203a2-0000-7000-8000-00000000c001\"," +
+                "\"hlc\":\"2026-11-22T14:21:20.000Z#0000\",\"dev\":\"ubuntu-01\"," +
+                "\"type\":\"session.ended\",\"task\":\"$AW7\",\"by\":\"aw@ubuntu-01\"," +
+                "\"data\":{\"session\":\"$SESSION\",\"reason\":\"stopped\"}}",
+        )
 
     @Test
     fun aNewTaskWithOptionsWritesThemAsAPerson() =
@@ -28,27 +40,44 @@ class SessionOptionsActionsTest {
                 ws.refresh()
                 val model = ws.model(backgroundScope)
                 model.reload()
-                val draft = NewTaskDraft("billing-api", "Add a rate limit", sessionOptions = skipTeamsCheckout)
+                val draft =
+                    NewTaskDraft(
+                        "billing-api",
+                        "Add a rate limit",
+                        assignee = "claude@ubuntu-01",
+                        sessionOptions = skipTeamsCheckout,
+                    )
                 val done = assertIs<ActionResult.Done>(ws.actions(model).createTask(draft))
                 ws.refresh()
                 val task = model.reload().task(done.task)!!
                 assertEquals("human@pixel-9", task.createdBy)
-                assertEquals(SessionOptionsView("skip", true, "checkout", null), task.sessionOptions)
+                val expected = SessionOptionsView("skip", true, "checkout", null, agentOptions = teams)
+                assertEquals(expected, task.sessionOptions)
                 assertTrue(SessionOptionRows.skipsPermissions(task, "default"))
                 assertTrue(SessionOptionRows.agentTeams(task, "default"))
             }
         }
 
     @Test
-    fun aNewTaskWithTheDefaultsHasNoOptions() =
+    fun aNewTaskWithNoSessionHasNoOptionsAndNoHost() =
         runTest {
             TestWorkspace().use { ws ->
                 ws.refresh()
                 val model = ws.model(backgroundScope)
                 model.reload()
-                val draft = NewTaskDraft("billing-api", "Add a rate limit", sessionOptions = SessionOptionsDraft())
+                // "Do not start a session": no assignee, so the event has no options and no host.
+                val draft =
+                    NewTaskDraft(
+                        "billing-api",
+                        "Add a rate limit",
+                        sessionOptions = skipTeamsCheckout,
+                        sessionHost = "orca",
+                    )
                 val done = assertIs<ActionResult.Done>(ws.actions(model).createTask(draft))
-                assertFalse(Files.readString(ws.root.resolve(done.path)).contains("session_options"))
+                val line = Files.readString(ws.root.resolve(done.path))
+                assertFalse(line.contains("session_options"))
+                assertFalse(line.contains("session_host"))
+                assertFalse(line.contains("\"assignee\":\""))
                 ws.refresh()
                 assertNull(model.reload().task(done.task)!!.sessionOptions)
             }
@@ -65,18 +94,23 @@ class SessionOptionsActionsTest {
                 val relative = SessionOptionsDraft(workIn = "folder", folder = "work/api")
                 assertEquals(
                     ActionResult.Refused(SessionOptionsDraft.FOLDER_PROBLEM),
-                    actions.createTask(NewTaskDraft("billing-api", "Hi", sessionOptions = relative)),
+                    actions.createTask(
+                        NewTaskDraft("billing-api", "Hi", assignee = "claude@ubuntu-01", sessionOptions = relative),
+                    ),
                 )
+                endSession(ws)
+                ws.refresh()
+                model.reload()
                 assertEquals(
                     ActionResult.Refused(SessionOptionsDraft.FOLDER_PROBLEM),
-                    actions.assign(AW7, "claude@ubuntu-01", relative),
+                    actions.startSession(AW7, SessionStart("claude@ubuntu-01", null, relative)),
                 )
                 assertTrue(ws.written.isEmpty())
             }
         }
 
     @Test
-    fun newSessionReplacesTheOptionsAndAPlainAssignKeepsThem() =
+    fun startSessionWritesAPersonAssignmentWithTheHostAndTheOptions() =
         runTest {
             TestWorkspace().use { ws ->
                 ws.refresh()
@@ -84,17 +118,33 @@ class SessionOptionsActionsTest {
                 model.reload()
                 val actions = ws.actions(model)
                 val folder = SessionOptionsDraft("accept_edits", workIn = "folder", folder = " /work/billing-api/api ")
-                ws.clock.time += 1_000
-                assertIs<ActionResult.Done>(actions.assign(AW7, "claude@ubuntu-01", folder))
+                // A running session: no second start.
+                assertEquals(
+                    ActionResult.Refused("A session of this task runs. Stop it first."),
+                    actions.startSession(AW7, SessionStart("claude@ubuntu-01", "tmux", folder)),
+                )
+                endSession(ws)
                 ws.refresh()
-                val expected = SessionOptionsView("accept_edits", false, "folder", "/work/billing-api/api")
-                assertEquals(expected, model.reload().task(AW7)!!.sessionOptions)
+                model.reload()
                 ws.clock.time += 1_000
-                assertIs<ActionResult.Done>(actions.assign(AW7, "claude@macbook-pro"))
+                val done =
+                    assertIs<ActionResult.Done>(
+                        actions.startSession(AW7, SessionStart("claude@macbook-pro", "orca", folder)),
+                    )
+                val line = Files.readString(ws.root.resolve(done.path)).lines().last { it.contains("task.assigned") }
+                assertTrue(line.contains("\"by\":\"human@pixel-9\""))
+                assertTrue(line.contains("\"session_host\":\"orca\""))
                 ws.refresh()
                 val task = model.reload().task(AW7)!!
                 assertEquals("claude@macbook-pro", task.assignee)
-                assertEquals(expected, task.sessionOptions)
+                assertEquals(
+                    SessionOptionsView("accept_edits", false, "folder", "/work/billing-api/api"),
+                    task.sessionOptions,
+                )
+                assertEquals(
+                    ActionResult.Refused("Select an agent and a device."),
+                    actions.startSession(AW7, SessionStart("not an agent", null, folder)),
+                )
             }
         }
 
@@ -208,13 +258,7 @@ class SessionOptionsActionsTest {
         }
 
     @Test
-    fun theFormSendsOnlyAChange() {
-        val initial = SessionOptionsDraft.of(SessionOptionsView("skip", false, "folder", "/work/api"))
-        assertNull(initial.copy(folder = " /work/api ").changedFrom(initial))
-        assertEquals(initial.copy(agentTeams = true), initial.copy(agentTeams = true).changedFrom(initial))
-        // The folder text does not count for a worktree.
-        val worktree = SessionOptionsDraft()
-        assertNull(worktree.copy(folder = "/old").changedFrom(worktree))
+    fun theWarningsOfTheForm() {
         assertEquals(
             listOf(SessionOptionTexts.SKIP_WARNING, SessionOptionTexts.CHECKOUT_WARNING),
             SessionOptionTexts.warnings(SessionOptionsDraft(workIn = "checkout"), "skip"),
@@ -234,17 +278,18 @@ class SessionOptionsActionsTest {
                 model.reload()
                 val actions = ws.actions(model)
                 val keep = SessionOptionsDraft(workIn = "checkout", switchBranch = false)
-                val draft = NewTaskDraft("billing-api", "Notes", sessionOptions = keep)
+                val draft = NewTaskDraft("billing-api", "Notes", assignee = "claude@ubuntu-01", sessionOptions = keep)
                 val done = assertIs<ActionResult.Done>(actions.createTask(draft))
                 assertTrue(Files.readString(ws.root.resolve(done.path)).contains("\"switch_branch\":false"))
                 ws.refresh()
                 val task = model.reload().task(done.task)!!
                 assertEquals(SessionOptionsView(null, false, "checkout", null, false), task.sessionOptions)
                 assertFalse(SessionOptions.effective(task, null).switchBranch)
-                assertEquals(keep, SessionOptionsDraft.of(task))
-                // New session sends the switch too.
+                assertEquals(keep, SessionOptionsDraft.of(task.sessionOptions))
+                // Start session sends the switch too.
                 ws.clock.time += 1_000
-                assertIs<ActionResult.Done>(actions.assign(done.task, "claude@ubuntu-01", keep.copy(agentTeams = true)))
+                val start = SessionStart("claude@ubuntu-01", null, keep.copy(agentOptions = teams))
+                assertIs<ActionResult.Done>(actions.startSession(done.task, start))
                 ws.refresh()
                 assertEquals(
                     false,
@@ -263,9 +308,7 @@ class SessionOptionsActionsTest {
         val worktree = SessionOptionsDraft(switchBranch = false)
         assertTrue(worktree.forCreate().switchBranch)
         assertTrue(worktree.forAssign().switchBranch)
-        assertNull(worktree.changedFrom(SessionOptionsDraft()))
         val checkout = SessionOptionsDraft(workIn = "checkout")
-        assertEquals(checkout.copy(switchBranch = false), checkout.copy(switchBranch = false).changedFrom(checkout))
         assertFalse(checkout.copy(switchBranch = false).forAssign().switchBranch)
         // The warning about the branch shows only with the switch on.
         assertEquals(listOf(SessionOptionTexts.CHECKOUT_WARNING), SessionOptionTexts.warnings(checkout, "default"))
@@ -278,30 +321,25 @@ class SessionOptionsActionsTest {
     }
 
     @Test
-    fun theFormsOfAPersonStartWithAgentTeams() =
+    fun theAgentOptionsGoToTheEventAndTheOldField() =
         runTest {
-            assertTrue(NewTaskDraft.START_OPTIONS.agentTeams)
-            assertEquals("Agent teams", SessionOptionTexts.TEAMS)
-            // The schema default stays off: a draft with no change has no teams.
-            assertFalse(SessionOptionsDraft().agentTeams)
             TestWorkspace().use { ws ->
                 ws.refresh()
                 val model = ws.model(backgroundScope)
-                val aw7 = model.reload().task(AW7)!!
-                val none = aw7.copy(sessionOptions = null)
-                assertEquals(SessionOptionsDraft(agentTeams = true), SessionOptionsDraft.forNewSession(none))
-                // A task with options starts New session with them.
-                val off = SessionOptionsView("skip", false, "checkout", null)
-                val withOptions = aw7.copy(sessionOptions = off)
-                assertEquals(
-                    SessionOptionsDraft("skip", false, "checkout"),
-                    SessionOptionsDraft.forNewSession(withOptions),
+                model.reload()
+                val options = SessionOptionsDraft(agentOptions = teams + ("model" to JsonPrimitive("sonnet")))
+                assertTrue(options.agentTeams)
+                assertFalse(SessionOptionsDraft().agentTeams)
+                // A string "true" is not the boolean of the option.
+                assertFalse(
+                    SessionOptionsDraft(agentOptions = mapOf("agent_teams" to JsonPrimitive("true"))).agentTeams,
                 )
-                // The preselect is a change, so the event has agent_teams.
-                val start = SessionOptionsDraft.forNewSession(none)
-                assertEquals(start, start.changedFrom(SessionOptionsDraft.of(none)))
-                val draft = NewTaskDraft("billing-api", "Hi", sessionOptions = NewTaskDraft.START_OPTIONS)
+                val draft = NewTaskDraft("billing-api", "Hi", assignee = "claude@ubuntu-01", sessionOptions = options)
                 val done = assertIs<ActionResult.Done>(ws.actions(model).createTask(draft))
+                val line = Files.readString(ws.root.resolve(done.path))
+                assertTrue(line.contains("\"agent_options\":{\"agent_teams\":true,\"model\":\"sonnet\"}"), line)
+                // An older awd reads only agent_teams.
+                assertEquals(2, Regex("\"agent_teams\":true").findAll(line).count(), line)
                 ws.refresh()
                 assertEquals(
                     true,
@@ -356,26 +394,6 @@ class SessionOptionsActionsTest {
                 assertTrue(WorktreeRule.available(snapshot, "claude@ubuntu-01", "web-app"))
                 assertTrue(WorktreeRule.available(snapshot, "claude@macbook-pro", "billing-api"))
                 assertTrue(WorktreeRule.available(snapshot, null, "billing-api"))
-            }
-        }
-
-    @Test
-    fun newTaskStartsTheAgentAndFollowsTheProject() =
-        runTest {
-            TestWorkspace().use { ws ->
-                ws.refresh()
-                val snapshot = ws.model(backgroundScope).reload()
-                // "Start the agent now" is on: the first device of billing-api.
-                val start = "claude@ubuntu-01"
-                assertEquals(start, NewTaskChoices.assignee(snapshot, "billing-api", changed = false, picked = null))
-                // A project with no device: off.
-                assertNull(NewTaskChoices.assignee(snapshot, "web-app", changed = false, picked = null))
-                // The person turned it off: it stays off for another project.
-                assertNull(NewTaskChoices.assignee(snapshot, "web-app", changed = true, picked = null))
-                assertEquals(start, NewTaskChoices.assignee(snapshot, "billing-api", changed = true, picked = start))
-                // An agent that the project does not show is never sent.
-                assertNull(NewTaskChoices.assignee(snapshot, "billing-api", changed = true, picked = "claude@pixel-9"))
-                assertNull(NewTaskChoices.assignee(snapshot, null, changed = false, picked = null))
             }
         }
 }

@@ -64,6 +64,11 @@ export const validData: Record<EventType, Record<string, unknown>> = {
   "session.started": { session: ID, host: "orca", cwd: "~/code/billing-api" },
   "session.resumed": { session: ID, text: "Server restarted at 03:12." },
   "session.stop_requested": { session: ID },
+  "session.resume_requested": { session: ID },
+  "session.linked": {
+    session: ID,
+    host_ref: { orca_session: "3540ecf3-47c3-4876-b825-81bf5d6b3595" },
+  },
   "session.ended": { session: ID, reason: "moved" },
   "slot.acquired": {
     resource: "k3d",
@@ -128,6 +133,7 @@ export const validData: Record<EventType, Record<string, unknown>> = {
     ],
   },
   "inbox.run_requested": { source: "mattermost" },
+  "inbox.session_requested": { source: "mattermost", request: ID2, action: "start" },
   "inbox.card_added": {
     card: ID,
     source: "mattermost",

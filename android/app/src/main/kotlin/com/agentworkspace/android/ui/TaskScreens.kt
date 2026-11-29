@@ -72,14 +72,16 @@ import com.agentworkspace.shared.merge.TaskView
 /** The actions of the task page: the task actions of the header and the answers of its cards. */
 class TaskPageActions(
     val onAnswer: (gate: String, answer: String, comment: String?, sent: () -> Unit) -> Unit,
-    val onAssign: (String) -> Unit,
     val onSend: (text: String, sent: () -> Unit) -> Unit,
     val onStopSession: () -> Unit = {},
-    val onNewSession: (assignee: String, options: SessionOptionsDraft?) -> Unit = { _, _ -> },
-    val onRestart: () -> Unit = {},
+    /** "Start session…" and "Start new session…": the Start session screen. */
+    val onStartSession: () -> Unit = {},
+    val onResumeSession: () -> Unit = {},
     val onArchive: () -> Unit = {},
     val onUnarchive: () -> Unit = {},
-)
+) {
+    val session: SessionActions get() = SessionActions(onStartSession, onResumeSession, onStopSession)
+}
 
 /** The navigation of the task page: Back, another task, and the task list of "Show list". */
 class TaskPageNavigation(
@@ -139,6 +141,7 @@ fun TaskScreen(
                     task,
                     snapshot,
                     parts,
+                    actions.session,
                     Modifier.width(TaskPageLayout.PROPERTIES_PANEL_DP.dp).fillMaxHeight(),
                 )
             }
@@ -172,10 +175,9 @@ private fun TaskMain(
     // A snapshot file changes with no event: read it again at each reload of the model.
     val terminal by produceState<TerminalPaneState?>(null, task.id, snapshot.loadedAtMs) { value = loadTerminal(task) }
     var draft by rememberSaveable(task.id) { mutableStateOf("") }
-    var assigning by rememberSaveable(task.id) { mutableStateOf(false) }
     val row = ScreenStates.row(task, snapshot)
     val older = { shown += WorkspaceModel.THREAD_PAGE }
-    val activity = ActivityContent.of(task, snapshot, thread, assigning)
+    val activity = ActivityContent.of(task, snapshot, thread)
     // The header chip "Needs you" scrolls Activity to the row that needs the person.
     var scrollTo by remember(task.id) { mutableStateOf<Int?>(null) }
     var fullScreen by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
@@ -200,15 +202,11 @@ private fun TaskMain(
                 row,
                 layout,
                 nav,
-                actions,
                 onStateChip = {
                     selected = TaskTab.ACTIVITY
                     scrollTo = activity.needsYouIndex(thread.hasOlder)
                 },
-            ) {
-                assigning = true
-                selected = TaskTab.ACTIVITY
-            }
+            )
         }
         val tabRow: @Composable () -> Unit = {
             AwTabRow(tabs.map { it.label }, tabs.indexOf(tab), { selected = tabs[it] }) {
@@ -240,7 +238,7 @@ private fun TaskMain(
                 }
                 when (tab) {
                     TaskTab.ACTIVITY -> {
-                        cardItems(task, snapshot, row, activity, actions) { assigning = false }
+                        cardItems(activity, actions)
                         item(key = "description") { Description(task.firstMessage) }
                         activityItems(
                             thread,
@@ -259,7 +257,7 @@ private fun TaskMain(
                     }
 
                     TaskTab.PROPERTIES -> {
-                        propertyItems(task, snapshot, parts, artifacts.rows, artifacts.download)
+                        propertyItems(task, snapshot, parts, actions.session, artifacts.rows, artifacts.download)
                     }
                 }
             }
@@ -303,16 +301,12 @@ private fun TaskMain(
 }
 
 /**
- * The late answers, the Assign card and the gate cards that have no row in the thread window: first in
- * Activity. The other gates show at their place in time (openspec proposal-and-discussion).
+ * The late answers, the agent session card and the gate cards that have no row in the thread window:
+ * first in Activity. The other gates show at their place in time (openspec proposal-and-discussion).
  */
 private fun LazyListScope.cardItems(
-    task: TaskView,
-    snapshot: WorkspaceSnapshot,
-    row: TaskRowState,
     activity: ActivityContent,
     actions: TaskPageActions,
-    onAssigned: () -> Unit,
 ) {
     items(activity.topCards, key = { it.gate.gate }) { card ->
         GateCardView(card) { answer, comment, sent -> actions.onAnswer(card.gate.gate, answer, comment, sent) }
@@ -325,22 +319,7 @@ private fun LazyListScope.cardItems(
             Text(late.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
         }
     }
-    if (activity.assign) {
-        item(key = "assign") {
-            val assigning = activity.assigning
-            val title = if (assigning) "Assign to another device…" else "${row.label} · Assign task"
-            val choices =
-                if (assigning) {
-                    ScreenStates.agentChoices(snapshot, task.project, except = task.assignee?.substringAfter('@'))
-                } else {
-                    ScreenStates.agentChoices(snapshot, task.project, task.assignee)
-                }
-            AssignCard(title, choices) {
-                onAssigned()
-                actions.onAssign(it)
-            }
-        }
-    }
+    activity.sessionCard?.let { card -> item(key = "session-card") { SessionCardView(card, actions.session) } }
 }
 
 /** "1 item needs you" with "Show in Activity": a gate never hides behind a tab (as the desktop, tvfc-1). */
@@ -513,13 +492,13 @@ private fun ThreadLine(item: ThreadItem) {
 /**
  * The index in the Activity list of the row that needs the person (the header chip scrolls to it):
  * the header and the tab row, the top cards, the late answers, the
- * Assign card, the description, the "Activity" heading and "Show older", then the rows. With no such
+ * agent session card, the description, the "Activity" heading and "Show older", then the rows. With no such
  * row, the first top card.
  */
 private fun ActivityContent.needsYouIndex(hasOlder: Boolean): Int {
     val top = 2
     val row = needsYouRow ?: return top
-    val before = topCards.size + late.size + (if (assign) 1 else 0) + 2 + (if (hasOlder) 1 else 0)
+    val before = topCards.size + late.size + (if (sessionCard != null) 1 else 0) + 2 + (if (hasOlder) 1 else 0)
     return top + before + row
 }
 

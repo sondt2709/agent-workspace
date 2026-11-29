@@ -251,6 +251,41 @@ export interface SessionOptionsInput {
   folder?: string | null;
   /** With `work_in: checkout`: true (default) checks out `aw/<key>`; false keeps the branch. */
   switch_branch?: boolean;
+  /**
+   * The options of the agent plugin by the keys of its description, for example
+   * `{model: "sonnet", agent_teams: true}` (openspec agent-session-link).
+   */
+  agent_options?: Record<string, string | boolean>;
+}
+
+/** The body of Start session (openspec agent-session-link). */
+export interface StartSessionInput {
+  /** The agent and the device, for example `claude@macbook-pro`. */
+  assignee: string;
+  session_host?: "tmux" | "orca";
+  session_options?: SessionOptionsInput;
+}
+
+/**
+ * The last session choices of a project (openspec agent-session-link, `lastSessionChoices`):
+ * what New task, the Inbox card and Start session preselect.
+ */
+export interface SessionChoices {
+  /** "Start a session now" (true) or "Do not start a session" (false). */
+  start: boolean;
+  /** The agent plugin name, for example `claude`; null when the project has no device. */
+  agent: string | null;
+  device: string | null;
+  session_host: string | null;
+  session_options: {
+    permission_mode: "default" | "accept_edits" | "skip" | null;
+    work_in: "worktree" | "checkout" | "folder";
+    folder: string | null;
+    switch_branch: boolean;
+    agent_options: Record<string, string | boolean>;
+  };
+  test_server: string | null;
+  credentials: string[];
 }
 
 export interface EditTaskInput {

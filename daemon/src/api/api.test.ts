@@ -99,7 +99,7 @@ describe("error envelope", () => {
   it("gives 400 for an unknown project and an assignee that is not agent@device", async () => {
     expect((await apiError(create("x", { project: "nothing" }))).status).toBe(400);
     const task = await create();
-    const error = await apiError(d.client.assignTask("-", task.task.id, "nobody"));
+    const error = await apiError(d.client.startSession("-", task.task.id, { assignee: "nobody" }));
     expect(error.status).toBe(400);
   });
 });
@@ -203,12 +203,12 @@ describe("tasks", () => {
     expect((await d.client.task("-", task.id.slice(0, 13))).id).toBe(task.id);
   });
 
-  it("edits, assigns and archives with one event each", async () => {
+  it("edits, starts a session and archives with one event each", async () => {
     const { task } = await create();
     const edit = await d.client.editTask("-", "AW-1", { title: "New title", priority: "high" });
     expect(edit.applied).toBe(true);
     expect(edit.task).toMatchObject({ title: "New title", priority: "high" });
-    const assign = await d.client.assignTask("-", "AW-1", "claude@ubuntu-01");
+    const assign = await d.client.startSession("-", "AW-1", { assignee: "claude@ubuntu-01" });
     expect(assign.task.assignee).toBe("claude@ubuntu-01");
     const archive = await d.client.archiveTask("-", "AW-1");
     expect(archive.task.archived).toBe(true);

@@ -249,3 +249,23 @@ describe.skipIf(!binary)("tmux host", () => {
     await host.close(ref);
   });
 });
+
+describe("TmuxHost.describe (agent-plugin-description)", () => {
+  it("describes tmux with the link fields window and pane", () => {
+    const tmux = new TmuxHost({
+      binary: null,
+      socket: "aw-describe",
+      configFile: "/tmp/aw-describe.conf",
+    });
+    expect(tmux.describe()).toEqual({
+      name: "tmux",
+      label: "tmux",
+      link: [
+        { key: "window", label: "Window" },
+        { key: "pane", label: "Pane" },
+      ],
+    });
+    const ref = { host: "tmux", window: "@3", pane: "%7", pid: 10, pgid: 10 };
+    expect(tmux.hostRef(ref)).toEqual({ window: "@3", pane: "%7" });
+  });
+});

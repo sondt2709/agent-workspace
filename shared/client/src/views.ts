@@ -100,6 +100,36 @@ export interface SessionHostsEntry {
   }[];
   /** Null for another device: AW cannot detect Orca there. */
   orca: OrcaStateView | null;
+  /**
+   * The agent plugins and the session hosts of the health of the device (openspec
+   * agent-session-link); null with no health.
+   */
+  agents: AgentDescriptionView[] | null;
+  hosts: HostDescriptionView[] | null;
+}
+
+/** One option of a plugin description: a switch or a choice. */
+export interface PluginOptionView {
+  key: string;
+  label: string;
+  kind: "boolean" | "choice";
+  choices?: { value: string; label: string }[];
+  default: string | boolean;
+}
+
+/** The description of an agent plugin in the health of a device. */
+export interface AgentDescriptionView {
+  name: string;
+  label: string;
+  options: PluginOptionView[];
+  link: { key: string; label: string }[];
+}
+
+/** The description of a session host plugin in the health of a device. */
+export interface HostDescriptionView {
+  name: string;
+  label: string;
+  link: { key: string; label: string }[];
 }
 
 export interface SessionHostsReply {
@@ -223,7 +253,6 @@ export interface EditProjectInput {
   links?: string[];
   main_repo?: string | null;
   test_servers?: string[];
-  switches?: { assign_new_subtasks_to_default_device?: boolean };
   archived?: boolean;
   /** The permission mode of new sessions (openspec session-options). */
   permission_mode?: "default" | "accept_edits" | "skip";

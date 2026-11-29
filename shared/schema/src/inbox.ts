@@ -2,7 +2,7 @@
 // A person writes the configuration and the card actions; the awd of the collecting device writes
 // the cards, the answers and the reply results.
 import { z } from "zod";
-import { deviceSlug, entryName, isoTime, projectSlug, uuidv7 } from "./common.ts";
+import { deviceSlug, entryName, isoTime, linkRef, projectSlug, uuidv7 } from "./common.ts";
 
 /** The longest text of one message of a card (design 3). */
 export const MAX_CARD_MESSAGE_CHARS = 8000;
@@ -198,6 +198,18 @@ export const inboxEventData = {
   "source.configured": sourceConfigured,
   /** A person asks the collecting device to read and send now ("Run now"). */
   "inbox.run_requested": z.looseObject({ source: sourceId }),
+  /**
+   * A person resumes the Inbox session of a topic that stopped by itself (openspec
+   * agent-session-link). The collecting device acts once on each request id.
+   */
+  "inbox.session_requested": z.looseObject({
+    source: sourceId,
+    /** The topic of the session. */
+    topic: projectSlug,
+    request: uuidv7,
+    /** Start and Stop are `session.paused` of the topic; a person resumes a stopped session. */
+    action: z.enum(["resume"]),
+  }),
   "inbox.card_added": z.looseObject({
     card: uuidv7,
     source: sourceId,
@@ -264,9 +276,16 @@ export const inboxEventData = {
 /** The state of the Inbox session of one topic on the collecting device. */
 export const healthInboxSession = z.looseObject({
   topic: projectSlug,
-  state: z.enum(["running", "waiting", "paused", "stopped"]),
+  /** `crashed`: the session stopped by itself and waits for a person Resume (agent-session-link). */
+  state: z.enum(["running", "waiting", "paused", "stopped", "crashed"]),
   waiting: z.int().min(0).default(0),
   last_batch_at: isoTime.nullable().default(null),
+  /** The cause of a `crashed` session. */
+  cause: z.string().max(500).nullable().default(null),
+  /** The newest resume request that the collector handled. */
+  request: uuidv7.nullable().default(null),
+  agent_ref: linkRef.nullable().default(null),
+  host_ref: linkRef.nullable().default(null),
 });
 
 export const healthInbox = z.looseObject({

@@ -185,7 +185,7 @@ describe("inboxItems", () => {
   it("lists the lane tasks and the files to fix in Needs you", () => {
     const items = inboxItems({ tasks, issues: [badFile, otherIssue] });
     expect(items.map((i) => [i.tab, i.reason, i.key ?? i.title])).toEqual([
-      ["you", "Assign task", "AW-1"],
+      ["you", "Start a session", "AW-1"],
       ["you", "Approve result", "AW-7"],
       ["you", "Fix a file", "tasks/projects/broken/project.yaml"],
     ]);
@@ -335,6 +335,15 @@ describe("command menu", () => {
     expect([...groups]).toEqual(["Actions", "Screens", "Projects", "Tasks"]);
     expect(options.find((o) => o.label === "New task")?.shortcut).toBe("⌘N");
     expect(options.some((o) => o.key === "AW-11")).toBe(false);
+  });
+
+  it("has no action New session (agent-session-link)", () => {
+    expect(filterCommands(options, "session").map((o) => o.label)).not.toContain("New session");
+    expect(options.filter((o) => o.group === "Actions").map((o) => o.label)).toEqual([
+      "New task",
+      "Sync now",
+      "Add a project",
+    ]);
   });
 
   it("finds a task by its key and by words of its title", () => {

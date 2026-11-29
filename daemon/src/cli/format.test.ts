@@ -63,7 +63,7 @@ describe("the pause from the presence (openspec move-paused-task)", () => {
 
   it("prints a Paused line with the next step in aw task show", () => {
     expect(formatTask(shown!)).toContain(
-      "Paused:    MacBook Pro offline. It continues when MacBook Pro is back. Assign it to another device to continue now.",
+      "Paused:    MacBook Pro offline. It continues when MacBook Pro is back. Start a new session on another device to continue now.",
     );
   });
 });
@@ -96,8 +96,35 @@ describe("the pause of a revoked device (openspec revoke-device)", () => {
 
   it("prints the revoke and the next step in aw task show and aw task list", () => {
     expect(formatTask(shown!)).toContain(
-      "Paused:    ubuntu-01 was revoked. Change the assignee to continue on another device.",
+      "Paused:    ubuntu-01 was revoked. Start a new session on another device.",
     );
     expect(formatTasks([shown!])).toContain("AW-1  implement (paused: ubuntu-01 was revoked)");
+  });
+});
+
+describe("the Needs you reason of a task with no session (openspec agent-session-link)", () => {
+  const task = {
+    id: "t1",
+    key: "AW-1",
+    key_state: "ok",
+    title: "Add rate limit",
+    project: "billing-api",
+    stage: "backlog",
+    archived: false,
+    assignee: null,
+    owner: null,
+    priority: null,
+    parent: null,
+    needs_you_lane: true,
+    needs_you_reasons: [{ reason: "assign", gate: null }],
+    first_message: "Add a rate limit.",
+    gates: [],
+    paused: null,
+  } as unknown as Task;
+
+  it("says start a session in aw task list and aw task show", () => {
+    expect(formatTasks([task])).toContain("needs you: start a session");
+    expect(formatTask(task)).toContain("Needs you: start a session");
+    expect(formatTasks([task])).not.toContain("assign");
   });
 });

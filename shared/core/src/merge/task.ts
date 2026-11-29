@@ -1,7 +1,13 @@
 // The fold of one task over its events in merge order (docs/architecture.md 4.3,
 // docs/decisions/2026-11-22-device-sync.md, docs/decisions/2026-11-22-task-model.md §5,
 // docs/workflow.md 3 and 4). It never reads the time or a file: the same events give the same state.
-import type { AwEvent, EventOf, ProjectDocument, Stage } from "@aw/schema";
+import {
+  effectiveAgentOptions,
+  type AwEvent,
+  type EventOf,
+  type ProjectDocument,
+  type Stage,
+} from "@aw/schema";
 import { compareOrder, hlcIso, type OrderKey } from "./order.ts";
 import type { LogLine } from "./source.ts";
 import type {
@@ -63,6 +69,7 @@ const STATE_EVENTS = new Set([
   "result.posted",
   "handoff.written",
   "session.started",
+  "session.linked",
   "session.resumed",
   "session.ended",
   "message.human",
@@ -168,17 +175,17 @@ export class TaskFold {
       this.decisions.set(e.id, { applied: false, reason: "unknown_type" });
       return;
     }
-    this.decisions.set(e.id, this.#apply(e as AwEvent, context));
+    this.decisions.set(e.id, this.#apply(e as AwEvent));
   }
 
-  #apply(e: AwEvent, context: TaskContext): Decision {
+  #apply(e: AwEvent): Decision {
     const ok: Decision = { applied: true, reason: null };
     const reject = (reason: string): Decision => ({ applied: false, reason });
     if (STATE_EVENTS.has(e.type) && !this.#mayWriteState(e)) return reject("not_owner");
 
     switch (e.type) {
       case "task.created":
-        return this.#created(e, context);
+        return this.#created(e);
       case "task.claimed": {
         const data = e.data;
         if (data.device !== e.dev) return reject("claim_device_mismatch");
@@ -192,7 +199,7 @@ export class TaskFold {
         return ok;
       }
       case "task.assigned":
-        if (!this.#mayAssign(e, context)) return reject("assignment_not_allowed");
+        if (!this.#mayAssign(e)) return reject("assignment_not_allowed");
         this.assignee = e.data.assignee;
         // "Restart agent": the device tries the start again (openspec restart-agent).
         if (this.startFailure && isHuman(e.by)) {
@@ -288,6 +295,8 @@ export class TaskFold {
             ? { window: e.data.terminal.window, pane: e.data.terminal.pane }
             : null,
           pid: e.data.pids.pane,
+          agent_ref: e.data.agent_ref ? { ...e.data.agent_ref } : null,
+          host_ref: e.data.host_ref ? { ...e.data.host_ref } : null,
         };
         if (!this.sessionStarted) this.branch ??= e.data.branch;
         this.sessionStarted = true;
@@ -311,9 +320,27 @@ export class TaskFold {
             ? { window: e.data.terminal.window, pane: e.data.terminal.pane }
             : (same?.terminal ?? null),
           pid: e.data.pids ? e.data.pids.pane : (same?.pid ?? null),
+          agent_ref: same?.agent_ref ?? null,
+          host_ref: same?.host_ref ?? null,
         };
         return ok;
       }
+      case "session.linked": {
+        // Link values that a plugin learns later; only the device of the session writes them.
+        if (this.session?.session !== e.data.session) return reject("unknown_session");
+        if (this.session.device !== e.dev) return reject("not_session_device");
+        const agentRef = e.data.agent_ref
+          ? { ...this.session.agent_ref, ...e.data.agent_ref }
+          : this.session.agent_ref;
+        const hostRef = e.data.host_ref
+          ? { ...this.session.host_ref, ...e.data.host_ref }
+          : this.session.host_ref;
+        this.session = { ...this.session, agent_ref: agentRef, host_ref: hostRef };
+        return ok;
+      }
+      case "session.resume_requested":
+        // A request of a person; the owner device acts on it (openspec agent-session-link).
+        return isHuman(e.by) ? ok : reject("not_human");
       case "session.stop_requested":
         // A request of a person; the session device acts on it (openspec session-options).
         return isHuman(e.by) ? ok : reject("not_human");
@@ -361,16 +388,12 @@ export class TaskFold {
    * parent task at that point, and then only as the first assignment of the subtask (task-model
    * decision §5.1, docs/architecture.md 4.3.1, add-task-loop): AW never changes an assignee alone.
    */
-  #mayAssign(e: AwEvent, context: TaskContext): boolean {
-    if (isHuman(e.by)) return true;
-    if (this.assignee !== null) return false;
-    if (this.parent === null || this.project === null) return false;
-    const project = context.project(this.project);
-    if (!project?.switches.assign_new_subtasks_to_default_device) return false;
-    return context.ownerAt(this.parent, e) === e.dev;
+  /** Only a person assigns a task: the assignee starts a session (openspec agent-session-link). */
+  #mayAssign(e: AwEvent): boolean {
+    return isHuman(e.by);
   }
 
-  #created(e: EventOf<"task.created">, context: TaskContext): Decision {
+  #created(e: EventOf<"task.created">): Decision {
     if (this.created !== null) return { applied: false, reason: "duplicate_created" };
     const data = e.data;
     this.created = ref(e);
@@ -390,7 +413,7 @@ export class TaskFold {
     if (this.claim === null) this.owners.push({ key: e, device: e.dev });
     const options = this.#options(e);
     if (data.assignee !== null) {
-      if (!this.#mayAssign(e, context)) return { applied: true, reason: "assignee_ignored" };
+      if (!this.#mayAssign(e)) return { applied: true, reason: "assignee_ignored" };
       this.assignee = data.assignee;
     }
     return { applied: true, reason: options ? null : "session_options_ignored" };
@@ -411,6 +434,7 @@ export class TaskFold {
       work_in: options.work_in,
       folder: options.work_in === "folder" ? options.folder : null,
       switch_branch: options.switch_branch,
+      agent_options: effectiveAgentOptions(options),
     };
     return true;
   }

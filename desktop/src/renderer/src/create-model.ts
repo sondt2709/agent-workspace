@@ -1,6 +1,5 @@
 // The pure rules of the create flows (openspec create-flows): the project name and slug from a
-// checkout folder, the checks of a picked folder, and the agent of "Start the agent now".
-import type { Project } from "../../shared/channels.ts";
+// checkout folder, the checks of a picked folder, and the folder of a new session.
 
 /** The help text of the Location field of a workspace (openspec workspace-folder). */
 export const LOCATION_HELP =
@@ -48,12 +47,6 @@ export function checkoutProblem(path: string, workspacePath: string | null): str
 /** The warning of a checkout folder with no `.git`. */
 export const NOT_GIT =
   "This folder is not a git repository. Each session works in a git worktree of the checkout, so a session cannot start until the folder is a git repository.";
-
-/** "Start the agent now": the default agent of the project on its first device, or null. */
-export function startAgent(project: Pick<Project, "default_agent" | "devices"> | undefined) {
-  const device = project?.devices[0];
-  return project && device ? `${project.default_agent}@${device}` : null;
-}
 
 /** What a dialog knows about the checkouts: the bindings of this device and the host list. */
 export interface CheckoutsInfo {

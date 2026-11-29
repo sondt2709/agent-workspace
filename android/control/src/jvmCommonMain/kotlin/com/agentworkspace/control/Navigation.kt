@@ -35,6 +35,11 @@ sealed interface Route {
 
     data object NewTask : Route
 
+    /** Start session of a task: "Start session…" and "Start new session…" (openspec agent-session-link). */
+    data class StartSession(
+        val task: String,
+    ) : Route
+
     data object AddCredential : Route
 
     /** Pair this phone with a computer: scan or paste a pairing code (docs/phase-1.md 7). */
@@ -83,6 +88,10 @@ class Navigator(
 
             Route.NewTask, Route.AddCredential, Route.Pairing -> {
                 if (stack.last() != route) replace(stack.filter { it != route } + route)
+            }
+
+            is Route.StartSession -> {
+                if (stack.last() != route) replace(stack.filter { it !is Route.StartSession } + route)
             }
 
             else -> {

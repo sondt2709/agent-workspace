@@ -11,6 +11,8 @@ export interface EffectiveSessionOptions {
   folder: string | null;
   /** True: a session in the checkout checks out `aw/<key>`; false: it keeps the branch. */
   switch_branch: boolean;
+  /** The options of the agent plugin (openspec agent-session-link). */
+  agent_options: Record<string, string | boolean>;
 }
 
 /**
@@ -27,9 +29,10 @@ export function effectiveSessionOptions(
   const fallback = projectMode === "skip" && !isHuman(task.created_by) ? "default" : projectMode;
   return {
     permission_mode: own?.permission_mode ?? fallback,
-    agent_teams: own?.agent_teams ?? false,
+    agent_teams: own?.agent_options.agent_teams === true || (own?.agent_teams ?? false),
     work_in: own?.work_in ?? "worktree",
     folder: own?.work_in === "folder" ? own.folder : null,
     switch_branch: own?.switch_branch ?? true,
+    agent_options: { ...own?.agent_options },
   };
 }

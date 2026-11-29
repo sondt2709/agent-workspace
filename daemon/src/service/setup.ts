@@ -21,7 +21,6 @@ export interface EditProjectFields {
   links?: string[] | undefined;
   main_repo?: string | null | undefined;
   test_servers?: string[] | undefined;
-  switches?: { assign_new_subtasks_to_default_device?: boolean | undefined } | undefined;
   archived?: boolean | undefined;
   permission_mode?: "default" | "accept_edits" | "skip" | undefined;
 }
@@ -98,10 +97,6 @@ export function editedProject(old: ProjectDocument, fields: EditProjectFields): 
   if (fields.test_servers !== undefined) next.test_servers = [...fields.test_servers];
   if (fields.archived !== undefined) next.archived = fields.archived;
   if (fields.permission_mode !== undefined) next.permission_mode = fields.permission_mode;
-  const subtasks = fields.switches?.assign_new_subtasks_to_default_device;
-  if (subtasks !== undefined) {
-    next.switches = { ...next.switches, assign_new_subtasks_to_default_device: subtasks };
-  }
   // The main repository is one of the links (prd WS-07): it goes to the front when it is missing.
   if (next.main_repo && !next.links.includes(next.main_repo)) {
     next.links = [next.main_repo, ...next.links];
@@ -118,7 +113,7 @@ export async function editProject(
   const given = Object.entries(fields).filter(([, value]) => value !== undefined);
   if (given.length === 0) {
     throw invalid(
-      "Give at least one field: name, devices, default_agent, links, main_repo, test_servers, switches or archived",
+      "Give at least one field: name, devices, default_agent, links, main_repo, test_servers, archived or permission_mode",
     );
   }
   for (const [field, list] of [

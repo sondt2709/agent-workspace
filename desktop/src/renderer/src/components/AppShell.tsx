@@ -1,5 +1,5 @@
 // The window layout: the navigation (a temporary drawer below 600 px, an 80 px rail up to 1200 px,
-// a 240 px drawer above), the top bar with New task and New session, the connection banner and the
+// a 240 px drawer above), the top bar with Sync now and New task, the connection banner and the
 // screen of the route (docs/tech-stack.md 1.4 "Layout", docs/design.md 8.1 to 8.3). On macOS the
 // traffic lights sit in the 44 px title row of the sidebar, and the title rows move the window.
 import { cardCounts } from "@aw/client/inbox";
@@ -17,7 +17,6 @@ import PanTool from "@mui/icons-material/PanToolOutlined";
 import Power from "@mui/icons-material/PowerOutlined";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import Sync from "@mui/icons-material/SyncOutlined";
-import Terminal from "@mui/icons-material/TerminalOutlined";
 import ViewKanban from "@mui/icons-material/ViewKanbanOutlined";
 import {
   Alert,
@@ -540,7 +539,6 @@ function MenuCommands() {
         // A menu command does not replace an open dialog: the draft of the dialog stays (fc1-d3).
         if (typeof command === "string" && dialogs.isOpen()) return;
         if (command === "new-task") dialogs.newTask(project);
-        else if (command === "new-session") dialogs.newSession(task);
         else if (command === "sync-now") dialogs.sync();
         else if (typeof command === "object" && command.open === "task") {
           void navigate(
@@ -563,10 +561,8 @@ function Shortcuts({ ws }: { ws: string | undefined }) {
 function TopBar({ onMenu, ws }: { onMenu?: () => void; ws: string | undefined }) {
   const dialogs = useDialogs();
   const { project } = useParams();
-  const task = usePageTask();
   const data = useNavData(ws);
-  // Below 600 px: the last breadcrumb part and icons only; below 840 px Sync and New session are
-  // icons; the sync state shows from 1200 px (docs/design.md 8.3).
+  // Below 600 px: the last breadcrumb part and icons only; below 840 px Sync is an icon; the sync state shows from 1200 px (docs/design.md 8.3).
   const narrow = useMediaQuery((theme: Theme) => theme.breakpoints.down("sm"));
   const compact = useMediaQuery((theme: Theme) => theme.breakpoints.down("md"));
   const wide = useMediaQuery((theme: Theme) => theme.breakpoints.up("lg"));
@@ -620,11 +616,6 @@ function TopBar({ onMenu, ws }: { onMenu?: () => void; ws: string | undefined })
                 <Sync fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="New session">
-              <IconButton aria-label="New session" onClick={() => dialogs.newSession(task)}>
-                <Terminal fontSize="small" />
-              </IconButton>
-            </Tooltip>
           </>
         ) : (
           <>
@@ -633,13 +624,6 @@ function TopBar({ onMenu, ws }: { onMenu?: () => void; ws: string | undefined })
                 Sync now
               </Button>
             </Tooltip>
-            <Button
-              variant="outlined"
-              startIcon={<Terminal />}
-              onClick={() => dialogs.newSession(task)}
-            >
-              New session
-            </Button>
           </>
         ))}
       {ws &&

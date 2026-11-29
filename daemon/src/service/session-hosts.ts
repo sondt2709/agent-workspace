@@ -1,10 +1,11 @@
-// The session hosts of each computer for the desktop dialogs New session and "Assign to another
-// device…" (integrate-ui, host-orca open issue 1): "Use Orca on this device" (`use_orca`) and the
+// The session hosts of each computer for the desktop forms New task and Start session (integrate-ui,
+// host-orca open issue 1, openspec agent-session-link): "Use Orca on this device" (`use_orca`) and the
 // `session_host` of each checkout come from the synced bindings. Only this device can detect Orca;
 // the state of another computer is not known (null). Its session runs in tmux, with one comment,
 // when Orca is missing there (docs/phase-1.md 9.9.6).
-import type { HealthDocument } from "@aw/schema";
+import type { AgentDescription, HostDescription } from "@aw/schema";
 import type { SessionService } from "../sessions/service.ts";
+import { deviceHealth } from "./session-choices.ts";
 import type { WorkspaceService } from "./workspace.ts";
 
 export interface OrcaState {
@@ -28,6 +29,9 @@ export interface SessionHostsEntry {
   }[];
   /** The Orca detection of this device; null for another device (not known). */
   orca: OrcaState | null;
+  /** The agent plugins and the session hosts of the health of the device; null: no health. */
+  agents: AgentDescription[] | null;
+  hosts: HostDescription[] | null;
 }
 
 /** Each computer with bindings: no phone and no revoked device. */
@@ -54,8 +58,7 @@ export async function sessionHosts(
       return view?.role !== "mobile" && view?.revoked !== true;
     })
     .map((b) => {
-      const doc = ws.lastValidDocument(`tasks/devices/${b.device}/health.yaml`);
-      const health = doc?.kind === "health" ? (doc.value as HealthDocument) : null;
+      const health = deviceHealth(ws, b.device);
       return {
         device: b.device,
         may_run: b.may_run,
@@ -66,6 +69,8 @@ export async function sessionHosts(
           has_commit: health?.checkouts?.find((h) => h.project === c.project)?.has_commit ?? null,
         })),
         orca: b.device === me ? local : null,
+        agents: health?.agents ?? null,
+        hosts: health?.hosts ?? null,
       };
     });
   return { device: me, devices };

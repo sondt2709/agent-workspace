@@ -25,7 +25,7 @@ import {
 import { writeCredentialFiles } from "./credentials.ts";
 import { proposalVersion, TaskLoop, type LoopHost } from "./loop.ts";
 import { firstStage, proposalApproved, readyChecks } from "./ready.ts";
-import { duePushes, loginPush, OPEN_PUSH_WINDOW_MS } from "./rules.ts";
+import { duePushes, loginPush, OPEN_PUSH_WINDOW_MS, sessionPush } from "./rules.ts";
 import { syncCheck } from "./sync-check.ts";
 
 const HOUR = 3600_000;
@@ -148,6 +148,20 @@ describe("gate push rules", () => {
       text: "AW-7 · Login expired on ubuntu-01",
     });
     expect(loginPush("login_ends", "t", null, "x").kind).toBe("login_ends");
+  });
+
+  it("names the session pushes: a stop and a usage limit reset (agent-session-link)", () => {
+    expect(sessionPush("t", "AW-7", "Session stopped on macbook-pro: the agent exited")).toEqual({
+      event: null,
+      task: "t",
+      key: "AW-7",
+      kind: "session_stopped",
+      gate_kind: null,
+      text: "Session stopped on macbook-pro: the agent exited",
+    });
+    expect(sessionPush("t", "AW-7", "Usage limit reset: AW-7", "usage_reset").kind).toBe(
+      "usage_reset",
+    );
   });
 
   it("pushes Done once", () => {

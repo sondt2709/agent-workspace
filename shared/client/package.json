@@ -23,7 +23,8 @@
     "./inbox-api": "./src/inbox-api.ts",
     "./queues": "./src/queues.ts",
     "./terminal": "./src/terminal.ts",
-    "./gates": "./src/gates.ts"
+    "./gates": "./src/gates.ts",
+    "./session-choices": "./src/session-choices.ts"
   },
   "prettier": "@aw/config/prettier",
   "scripts": {

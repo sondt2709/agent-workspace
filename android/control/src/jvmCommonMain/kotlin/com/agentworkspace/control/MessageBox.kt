@@ -32,7 +32,7 @@ data class MessageBox(
                 placeholder =
                     when {
                         question != null -> "Reply, or ask the agent…"
-                        !running -> "No session runs: assign the task first"
+                        !running -> "No session runs: start a session first"
                         proposal -> "Discuss the proposal, or ask the agent…"
                         else -> "It arrives as the next input of the session."
                     },

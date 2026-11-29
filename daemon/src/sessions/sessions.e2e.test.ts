@@ -335,7 +335,7 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
     );
   }, 60_000);
 
-  it("resumes a killed agent with --resume and a continue message that names the step", async () => {
+  it("resumes a killed agent at the person request with --resume and a message that names the step", async () => {
     awd = await startSessionDaemon();
     // The sleep ignores SIGHUP, like a background command that outlives the agent (verification
     // 2026-11-22): only the process-group stop of the resume ends it.
@@ -355,9 +355,16 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
         .some((l) => l.trim().startsWith(`${before.pid} `) && l.includes("sleep 300"));
     }, 10_000);
     process.kill(before.pid!, "SIGKILL");
-    const resumed = await awd.waitRow(task.id, (r) => r.type === "session.resumed", 30_000);
+    // The session stops; the person resumes it (openspec agent-session-link).
+    await awd.waitRow(task.id, (r) => r.type === "session.ended", 30_000);
+    await awd.eventFrom("pixel-9", task.id, "session.resume_requested", { session });
+    const resumed = await awd.waitRow(
+      task.id,
+      (r) => r.type === "session.resumed" && text(r).startsWith("[AW resume]"),
+      30_000,
+    );
     expect(text(resumed)).toMatch(
-      /^\[AW resume\] AW resumed this session after the agent process stopped at .* The interrupted step was Bash: trap '' HUP; sleep 300\./,
+      /^\[AW resume\] A person resumed this session after the agent process stopped at .* The interrupted step was Bash: trap '' HUP; sleep 300\./,
     );
     const after = awd.server.daemon.sessions!.list().find((s) => s.id === session)!;
     expect(after.pid).not.toBe(before.pid);
@@ -377,7 +384,7 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
     expect((await awd.rows(task.id)).filter((r) => r.type === "task.claimed")).toHaveLength(1);
   }, 90_000);
 
-  it("resumes a session whose window is gone, and never signals the stored pids then", async () => {
+  it("stops a session whose window is gone, and never signals the stored pids then", async () => {
     awd = await startSessionDaemon();
     const task = await awd.createTask("reply ready");
     await awd.waitRow(task.id, (r) => r.type === "message.agent" && text(r) === "ready");
@@ -391,7 +398,12 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
     try {
       record.pane = { ...real, pid: otherPid, pgid: otherPid };
       await awd.host.close(real);
-      await awd.waitRow(task.id, (r) => r.type === "session.resumed", 30_000);
+      const comment = await awd.waitRow(
+        task.id,
+        (r) => r.type === "comment.added" && text(r).startsWith("Session stopped"),
+        30_000,
+      );
+      expect(text(comment)).toBe("Session stopped on macbook-pro: the window closed.");
       expect(() => process.kill(otherPid, 0)).not.toThrow();
     } finally {
       process.kill(otherPid, "SIGKILL");
@@ -479,55 +491,6 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
     ).toHaveLength(1);
   }, 60_000);
 
-  it("starts the agent again with its first input when it stops before its first prompt", async () => {
-    const once = join(await tempDir("awx-"), "exited");
-    awd = await startSessionDaemon({ fakeEnv: { FAKE_CLAUDE_EXIT_ONCE: once } });
-    const task = await awd.createTask("reply started again");
-    await awd.waitRow(
-      task.id,
-      (r) => r.type === "message.agent" && text(r) === "started again",
-      30_000,
-    );
-    // The first window exited before SessionStart: no transcript, so no --resume.
-    expect(existsSync(once)).toBe(true);
-    const session = awd.session(task.id);
-    const launch = JSON.parse(
-      await readFile(join(awd.home, "sessions", session, "launch.json"), "utf8"),
-    ) as { mode: string; args: string[] };
-    expect(launch.mode).toBe("new");
-    expect(launch.args.slice(0, 2)).toEqual(["--session-id", session]);
-    const record = awd.server.daemon.sessions!.manager(session).record(session)!;
-    expect(record).toMatchObject({ restarts: 1, resumes: 0, state: "running" });
-    const rows = await awd.rows(task.id);
-    expect(rows.some((r) => r.type === "session.resumed")).toBe(false);
-    expect(rows.some((r) => r.type === "comment.added" && text(r).includes("failed"))).toBe(false);
-    const first = rows.filter((r) => r.type === "message.human" && data(r).source === "first");
-    expect(first.map(text)).toEqual(["reply started again"]);
-    expect(rows.filter((r) => r.type === "task.claimed")).toHaveLength(1);
-  }, 60_000);
-
-  it("claims again after the window did not open, and the next try starts the session", async () => {
-    awd = await startSessionDaemon({ tmuxFailsOnce: true, startRetryMs: 1000 });
-    const task = await awd.createTask("reply opened at the second try");
-    const comment = await awd.waitRow(
-      task.id,
-      (r) => r.type === "comment.added" && text(r).startsWith("The session did not start"),
-    );
-    expect(text(comment)).toContain("fake tmux failure");
-    expect(text(comment)).toContain("AW tries again in 1 s");
-    await awd.waitRow(
-      task.id,
-      (r) => r.type === "message.agent" && text(r) === "opened at the second try",
-    );
-    const claims = (await awd.rows(task.id)).filter((r) => r.type === "task.claimed");
-    expect(claims.map((r) => data(r).epoch)).toEqual([1, 2]);
-    const sessions = awd.server.daemon.sessions!.list();
-    expect(sessions.map((s) => s.state)).toEqual(["running"]);
-    expect(sessions[0]!.id).toBe(data(claims[1]!).session);
-    // The record of the first claim is gone with its folder.
-    expect(existsSync(join(awd.home, "sessions", String(data(claims[0]!).session)))).toBe(false);
-  }, 60_000);
-
   it("refuses a checkout that is not a git repository, with a comment", async () => {
     awd = await startSessionDaemon();
     const plain = await tempDir("awp-");
@@ -551,8 +514,8 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
     expect(existsSync(join(awd.userHome, ".claude.json"))).toBe(false);
   }, 60_000);
 
-  it("refuses a worktree for a checkout with no commit, then starts after the first commit", async () => {
-    awd = await startSessionDaemon({ startRetryMs: 500 });
+  it("refuses a worktree for a checkout with no commit, and starts only at the next person start", async () => {
+    awd = await startSessionDaemon();
     const unborn = await tempDir("awu-");
     await execa("git", ["-C", unborn, "init", "-q", "-b", "main"]);
     await writeFile(join(unborn, "notes.md"), "notes\n");
@@ -574,13 +537,13 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
     expect(text(comment)).toContain('"Project checkout"');
     expect(await awd.host.list()).toEqual([]);
     expect(awd.server.daemon.sessions!.list()).toEqual([]);
-    // The retries of the same cause write no second comment.
+    // No retry: no second comment.
     await new Promise((r) => setTimeout(r, 1500));
     const starts = (await awd.rows(task.id)).filter(
       (r) => r.type === "comment.added" && text(r).startsWith("The session did not start"),
     );
     expect(starts).toHaveLength(1);
-    // The first commit: the next retry starts the session, with no new assignment.
+    // The first commit alone starts nothing; the next person start does.
     await execa("git", ["-C", unborn, "add", "."]);
     await execa("git", [
       "-C",
@@ -593,13 +556,15 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
       "-qm",
       "init",
     ]);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect((await awd.rows(task.id)).some((r) => r.type === "task.claimed")).toBe(false);
+    await awd.eventFrom("ubuntu-01", task.id, "task.assigned", { assignee: "claude@macbook-pro" });
     await awd.waitRow(task.id, (r) => r.type === "session.started");
     expect(awd.worktree(task.id)).not.toBe(unborn);
   }, 60_000);
 
   it("starts again at once after a person assignment, and comments each failure (restart-agent)", async () => {
-    // A start retry wait of 60 s: only the person assignment can give a new try in the test time.
-    awd = await startSessionDaemon({ startRetryMs: 60_000 });
+    awd = await startSessionDaemon();
     const unborn = await tempDir("awr-");
     await execa("git", ["-C", unborn, "init", "-q", "-b", "main"]);
     await awd.server.daemon
@@ -620,9 +585,8 @@ describe.skipIf(!TEST_TMUX)("sessions with tmux and the fake agent", () => {
       device: "macbook-pro",
       retrying: false,
     });
-    // "Restart agent": a person assignment to the same agent.
-    const assigned = await awd.aw(["task", "assign", task.id, "claude@macbook-pro"]);
-    expect(assigned.code, assigned.stderr).toBe(0);
+    // "Start session" of a person with the same agent.
+    await awd.eventFrom("ubuntu-01", task.id, "task.assigned", { assignee: "claude@macbook-pro" });
     await waitFor(async () => (await awd!.rows(task.id)).filter(failed).length === 2, 5000);
     const view = await awd.task(task.id);
     expect(view.start_failure).toMatchObject({ device: "macbook-pro", retrying: false });

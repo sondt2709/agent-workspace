@@ -277,33 +277,6 @@ export function createdByAgent(ctx: AgentContext, task: TaskView): boolean {
   return by !== "" && !by.startsWith("human@");
 }
 
-/**
- * The assignee of a new subtask: with the project switch "Assign new subtasks to the default
- * device" on, the default agent at the first online device of the project list (the first device
- * when none is online); else none (task-model decision §5.1). A subtask of a task that an agent
- * created gets none: an agent subtask never starts another subtask by itself (owner decision Q8,
- * fix list 0-4), so a person sees each deeper level before it costs a session. A subtask in
- * another project than its parent gets none either.
- */
-export function subtaskAssignee(ctx: AgentContext, project: string): string | null {
-  if (createdByAgent(ctx, ctx.task)) return null;
-  // A subtask in another project waits for the human: the switch of that project never starts
-  // a session in another repository with no person step (final check fc1-13).
-  if (project !== ctx.task.project) return null;
-  const service = ctx.host.service;
-  const doc = service.view.projects.find((p) => p.slug === project);
-  if (!doc?.switches.assign_new_subtasks_to_default_device) return null;
-  const devices = doc.devices.filter(
-    (d) => service.view.devices.find((v) => v.slug === d)?.role !== "mobile",
-  );
-  const online = new Set(
-    (service.presence?.devices ?? []).filter((d) => d.online).map((d) => d.device),
-  );
-  online.add(service.device.slug);
-  const device = devices.find((d) => online.has(d)) ?? devices[0];
-  return device ? `${doc.default_agent}@${device}` : null;
-}
-
 /** `task_create`: a subtask of the session task, by the agent (docs/workflow.md 4.6). */
 export async function createSubtask(ctx: AgentContext, input: SubtaskInput) {
   const parent = ctx.task;
@@ -330,16 +303,15 @@ export async function createSubtask(ctx: AgentContext, input: SubtaskInput) {
       input.test_server !== undefined ? input.test_server : copy ? parent.test_server : null,
     credentials: input.credentials ?? (copy ? parent.credentials : []),
     links: input.links ?? (copy ? parent.links : []),
-    assignee: subtaskAssignee(ctx, project),
+    // An agent never starts a session: a new subtask has no assignee, and an assignee in the
+    // input is ignored (openspec task-loop). The project switch of older versions is not read.
+    assignee: null,
   };
   const result = await ctx.host.service.createTask(body, ctx.actor);
   const task = result.task;
   const key = task.key ?? task.id;
   return {
-    next:
-      task.assignee === null
-        ? `Created ${key}. It waits for the human to assign it ("Needs you: assign").`
-        : `Created ${key}, assigned to ${task.assignee} by the project switch.`,
+    next: `Created ${key}. It waits for a person to start a session ("Needs you: start a session").`,
     event: result.event,
     applied: result.applied,
     reason: result.reason,

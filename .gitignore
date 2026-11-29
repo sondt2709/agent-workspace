@@ -15,3 +15,5 @@ tmp/
 build/
 local.properties
 google-services.json
+# JVM crash logs: they hold local paths.
+hs_err_pid*.log

@@ -15,19 +15,18 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * The session options of the New task and New session forms (openspec session-options): the
- * permission mode, agent teams, the working folder and "Switch to the task branch". [permissionMode]
- * null means the project default. [folder] is the text of "Other folder"; it counts only for [workIn]
- * `folder`. [switchBranch] counts only for [workIn] `checkout`. The defaults are the defaults of the
- * schema: an event with these values has no options. The forms of a person start with [NewTaskDraft.START_OPTIONS]
- * or [forNewSession].
+ * The session options of New task and Start session (openspec session-options and agent-session-link):
+ * the permission mode, the working folder, "Switch to the task branch" and the options of the agent
+ * plugin ([agentOptions], for example `model` and `agent_teams` of Claude Code). [permissionMode] null
+ * means the project default. [folder] is the text of "Other folder"; it counts only for [workIn]
+ * `folder`. [switchBranch] counts only for [workIn] `checkout`.
  */
 data class SessionOptionsDraft(
     val permissionMode: String? = null,
-    val agentTeams: Boolean = false,
     val workIn: String = SessionOptions.WORKTREE,
     val folder: String = "",
     val switchBranch: Boolean = true,
+    val agentOptions: Map<String, JsonPrimitive> = emptyMap(),
 ) {
     /** The folder of the event: the trimmed text for `folder`, else null. */
     val eventFolder: String? get() = if (workIn == SessionOptions.FOLDER) folder.trim() else null
@@ -35,15 +34,15 @@ data class SessionOptionsDraft(
     /** The `switch_branch` of the event: false only for `checkout` with the switch off. */
     val eventSwitchBranch: Boolean get() = workIn != SessionOptions.CHECKOUT || switchBranch
 
+    /** `agent_options.agent_teams` of Claude Code. */
+    val agentTeams: Boolean get() = agentOptions[AGENT_TEAMS]?.takeIf { !it.isString }?.booleanOrNull == true
+
     /**
      * This draft for a checkout where "Separate worktree" is not available
      * ([WorktreeRule.available]): `worktree` becomes `checkout`. Else the same draft.
      */
     fun fitting(worktreeAvailable: Boolean): SessionOptionsDraft =
         if (!worktreeAvailable && workIn == SessionOptions.WORKTREE) copy(workIn = SessionOptions.CHECKOUT) else this
-
-    /** This draft when the person changed it from [initial], else null: then the event has no options. */
-    fun changedFrom(initial: SessionOptionsDraft): SessionOptionsDraft? = takeIf { normal() != initial.normal() }
 
     /** A problem that stops the write, or null. The computer checks the folder again at the start. */
     fun problem(): String? =
@@ -54,36 +53,33 @@ data class SessionOptionsDraft(
             else -> null
         }
 
+    // The old field `agent_teams` too: an older awd reads only it.
     internal fun forCreate() =
-        TaskCreatedV1.SessionOptions(permissionMode, agentTeams, workIn, eventFolder, eventSwitchBranch)
+        TaskCreatedV1.SessionOptions(permissionMode, agentTeams, workIn, eventFolder, eventSwitchBranch, agentOptions)
 
     internal fun forAssign() =
-        TaskAssignedV1.SessionOptions(permissionMode, agentTeams, workIn, eventFolder, eventSwitchBranch)
-
-    /** The folder text and the branch switch do not count for another place. */
-    private fun normal() =
-        copy(
-            folder = if (workIn == SessionOptions.FOLDER) folder.trim() else "",
-            switchBranch = eventSwitchBranch,
-        )
+        TaskAssignedV1.SessionOptions(permissionMode, agentTeams, workIn, eventFolder, eventSwitchBranch, agentOptions)
 
     companion object {
         const val FOLDER_PROBLEM = "Write the folder as an absolute path, for example /work/billing-api."
 
-        /** The options that a task has now: the start values of the New session form. */
-        fun of(task: TaskView): SessionOptionsDraft = of(task.sessionOptions)
+        /** The option key of Claude Code agent teams (`agent_options.agent_teams`). */
+        const val AGENT_TEAMS = "agent_teams"
 
+        /** The options of the merged view of a task, for the rows of the task page. */
         fun of(options: SessionOptionsView?): SessionOptionsDraft =
             options?.let {
-                SessionOptionsDraft(it.permissionMode, it.agentTeams, it.workIn, it.folder.orEmpty(), it.switchBranch)
+                SessionOptionsDraft(
+                    permissionMode = it.permissionMode,
+                    workIn = it.workIn,
+                    folder = it.folder.orEmpty(),
+                    switchBranch = it.switchBranch,
+                    agentOptions =
+                        it.agentOptions
+                            .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.let { p -> k to p } }
+                            .toMap(),
+                )
             } ?: SessionOptionsDraft()
-
-        /**
-         * The start values of New session: the options of the task. A task with no options starts
-         * with "Agent teams" on (openspec session-options), so the event has the change.
-         */
-        fun forNewSession(task: TaskView): SessionOptionsDraft =
-            task.sessionOptions?.let(::of) ?: SessionOptionsDraft(agentTeams = true)
     }
 }
 

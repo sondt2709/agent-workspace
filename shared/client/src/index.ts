@@ -218,24 +218,31 @@ export class AwClient {
       S.taskEditReply,
       { body },
     );
-  assignTask = (
-    ws: string,
-    task: string,
-    assignee: string,
-    sessionHost?: "tmux" | "orca",
-    sessionOptions?: T.SessionOptionsInput,
-  ) =>
+  /**
+   * Starts a session of the task: a person `task.assigned` (openspec agent-session-link). The
+   * device of the agent claims the task; a running session of the task stops first (`replaced`).
+   */
+  startSession = (ws: string, task: string, body: T.StartSessionInput) =>
     this.request<T.TaskWriteReply>(
       "POST",
-      `/v1/workspaces/${encode(ws)}/tasks/${encode(task)}/assign`,
+      `/v1/workspaces/${encode(ws)}/tasks/${encode(task)}/sessions/start`,
       S.taskWriteReply,
-      {
-        body: {
-          assignee,
-          ...(sessionHost ? { session_host: sessionHost } : {}),
-          ...(sessionOptions ? { session_options: sessionOptions } : {}),
-        },
-      },
+      { body },
+    );
+  /** Asks the owner device to resume the stopped session: `session.resume_requested`. */
+  resumeSession = (ws: string, task: string, session: string) =>
+    this.request<T.TaskWriteReply>(
+      "POST",
+      `/v1/workspaces/${encode(ws)}/tasks/${encode(task)}/sessions/resume`,
+      S.taskWriteReply,
+      { body: { session } },
+    );
+  /** The last session choices of a project (openspec agent-session-link). */
+  sessionChoices = (ws: string, project: string) =>
+    this.request<T.SessionChoices>(
+      "GET",
+      `/v1/workspaces/${encode(ws)}/projects/${encode(project)}/session-choices`,
+      S.sessionChoicesReply,
     );
   /** Archives the task; `stop` stops a running session first (openspec task-actions). */
   archiveTask = (ws: string, task: string, options: { stop?: boolean } = {}) =>

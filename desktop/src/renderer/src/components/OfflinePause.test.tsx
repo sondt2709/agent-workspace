@@ -61,7 +61,7 @@ describe("pause of an offline device", () => {
     ).toBeTruthy();
   });
 
-  it("shows the pause and Assign to another device… on the task detail", async () => {
+  it("shows the pause and Start new session… on the task detail", async () => {
     installBridge(handlers);
     renderApp(
       <DialogsProvider ws="ws-1">
@@ -71,11 +71,11 @@ describe("pause of an offline device", () => {
     expect(await screen.findByText("Paused · MacBook Pro offline.")).toBeTruthy();
     expect(
       screen.getByText(
-        "It continues when MacBook Pro is back. Assign it to another device to continue now.",
+        "It continues when MacBook Pro is back. Start a new session on another device to continue now.",
       ),
     ).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Assign to another device…" }));
-    expect(await screen.findByText(/^Paused: MacBook Pro offline\./)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Start new session…" }));
+    expect(await screen.findByRole("dialog", { name: /Start session/ })).toBeTruthy();
   });
 });
 
@@ -106,7 +106,7 @@ describe("pause of a revoked device (openspec revoke-device)", () => {
     expect(within(needsYou).getByText("Add rate limit")).toBeTruthy();
   });
 
-  it("shows the Inbox card with Change assignee…, which opens the Assign dialog", async () => {
+  it("shows the Inbox card Session stopped with Start new session…, and no Resume", async () => {
     installBridge(revokedHandlers);
     renderApp(
       <DialogsProvider ws="ws-1">
@@ -117,12 +117,12 @@ describe("pause of a revoked device (openspec revoke-device)", () => {
     // The Inbox is a list and a detail: the row opens the detail with the card.
     await userEvent.click(await screen.findByRole("button", { name: /AW-21/ }));
     const card = await screen.findByRole("region", { name: "AW-21 needs you" });
-    expect(within(card).getByText("Paused · ubuntu-01 was revoked.")).toBeTruthy();
     expect(
-      within(card).getByText("Change the assignee to continue on another device."),
+      within(card).getByText("Session stopped on ubuntu-01: ubuntu-01 was revoked"),
     ).toBeTruthy();
     expect(screen.getAllByLabelText(/needs you$/)).toHaveLength(1);
-    await userEvent.click(within(card).getByRole("button", { name: "Change assignee…" }));
-    expect(await screen.findByText(/^Paused: ubuntu-01 was revoked\./)).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "Resume session" })).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "Start new session…" }));
+    expect(await screen.findByRole("dialog", { name: /Start session/ })).toBeTruthy();
   });
 });

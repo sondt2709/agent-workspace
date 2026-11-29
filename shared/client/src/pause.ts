@@ -37,8 +37,8 @@ export function presencePauseText(cause: string, device: string, names?: DeviceN
 }
 
 function nextStep(cause: string, name: string): string {
-  if (cause === "device_revoked") return `Change the assignee to continue on another device.`;
-  return `It continues when ${name} is back. Assign it to another device to continue now.`;
+  if (cause === "device_revoked") return `Start a new session on another device.`;
+  return `It continues when ${name} is back. Start a new session on another device to continue now.`;
 }
 
 /**

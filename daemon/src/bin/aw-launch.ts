@@ -61,7 +61,12 @@ for (;;) {
   await clock.sleep(250);
 }
 
-const adapter = makeAdapter(settings);
+let adapter;
+try {
+  adapter = makeAdapter(settings, launch.agent ?? "claude");
+} catch (error) {
+  fail(2, (error as Error).message);
+}
 if (launch.trust && adapter.trustFolder) {
   // With no trust entry, Claude Code shows the trust screen, and awd answers it (design 13).
   await adapter

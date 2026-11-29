@@ -66,7 +66,7 @@ object InboxItems {
         when (val reason = task.reasons.firstOrNull()) {
             null -> "Needs you"
             is NeedsYouReason.Gate -> if (reason.kind in ASKS) "Reply to a question" else Texts.gateLabel(reason.kind)
-            NeedsYouReason.Assign -> "Assign task"
+            NeedsYouReason.Assign -> "Start a session"
             is NeedsYouReason.Paused -> "Paused: ${Texts.pauseText(reason.cause)}"
         }
 

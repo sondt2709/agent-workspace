@@ -53,6 +53,35 @@ async function record(d: SessionTestDaemon, task: string) {
 }
 
 describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake agent", () => {
+  it("links the Orca terminal at the start, then the Orca session id after a hook (session-host-orca)", async () => {
+    awd = await startSessionDaemon({ orca: ORCA });
+    const task = await awd.createTask("reply ready");
+    const started = await awd.waitRow(task.id, (r) => r.type === "session.started", 40_000);
+    const rec = await record(awd, task.id);
+    expect(data(started).host_ref).toEqual({
+      worktree: rec.pane!.window,
+      terminal: rec.pane!.pane,
+    });
+    const linked = await awd.waitRow(
+      task.id,
+      (r) =>
+        r.type === "session.linked" &&
+        typeof (data(r).host_ref as Record<string, unknown> | undefined)?.orca_session === "string",
+      40_000,
+    );
+    const id = (data(linked).host_ref as { orca_session: string }).orca_session;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await awd.task(task.id)).session?.host_ref).toEqual({
+      worktree: rec.pane!.window,
+      terminal: rec.pane!.pane,
+      orca_session: id,
+    });
+    // One value, one event: the next hooks write no second session.linked.
+    await awd.sendMessage("pixel-9", task.id, rec.id, "reply again");
+    await awd.waitRow(task.id, (r) => r.type === "message.agent" && text(r) === "again");
+    expect((await awd.rows(task.id)).filter((r) => r.type === "session.linked")).toHaveLength(1);
+  }, 90_000);
+
   it("starts in an Orca worktree, delivers a 2-line answer with terminal send, and stops the process group", async () => {
     awd = await startSessionDaemon({ orca: ORCA });
     const task = await awd.createTask("ask Which limit per client? | 100/min|1000/min");
@@ -289,7 +318,14 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
     // The agent stops (a crash): its group gets SIGKILL. The answer comes before the resume.
     process.kill(-session.pane!.pgid, "SIGKILL");
     await awd.answerFrom("pixel-9", task.id, gate, "1000/min\nper client");
-    await awd.waitRow(task.id, (r) => r.type === "session.resumed", 40_000);
+    // The session stops; the person resumes it (openspec agent-session-link).
+    await awd.waitRow(task.id, (r) => r.type === "session.ended", 40_000);
+    await awd.eventFrom("pixel-9", task.id, "session.resume_requested", { session: session.id });
+    await awd.waitRow(
+      task.id,
+      (r) => r.type === "session.resumed" && text(r).startsWith("[AW resume]"),
+      40_000,
+    );
     const human = await awd.waitRow(
       task.id,
       (r) => r.type === "message.human" && data(r).delivery_id === gate,
@@ -376,7 +412,7 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
       session_host: "orca",
     });
     const later = created.task as unknown as { id: string };
-    await awd.client.assignTask("-", later.id, "claude@macbook-pro");
+    await awd.client.startSession("-", later.id, { assignee: "claude@macbook-pro" });
     const second = await awd.waitRow(later.id, (r) => r.type === "session.started", 40_000);
     expect(data(second)).toMatchObject({ host: "orca" });
     expect((await record(awd, later.id)).host).toBe("orca");
@@ -447,7 +483,8 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
       "Checkout in Orca",
       "--first-message",
       "reply in the checkout",
-      "--assignee",
+      "--start",
+      "--agent",
       "claude@macbook-pro",
       "--work-in",
       "checkout",
@@ -485,7 +522,10 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
     await awd.waitRow(task.id, (r) => r.type === "session.ended");
     // The branch stays checked out in the Orca worktree: a tmux session runs there (also when
     // Orca is down and AW falls back to tmux).
-    await awd.client.assignTask("-", task.id, "claude@macbook-pro", "tmux");
+    await awd.client.startSession("-", task.id, {
+      assignee: "claude@macbook-pro",
+      session_host: "tmux",
+    });
     await awd.waitRow(
       task.id,
       (r) => r.type === "session.started" && data(r).host === "tmux",
@@ -527,7 +567,10 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
     try {
       // tmux, as after the 60 s detect cache: the new session would run in the Orca worktree of
       // the task, next to the agent that AW cannot stop.
-      await awd.client.assignTask("-", task.id, "claude@macbook-pro", "tmux");
+      await awd.client.startSession("-", task.id, {
+        assignee: "claude@macbook-pro",
+        session_host: "tmux",
+      });
       const wait = await awd.waitRow(
         task.id,
         (r) => r.type === "comment.added" && text(r).startsWith("The new session waits"),
@@ -579,7 +622,10 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
     expect(first.cwd).toBe(join(awd.home, "worktrees", `aw-${task.key}`));
     expect((await awd.aw(["session", "stop", first.id])).code).toBe(0);
     await awd.waitRow(task.id, (r) => r.type === "session.ended");
-    await awd.client.assignTask("-", task.id, "claude@macbook-pro", "orca");
+    await awd.client.startSession("-", task.id, {
+      assignee: "claude@macbook-pro",
+      session_host: "orca",
+    });
     const notice = await awd.waitRow(
       task.id,
       (r) => r.type === "comment.added" && text(r).startsWith(`The branch ${first.branch}`),
@@ -622,7 +668,7 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
 });
 
 describe.skipIf(!TEST_TMUX || REAL)("another incarnation of the Orca terminal", () => {
-  it("closes the old terminal with no signal and resumes in a new one", async () => {
+  it("closes the old terminal with no signal, and the person resume opens a new one", async () => {
     awd = await startSessionDaemon({ orca: "fake" });
     const task = await awd.createTask("reply first run");
     await awd.waitRow(
@@ -639,7 +685,13 @@ describe.skipIf(!TEST_TMUX || REAL)("another incarnation of the Orca terminal", 
     state.terminals.find((t) => t.handle === session.pane!.pane)!.incarnationId =
       "00000000-0000-0000-0000-000000000000";
     await writeFile(file, JSON.stringify(state, null, 2));
-    await awd.waitRow(task.id, (r) => r.type === "session.resumed", 40_000);
+    await awd.waitRow(task.id, (r) => r.type === "session.ended", 40_000);
+    await awd.eventFrom("pixel-9", task.id, "session.resume_requested", { session: session.id });
+    await awd.waitRow(
+      task.id,
+      (r) => r.type === "session.resumed" && text(r).startsWith("[AW resume]"),
+      40_000,
+    );
     const after = JSON.parse(await readFile(file, "utf8")) as typeof state;
     expect(after.terminals.find((t) => t.handle === session.pane!.pane)?.closed).toBe(true);
     const resumed = await record(awd, task.id);
@@ -690,7 +742,7 @@ describe.skipIf(!TEST_TMUX || REAL)("an Orca that is too old", () => {
 });
 
 describe.skipIf(!TEST_TMUX || REAL)("continuity in Orca (integrate-continuity)", () => {
-  it("applies the resume limit to an Orca session and names the Orca worktree in Take over terminal", async () => {
+  it("stops an Orca session whose agent dies after its SessionStart, with the cause", async () => {
     awd = await startSessionDaemon({
       orca: "fake",
       fakeEnv: { FAKE_CLAUDE_EXIT_AFTER_START: "1" },
@@ -698,22 +750,15 @@ describe.skipIf(!TEST_TMUX || REAL)("continuity in Orca (integrate-continuity)",
     const task = await awd.createTask("reply never in orca");
     const comment = await awd.waitRow(
       task.id,
-      (r) => r.type === "comment.added" && text(r).startsWith("Resume failed"),
+      (r) => r.type === "comment.added" && text(r).startsWith("Session stopped"),
       60_000,
     );
-    expect(text(comment)).toMatch(/no progress after 2 resumes/);
-    expect(text(comment)).toContain(`Open the Orca worktree aw-${task.id}`);
-    expect(text(comment)).not.toContain("tmux");
-    const gate = await awd.waitRow(
-      task.id,
-      (r) => r.type === "gate.opened" && data(r).kind === "take_over_terminal",
-    );
-    expect(text(gate)).toContain(`Open the Orca worktree aw-${task.id}`);
-    expect(data(gate).options).toEqual(["Resume again", "Leave it stopped"]);
+    expect(text(comment)).toBe("Session stopped on macbook-pro: the agent exited.");
     const rows = await awd.rows(task.id);
     expect(rows.find((r) => r.type === "session.started")).toMatchObject({
       event: { data: { host: "orca" } },
     });
+    expect(rows.some((r) => r.type === "gate.opened")).toBe(false);
     expect((await record(awd, task.id)).state).toBe("failed");
   }, 90_000);
 

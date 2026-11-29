@@ -33,6 +33,11 @@ export interface SessionView {
   name?: string | null;
   terminal?: { window: string | null; pane: string | null } | null;
   pid?: number | null;
+  /** The permission mode of the session (openspec session-options), or null. */
+  permission_mode?: "default" | "accept_edits" | "skip" | null;
+  /** The session link of the agent and the host plugins (openspec agent-session-link). */
+  agent_ref?: Record<string, string> | null;
+  host_ref?: Record<string, string> | null;
 }
 
 /**
@@ -51,6 +56,12 @@ export function sessionLink(session: SessionView): string[] {
             .filter(Boolean)
             .join(" · "),
     );
+  }
+  // The other keys of the plugin link (openspec agent-session-link), raw: a value that a line
+  // above shows already is left out.
+  const shown = lines.join(" ");
+  for (const [key, value] of Object.entries({ ...session.host_ref, ...session.agent_ref })) {
+    if (value && !shown.includes(value)) lines.push(`${key} ${value}`);
   }
   if (session.pid) lines.push(`pid ${session.pid}`);
   return lines;
@@ -217,7 +228,7 @@ export const GATE_LABEL: Record<string, string> = {
   question: "Reply to a question",
   reply: "Reply to a question",
   approve_proposal: "Approve proposal",
-  assign: "Assign task",
+  assign: "Start a session",
   approve_command: "Approve command",
   approve_result: "Approve result",
   approve_knowledge: "Approve knowledge change",

@@ -1,6 +1,6 @@
-// The triage session of the collector (openspec inbox-mattermost, spec inbox-triage "Triage
+// The Inbox sessions of the collector (openspec inbox-mattermost, spec inbox-triage "Triage
 // session" and spec inbox-sources "Move to the remote device"): a move stops the session, and a
-// failed resume (two timeouts with no pane) starts a new session at the next item.
+// session that stops by itself waits for a person Resume (openspec agent-session-link).
 import { FakeClock, type CardView, type SourceView } from "@aw/core";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +14,8 @@ import {
   cardSession,
   Collector,
   ITEM_TIMEOUT_MS,
+  PANE_EXITED,
+  RESUME_INPUT,
   targetsOf,
   type TriageItem,
 } from "./collector.ts";
@@ -47,29 +49,47 @@ const SOURCE = {
   run_requested: null,
 } as unknown as SourceView;
 
-/** A triage session whose pane never runs: each resume fails. */
-class DeadTriage {
+/** The error of each next `open` of a fake session, or null. */
+let openError: string | null = null;
+
+/** An Inbox session: `open` gives a live pane, `kill` ends it. */
+class FakeTriage {
   readonly sent: string[] = [];
+  readonly opened: { mode: "new" | "resume"; text: string }[] = [];
   started = false;
   stopped = 0;
+  live = false;
   readonly id: string;
   constructor(id: string) {
     this.id = id;
   }
   adopt() {}
   get pane() {
-    return null;
+    return this.opened.length > 0 && this.live
+      ? { host: "tmux", window: "@1", pane: "%1", pid: 1, pgid: 1 }
+      : null;
   }
   alive() {
-    return Promise.resolve(false);
+    return Promise.resolve(this.live);
+  }
+  open(mode: "new" | "resume", text: string) {
+    if (openError) return Promise.reject(new Error(openError));
+    this.opened.push({ mode, text });
+    this.started = true;
+    this.live = true;
+    return Promise.resolve();
   }
   send(text: string) {
+    if (!this.live) return Promise.reject(new Error("The Inbox session does not run"));
     this.sent.push(text);
-    this.started = true;
     return Promise.resolve();
+  }
+  kill() {
+    this.live = false;
   }
   stop() {
     this.stopped += 1;
+    this.live = false;
     return Promise.resolve();
   }
 }
@@ -77,6 +97,7 @@ class DeadTriage {
 const quiet = { info() {}, warn() {}, error() {}, debug() {} } as unknown as Logger;
 let dir = "";
 afterEach(async () => {
+  openError = null;
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
@@ -89,7 +110,8 @@ function start() {
     text: "Which Node version runs on staging?",
     at: new Date(clock.now() - 5 * 60_000).toISOString(),
   });
-  const sessions: DeadTriage[] = [];
+  const sessions: FakeTriage[] = [];
+  const pushes: string[] = [];
   const view = { sources: [SOURCE], cards: [] as unknown[] };
   const service = { device: { slug: "macbook-pro" }, view, clock } as unknown as WorkspaceService;
   const collector = new Collector({
@@ -99,12 +121,16 @@ function start() {
     stateDir: dir,
     openSource: () => Promise.resolve(source),
     triage: (id) => {
-      const session = new DeadTriage(id);
+      const session = new FakeTriage(id);
       sessions.push(session);
       return session as unknown as TriageSession;
     },
+    pushStopped: (_source, cause) => {
+      pushes.push(cause);
+      return Promise.resolve();
+    },
   });
-  return { clock, sessions, view, collector };
+  return { clock, sessions, pushes, view, collector, source };
 }
 
 describe("Collector triage session", () => {
@@ -133,24 +159,92 @@ describe("Collector triage session", () => {
     expect(collector.health()).toBeNull();
   });
 
-  it("starts a new session after a failed resume", async () => {
-    const { clock, sessions, collector } = start();
+  it("opens the session at the first item after a person Start", async () => {
+    const { sessions, collector } = start();
     await collector.tick();
     expect(sessions.length).toBe(1);
-    expect(sessions[0]!.sent).toEqual([expect.stringMatching(/^\[AW triage batch /)]);
-    // The first timeout sends the item once more to the same session.
-    clock.advance(ITEM_TIMEOUT_MS + 1);
+    expect(sessions[0]!.opened).toEqual([
+      { mode: "new", text: expect.stringMatching(/^\[AW triage batch /) },
+    ]);
+    expect(collector.health()!.sessions[0]).toMatchObject({ state: "running", cause: null });
+  });
+
+  it("stops a session whose pane exits: the cause, one push, the batch waits, and no new pane", async () => {
+    const { clock, sessions, pushes, collector, source } = start();
     await collector.tick();
-    expect(sessions[0]!.sent.length).toBe(2);
-    // The second timeout: the pane does not run, so the session is dropped.
-    clock.advance(ITEM_TIMEOUT_MS + 1);
+    sessions[0]!.kill();
     await collector.tick();
-    // At the next schedule, the batch goes to a new session with a new id.
+    const health = collector.health()!.sessions[0]!;
+    expect(health).toMatchObject({ state: "crashed", cause: PANE_EXITED, waiting: 1 });
+    expect(pushes).toEqual([expect.stringContaining(PANE_EXITED)]);
+    // New messages and later schedules open nothing: only a person resumes it.
+    source.add({
+      id: "m2",
+      conversation: "dm-lan",
+      text: "And on prod?",
+      at: new Date(clock.now()).toISOString(),
+    });
+    for (let i = 0; i < 3; i++) {
+      clock.advance(ITEM_TIMEOUT_MS + 15 * 60_000);
+      await collector.tick();
+    }
+    expect(sessions.flatMap((s) => s.opened)).toHaveLength(1);
+    expect(pushes).toHaveLength(1);
+    expect(collector.health()!.sessions[0]).toMatchObject({ state: "crashed", waiting: 2 });
+  });
+
+  it("opens the same session with --resume at a person Resume, then sends the waiting batch", async () => {
+    const { clock, sessions, view, collector } = start();
+    await collector.tick();
+    sessions[0]!.kill();
+    await collector.tick();
+    const topic = collector.health()!.sessions[0]!.topic;
+    const request = {
+      ...ref,
+      hlc: "2026-11-23T10:05:00.000Z#0000",
+      request: "r1",
+      action: "resume",
+    };
+    view.sources = [{ ...SOURCE, session_requests: { [topic]: request } } as SourceView];
+    await collector.tick();
+    const opened = sessions.flatMap((s) => s.opened);
+    expect(opened.at(-1)).toEqual({ mode: "resume", text: RESUME_INPUT });
+    expect(new Set(sessions.map((s) => s.id)).size).toBe(1);
+    expect(collector.health()!.sessions[0]).toMatchObject({ state: "running", cause: null });
+    // The same request does not open it again; the batch goes at the next schedule.
     clock.advance(15 * 60_000 + 1);
     await collector.tick();
-    expect(sessions.length).toBe(2);
-    expect(sessions[1]!.id).not.toBe(sessions[0]!.id);
-    expect(sessions[1]!.sent).toEqual([expect.stringMatching(/^\[AW triage batch /)]);
+    expect(sessions.flatMap((s) => s.opened)).toHaveLength(2);
+    expect(sessions.at(-1)!.sent).toEqual([expect.stringMatching(/^\[AW triage batch /)]);
+  });
+
+  it("stops a session that does not open, with the error as the cause", async () => {
+    const { sessions, view, collector } = start();
+    await collector.tick();
+    sessions[0]!.kill();
+    await collector.tick();
+    openError = "tmux is not installed";
+    const topic = collector.health()!.sessions[0]!.topic;
+    const request = {
+      ...ref,
+      hlc: "2026-11-23T10:05:00.000Z#0000",
+      request: "r1",
+      action: "resume",
+    };
+    view.sources = [{ ...SOURCE, session_requests: { [topic]: request } } as SourceView];
+    await collector.tick();
+    expect(collector.health()!.sessions[0]).toMatchObject({
+      state: "crashed",
+      cause: "The Inbox session did not start: tmux is not installed",
+    });
+  });
+
+  it("ignores a resume request from before this device collected", async () => {
+    const { sessions, view, collector } = start();
+    const request = { ...ref, request: "r0", action: "resume" };
+    view.sources = [{ ...SOURCE, session_requests: { direct: request } } as SourceView];
+    await collector.tick();
+    expect(sessions.flatMap((s) => s.opened).map((o) => o.mode)).toEqual(["new"]);
   });
 
   it("looks for the post of an older reply before it posts, when it becomes the collecting device", async () => {
@@ -188,7 +282,7 @@ describe("Collector triage session", () => {
       log: quiet,
       stateDir: dir,
       openSource: () => Promise.resolve(source),
-      triage: (id) => new DeadTriage(id) as unknown as TriageSession,
+      triage: (id) => new FakeTriage(id) as unknown as TriageSession,
     });
     await collector.tick();
     expect(source.postCalls).toBe(0);
@@ -216,7 +310,9 @@ describe("Collector asks", () => {
       },
     ];
     await collector.tick();
-    expect(sessions[0]!.sent[0]).toBe("[AW inbox ask a1 card c1] Partner limit: Make it shorter");
+    expect(sessions[0]!.opened[0]!.text).toBe(
+      "[AW inbox ask a1 card c1] Partner limit: Make it shorter",
+    );
   });
 });
 
@@ -290,7 +386,7 @@ function routing(plan: { topics: unknown[] }) {
     last_message_at: null,
   });
   const at = (minutes: number) => new Date(clock.now() - minutes * 60_000).toISOString();
-  const sessions: (DeadTriage & { key: string })[] = [];
+  const sessions: (FakeTriage & { key: string })[] = [];
   const view = { sources: [{ ...SOURCE, ...plan }], cards: [] as unknown[] };
   const service = { device: { slug: "macbook-pro" }, view, clock } as unknown as WorkspaceService;
   const collector = new Collector({
@@ -300,7 +396,7 @@ function routing(plan: { topics: unknown[] }) {
     stateDir: dir,
     openSource: () => Promise.resolve(source),
     triage: (id, session) => {
-      const triage = Object.assign(new DeadTriage(id), { key: session.key });
+      const triage = Object.assign(new FakeTriage(id), { key: session.key });
       sessions.push(triage);
       return triage as unknown as TriageSession;
     },
@@ -371,7 +467,16 @@ describe("Collector routing", () => {
     expect(t.routed()).toEqual({});
     expect(t.sessions).toEqual([]);
     expect(t.collector.health()?.sessions).toEqual([
-      { topic: "mobile", state: "paused", waiting: 0, last_batch_at: null },
+      {
+        topic: "mobile",
+        state: "paused",
+        waiting: 0,
+        last_batch_at: null,
+        cause: null,
+        request: null,
+        agent_ref: null,
+        host_ref: null,
+      },
     ]);
   });
 

@@ -11,7 +11,6 @@ import { join } from "node:path";
 import type { Logger } from "../log.ts";
 import { isAgentAuthor } from "../service/queues.ts";
 import type { WorkspaceService, WriteResult } from "../service/workspace.ts";
-import { readThreadLine } from "../sessions/context.ts";
 import type { SessionRecord } from "../sessions/records.ts";
 import { writePrivate } from "../sessions/records.ts";
 import { hookEventId } from "../sessions/spool.ts";
@@ -47,10 +46,6 @@ export interface LoopHost {
   task(id: string): TaskView | undefined;
   /** The running session of a task on this device that holds the accepted claim. */
   runningSession(task: string): SessionRecord | undefined;
-  /** Asks for a new session of the task whose first input is this notice. */
-  restartWith(task: string, notice: { id: string; text: string }): void;
-  /** True when a person stopped the session of the claim on this device (`aw session stop`). */
-  stoppedByPerson(task: string): boolean;
   /** Ends a done session and closes its window (state `ended`). */
   finish(record: SessionRecord): Promise<void>;
   /** The wait of a permission request before the hook denies (120 s). */
@@ -324,7 +319,11 @@ export class TaskLoop {
     return row ? hlcMs(row.hlc) : null;
   }
 
-  /** "Subtask AW-13 done" to the parent session, once per subtask (docs/workflow.md 4.10.4). */
+  /**
+   * "Subtask AW-13 done" to the running parent session, once per subtask (docs/workflow.md 4.10.4).
+   * With no running parent session, AW starts none: the notice goes to the next session of the
+   * parent that a person starts or resumes (openspec task-loop).
+   */
   async #parentNotices(): Promise<void> {
     const service = this.#host.service;
     for (const parent of service.view.tasks) {
@@ -336,24 +335,14 @@ export class TaskLoop {
         const doneAt = this.#doneAt(sub) ?? hlcMs(sub.last_hlc ?? "1970-01-01T00:00:00.000Z#0000");
         const noticeId = hookEventId(doneAt, `subtask-done/${parent.id}/${sub.id}`);
         if (this.#host.rows(parent.id).some((r) => r.id === noticeId)) continue;
-        const text =
-          `[AW notice ${noticeId}] Subtask ${sub.key ?? sub.id} done: ${sub.title ?? ""}`.trimEnd();
         const running = this.#host.runningSession(parent.id);
-        if (running) {
-          await this.notice(
-            parent.id,
-            running.id,
-            noticeId,
-            `Subtask ${sub.key ?? sub.id} done: ${sub.title ?? ""}`.trimEnd(),
-          );
-        } else if (!this.#host.stoppedByPerson(parent.id)) {
-          // A session that a person stopped stays stopped (principle 4): the notice waits for the
-          // next session that the person starts (review task-loop, workflow problem 3).
-          this.#host.restartWith(parent.id, {
-            id: noticeId,
-            text: `${text}\n\n${readThreadLine(parent.key ?? parent.id)}`,
-          });
-        }
+        if (!running) continue;
+        await this.notice(
+          parent.id,
+          running.id,
+          noticeId,
+          `Subtask ${sub.key ?? sub.id} done: ${sub.title ?? ""}`.trimEnd(),
+        );
       }
     }
   }

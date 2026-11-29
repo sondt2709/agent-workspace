@@ -3,8 +3,11 @@ package com.agentworkspace.android.ui
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import com.agentworkspace.control.InboxCards
+import com.agentworkspace.control.LastSessionChoices
 import com.agentworkspace.control.ScreenStates
 import com.agentworkspace.control.TaskPageLayout
 import com.agentworkspace.control.TerminalPaneState
@@ -118,11 +121,82 @@ class ScreensScreenshotTest {
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
 
+    /**
+     * The health of the computers with the plugins of awd (openspec agent-session-link): Claude Code with
+     * Model and Agent teams; tmux on both, Orca on macbook-pro.
+     */
+    private val withPlugins: WorkspaceSnapshot by lazy {
+        fun health(orca: Boolean) =
+            Json
+                .parseToJsonElement(
+                    """{"agents":[{"name":"claude","label":"Claude Code","options":[""" +
+                        """{"key":"model","label":"Model","kind":"choice","choices":[""" +
+                        """{"value":"opus","label":"Opus"},{"value":"sonnet","label":"Sonnet"}],"default":"opus"},""" +
+                        """{"key":"agent_teams","label":"Agent teams","kind":"boolean","default":false}],""" +
+                        """"link":[{"key":"session_id","label":"Claude session"}]}],""" +
+                        """"hosts":[{"name":"tmux","label":"tmux","link":[]}""" +
+                        (if (orca) """,{"name":"orca","label":"Orca","link":[]}""" else "") + "]}",
+                ).jsonObject
+        snapshot.copy(health = mapOf("ubuntu-01" to health(false), "macbook-pro" to health(true)))
+    }
+
+    /** The last choices of a project with no task of a person: the defaults of the rule. */
+    private val choices = LastSessionChoices.of(LastSessionChoices.input(snapshot, "billing-api", emptyList()))
+
+    private fun newTask(name: String) {
+        compose.setContent {
+            AwTheme {
+                Surface { NewTaskScreen(withPlugins, creating = false, loadChoices = { choices }, onCreate = {}) {} }
+            }
+        }
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+    }
+
+    private fun startSession(name: String) {
+        val task = withPlugins.tasks.first { it.key == "AW-22" }
+        compose.setContent {
+            AwTheme {
+                Surface {
+                    StartSessionScreen(task, withPlugins, loadChoices = { choices.copy(device = "macbook-pro") }, {}) {}
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+    }
+
+    /** The "Create task" form of an action card with the section "Agent session". */
+    private fun cardTaskForm(name: String) {
+        val snapshot = inbox.copy(health = withPlugins.health)
+        val action = snapshot.cards.first { it.category == "action" && it.tasks.isEmpty() }
+        compose.setContent {
+            AwTheme {
+                Surface {
+                    CardScreen(
+                        card = action,
+                        snapshot = snapshot,
+                        onSet = { _, _, _ -> },
+                        onProject = {},
+                        creating = false,
+                        onReply = {},
+                        onAsk = {},
+                        onCreateTask = {},
+                        onOpenTask = {},
+                        loadChoices = { choices },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Create task…").performClick()
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+    }
+
     private fun taskPage(
         name: String,
         inPane: Boolean = false,
+        taskKey: String = "AW-7",
     ) {
-        val task = snapshot.tasks.first { it.key == "AW-7" }
+        val snapshot = withPlugins
+        val task = snapshot.tasks.first { it.key == taskKey }
         compose.setContent {
             AwTheme {
                 Surface {
@@ -141,7 +215,7 @@ class ScreensScreenshotTest {
                             loadThread = { _, _ -> ThreadWindow.EMPTY },
                             loadTerminal = { TerminalPaneState(null, null, null) },
                             parts = TaskDetailParts({ _, _, _ -> null }, { emptyList() }, { false }, {}),
-                            actions = TaskPageActions({ _, _, _, _ -> }, {}, { _, _ -> }),
+                            actions = TaskPageActions({ _, _, _, _ -> }, { _, _ -> }),
                         )
                     }
                 }
@@ -177,6 +251,22 @@ class ScreensScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = "w1240dp-h800dp-night-mdpi")
     fun taskPageTablet() = taskPage("task-page-1240dp")
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
+    fun taskPageWithNoSession() = taskPage("no-session-412dp", taskKey = "AW-22")
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h2200dp-night-xxhdpi")
+    fun cardTaskFormPhone() = cardTaskForm("card-create-task-412dp")
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h1400dp-night-xxhdpi")
+    fun newTaskPhone() = newTask("new-task-412dp")
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h1100dp-night-xxhdpi")
+    fun startSessionPhone() = startSession("start-session-412dp")
 
     private companion object {
         /** A fixed now of the fixture: 2026-11-22T15:20:00Z, 7 minutes after the newest task event. */

@@ -163,7 +163,7 @@ class ScreensTest {
                 assertEquals("AW-7", link["Name"])
                 assertEquals("tmux window aw-01a2 · pane %12", link["Terminal"])
                 assertEquals("4242", link["Pid"])
-                // An open gate or Assign shows as one line on the other tabs (the gate of AW-7 is answered).
+                // An open gate or a start shows as one line on the other tabs (the gate of AW-7 is answered).
                 val gate = task.gates.first()
                 val none = task.copy(needsYouReasons = emptyList())
                 assertEquals(null, TaskDetail.needsYouLine(none))
@@ -181,6 +181,8 @@ class ScreensTest {
                         task.copy(
                             gates = listOf(gate.copy(state = "open")),
                             needsYouReasons = listOf(NeedsYouReason.Assign),
+                            session = null,
+                            assignee = null,
                         ),
                     ),
                 )

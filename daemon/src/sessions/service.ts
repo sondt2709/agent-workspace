@@ -29,8 +29,6 @@ export interface SessionServiceOptions {
   inboxHealth?: (workspace: string) => HealthInbox | null;
   /** The wait of the permission hook. Default 120 s (tests give a short one). */
   permissionTimeoutMs?: number;
-  /** The wait before a new try of a failed session start. Default 60 s (tests give a short one). */
-  startRetryMs?: number;
   /** The wait before AW looks again for a missing host or agent. Default PREPARE_RETRY_MS. */
   prepareRetryMs?: number;
   /** The sync check of the ready checks (add-task-loop). Default: in sync (one device). */
@@ -59,7 +57,6 @@ export class SessionService {
   readonly #log: Logger;
   readonly #clock: Clock;
   readonly #waits: PermissionWaits;
-  readonly #startRetryMs: number | undefined;
   readonly #hostNoticeMs: number | undefined;
   readonly #prepareRetryMs: number;
   readonly #managers = new Map<string, SessionManager>();
@@ -95,7 +92,6 @@ export class SessionService {
       options.clock,
       options.permissionTimeoutMs ?? PERMISSION_TIMEOUT_MS,
     );
-    this.#startRetryMs = options.startRetryMs;
     this.#hostNoticeMs = options.hostNoticeMs;
     this.#prepareRetryMs = options.prepareRetryMs ?? PREPARE_RETRY_MS;
     this.tokens = new SessionTokens(options.settings.home);
@@ -241,7 +237,6 @@ export class SessionService {
         stateDir: join(this.#settings.home, "push"),
       },
       ...(this.#credentials ? { credentials: this.#credentials } : {}),
-      ...(this.#startRetryMs === undefined ? {} : { startRetryMs: this.#startRetryMs }),
       ...(this.#hostNoticeMs === undefined ? {} : { hostNoticeMs: this.#hostNoticeMs }),
       auth: () => auth.state,
       bootMs: this.#bootMs,

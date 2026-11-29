@@ -56,7 +56,10 @@
     "task.released": "session",
     "task.resumed": "activity",
     "task.stage_changed": "activity",
-    "task.unarchived": "activity"
+    "task.unarchived": "activity",
+    "session.resume_requested": "session",
+    "session.linked": "session",
+    "inbox.session_requested": "session"
   },
   "cases": [
     {
@@ -752,7 +755,7 @@
         {
           "event": "e1",
           "style": "line",
-          "line": "Proposal v1 · replaced by v2"
+          "line": "Proposal v1 \u00b7 replaced by v2"
         },
         {
           "event": "e3",

@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | Target architecture for all phases (arc42, short form) |
-| Version | 0.8 (libraries for the local API, the MCP server, the clients and the logs; adaptive layouts; 2026-11-22) |
+| Version | 0.9 (2026-11-29: only a person starts or resumes a session, the session link and the plugin descriptions, `decisions/2026-11-29-agent-session-link.md`. 0.8: libraries for the local API, the MCP server, the clients and the logs; adaptive layouts; 2026-11-22) |
 | Readers | System architects, maintainers, contributors |
 | Source of truth | `principles.md`. When this document and the principles disagree, this document is wrong. |
 | Related | `prd.md` v0.9, `workflow.md`, `phase-1.md`, `tech-stack.md`, `decisions/`, `feasibility-details.md` |
@@ -15,8 +15,8 @@ This document describes the final architecture of AW. Each building block and ea
 | Priority | Quality | Scenario | Measure | Phase |
 |---|---|---|---|---|
 | 1 | Continuity | The laptop is closed for 24 h. ubuntu-01 is on. | Tasks on ubuntu-01 continue. Gates reach the phone. | P1 |
-| 1 | Continuity | `kill -9` stops awd, or ubuntu-01 reboots, during a session. | awd runs again within 10 s. No hook event is lost. AW resumes each interrupted session within 2 min. | P1 |
-| 1 | Continuity | The 5-hour usage limit stops the agent. | "Paused: usage limit. Resumes at 15:45." No push. Work continues within 5 min after the reset. | P1 |
+| 1 | Continuity | `kill -9` stops awd, or ubuntu-01 reboots, during a session. | awd runs again within 10 s. No hook event is lost. A live session keeps running. Within 2 min, each dead session shows "Session stopped" with its cause, and the person gets a push. "Resume session" resumes it. | P1 |
+| 1 | Continuity | The 5-hour usage limit stops the agent. | "Paused: usage limit." with the reset time 15:45. AW sends no text to the agent. Claude Code continues by itself, or the person gets one push at the reset and selects "Resume session". | P1 |
 | 1 | Agreement | 3 devices work for 7 days with sleep, restarts and network loss. | 0 lost changes. Each device shows the same board after sync. | P1 |
 | 2 | Ownership | The person has no cloud account. | The task loop works on the person's own devices (`prd.md` 8.5.1). | P1 |
 | 2 | Remote management | The phone and ubuntu-01 are online. The human answers a gate on the phone. | The agent gets the answer within 30 s through sync (P1, spike S2), within 5 s on the live channel (P2). | P1, P2 |
@@ -67,7 +67,7 @@ This document describes the final architecture of AW. Each building block and ea
 | mobile | Pixel 9 | Yes | No | A remote control with its own copy of the files. |
 
 1. Each project has an ordered list of devices that run agents, for example ubuntu-01, then MacBook Pro. With no remote device, the local device runs the agents.
-2. A device is offline after 90 s with no heartbeat (4.4). Its tasks wait: a running task shows "Paused: ubuntu-01 offline", and queued tasks stay. AW never changes the agent or the device of a task by itself. The human can select "Assign to another device…" (`decisions/2026-11-23-manual-move.md`).
+2. A device is offline after 90 s with no heartbeat (4.4). Its tasks wait: a running task shows "Paused: ubuntu-01 offline", and queued tasks stay. AW never changes the agent or the device of a task by itself. The human can select "Start new session…" with another device (`decisions/2026-11-23-manual-move.md`).
 3. For shared files, the priority is local > remote > mobile, then the order in the device list (4.3.2).
 
 ## 3. Building blocks
@@ -93,9 +93,10 @@ awd
 ├── index       local SQLite index from the files; MongoDB query syntax (sift)             P1
 ├── sync        SyncTransport host: syncthing (P1); r2, iroh (P2); gdrive (P3)             P1
 ├── identity    device keys, signed device records, pairing, revoke                       P1
-├── agents      sessions; adapters: claude (P1), codex, opencode, pi (P3); hosts: tmux,   P1
-│               orca, pty (P1), Claude Code background sessions (P3)
-├── continuity  reconcile, resume, pause states, usage windows, sign-in state, watchdog    P1
+├── agents      sessions; adapters by name from a registry: claude (P1), codex, opencode, P1
+│               pi (P3); hosts: tmux, orca, pty (P1), Claude Code background sessions (P3)
+├── continuity  reconcile, stop with a cause, resume of a person, pause states, usage     P1
+│               windows, sign-in state, watchdog
 ├── queue       agent queues, budget per login; slots: test-slot leases, fencing tokens   P1
 ├── kb          KnowledgeStore: files (P1), vector and graph (P3); history store; digest   P1
 ├── live        LiveChannel: direct wss on LAN and Tailscale (P1); iroh (P2)               P1
@@ -147,7 +148,9 @@ systemd user manager (linger: starts at boot, no login) · macOS laptop: LaunchA
 | Data | File | Writer | Merge |
 |---|---|---|---|
 | Task state, gate result, thread messages | `tasks/<id>/log/<device>.jsonl`, snapshot `task.yaml` | The owner device: the device with the highest accepted `task.claimed` epoch. Before a claim: the device that created the task. | Only the state events of the owner at that point in the order count. A claim counts only from the device of the current assignee (`not_assignee_device`). |
-| Assignment | `task.assigned` | A human on any device. Only with the project switch "Assign new subtasks to the default device" on: the session device of the parent. A task with no assignee opens "Assign task". | The newest HLC wins. |
+| Assignment (session start) | A person `task.assigned`, or a person `task.created` with an assignee | A person on any device. An agent event never sets an assignee. A task with no assignee shows "Start session". | The newest HLC wins. |
+| Session requests | `session.resume_requested`, `session.stop_requested`, `inbox.session_requested` | A person on any device | The owner device acts once on each request of the current session. A request of an agent or of `aw@<device>` does not count. |
+| Session link | `agent_ref` and `host_ref` of `session.started`; `session.linked` | The owner device | The newest value of each key wins. |
 | Gate answer | The log of the device that answers | Any device | The owner uses the first answer that it reads and writes `gate.resolved`. A later answer becomes a comment. |
 | Comment | The log of the device | Any device | Append only. |
 | Title, priority; the first message until the first session starts | `task.edited` events | Any device | The newest HLC wins, per field. |
@@ -171,7 +174,7 @@ systemd user manager (linger: starts at boot, no login) · macOS laptop: LaunchA
 
 #### 4.3.4 Move and repair
 1. **One session per task.** A device starts or resumes a session only after it writes `task.claimed {epoch, device, session, based_on}` with an epoch above each epoch that it knows. After a wake or a reconnect, awd reads the merged logs first. A session with a lower epoch stops and shows "Moved to ubuntu-01".
-2. "Move to ubuntu-01" (or "Assign to another device…" on a paused task) is a human `task.assigned` to an agent on ubuntu-01. AW never writes it by itself (`decisions/2026-11-23-manual-move.md`). The old owner sees the new assignee, stops its session, pushes the work branch (decision D10) and writes `task.released`. The new device claims the task when it reads `task.released`. Until its claim, the task shows "Moving to ubuntu-01" (`moving_to` in the merged view).
+2. "Move to ubuntu-01" (or "Start new session…" on a paused or stopped task) is a human `task.assigned` to an agent on ubuntu-01. AW never writes it by itself (`decisions/2026-11-23-manual-move.md`). The old owner sees the new assignee, stops its session, pushes the work branch (decision D10) and writes `task.released`. The new device claims the task when it reads `task.released`. Until its claim, the task shows "Moving to ubuntu-01" (`moving_to` in the merged view).
 3. When the old owner is offline, the task waits until the human moves it. After the move, the new device claims the task at once and starts from the last pushed checkpoint. A claim counts only from the device of the current assignee, so the old owner cannot claim the task back. State events that the old owner wrote after the claim do not count. Its comments and artifacts still merge. When it wakes, it pushes its unpushed work as `aw/<key>-<device>-<time>` and writes a thread comment with the branch name (`comment.added`, which counts from any device; a `message.*` event of a former owner does not count); AW never drops it (task-model decision §5.5).
 4. AW never deletes a task folder. It sets `archived: true`. The index accepts a log file with no `task.yaml` (ST5). A removed project (`project.removed`, `phase-1.md` 6.9) takes its tasks out of the views; their folders stay.
 5. A conflict copy of a device-owned file is a fault. The owner device merges the lines by event id and removes the copy. The index reads both until then. A conflict copy of a snapshot is rebuilt from the logs. An unexpected repair creates the Inbox item "Sync problem".
@@ -197,17 +200,20 @@ systemd user manager (linger: starts at boot, no login) · macOS laptop: LaunchA
 1. **Terminal mode** (P1, works with a plan): AW starts the user's own `claude` in the session host through the fixed launcher (4.6.2). The user signs in on Anthropic's own page. Launch: `claude --session-id <uuid> -n <task-key> --plugin-dir <aw-plugin> --settings <session-settings> --permission-mode <mode> --allowedTools "Bash(aw ask *)" ... "Bash(aw thread *)" "mcp__plugin_aw_aw__*" -- "<first input>"` (one `Bash` rule per agent command, `phase-1.md` 9.1.6).
 2. **Structured mode** (P2): the Agent SDK with the user's own API key and `pathToClaudeCodeExecutable` set to the user's `claude`. Never with a plan.
 3. **AW plugin directory** (`plugins/agent-claude/plugin/`): `.claude-plugin/plugin.json` with `"name": "aw"`, `.mcp.json` with the server key `aw` (6.4), so the tools are `mcp__plugin_aw_aw__<tool>`. A contract test reads the manifest name and checks the allow rule in `aw-launch`. Also `skills/aw/SKILL.md`, `hooks/hooks.json` (generated per CLI version), `bin/aw`, `bin/aw-hook`, `bin/aw-statusline` (the usage windows, 4.6.6). Phase 1 has one `hooks/hooks.json` for the covered versions. The session settings file has the allow rules and the `statusLine` command. `permissions.denyInsteadOfPrompting` waits for spike S7: the 120 s hook covers the case. AW never edits the user settings or the repository `CLAUDE.md`, except the trust entry of a worktree that AW created or a folder that a person chose (4.6.2). The session settings file also holds the deny rules of the person commands, and for the session options `skipDangerousModePermissionPrompt` (skip mode) and the agent team setting (`phase-1.md` 9.1.7).
-4. **First input and context**: a Discuss session gets the first message as is. A later session (a subtask, or a move) gets the first message, the approved proposal word for word, and "Read `aw thread <key> --ancestors` before you act". A SessionStart hook (`startup`, `resume`, `compact`) returns `additionalContext` of at most 10,000 characters: the task fields, the gate state, the handoff and the knowledge list. After each compaction, the thread shows "Context compacted at 14:20". When compaction fails, AW starts a new session with a handoff.
+4. **First input and context**: a Discuss session gets the first message as is. A later session (a subtask, or a move) gets the first message, the approved proposal word for word, and "Read `aw thread <key> --ancestors` before you act". A SessionStart hook (`startup`, `resume`, `compact`) returns `additionalContext` of at most 10,000 characters: the task fields, the gate state, the handoff and the knowledge list. After each compaction, the thread shows "Context compacted at 14:20". After a failed compaction, AW starts no new session by itself.
 5. **Hooks**: `aw-hook <Event>` writes one JSON file per event into the spool and exits. AW reads agent output only from hooks and the transcript, never from a terminal screen.
-   - **Thread (principle 8)**: UserPromptSubmit writes each human input as raw text (the first message, typed text, delivered answers), and Stop writes each agent reply (`last_assistant_message`) with `source: turn`, which shows only in the Session tab. No summary replaces them. The agent sends its updates through AW (`aw message`, the MCP tools); a turn with no update gets one notice. awd warns once when a hook has the `session_id` of another Claude session (`decisions/2026-11-25-agent-pushes-updates.md`).
+   - **Thread (principle 8)**: UserPromptSubmit writes each human input as raw text (the first message, typed text, delivered answers), and Stop writes each agent reply (`last_assistant_message`) with `source: turn`, which shows only in the Session tab. No summary replaces them. The agent sends its updates through AW (`aw message`, the MCP tools). AW sends no notice after a turn with no update. awd warns once when a hook has the `session_id` of another Claude session (`decisions/2026-11-25-agent-pushes-updates.md`).
    - **Gates from the terminal**: PreToolUse turns `AskUserQuestion` into "Answer question" and `ExitPlanMode` into "Approve proposal". A turn that ends with a question opens "Reply", unless a question, proposal or reply gate of the same turn is open.
    - **Other**: PermissionRequest = rule or gate, Notification = dialog open or usage state, StopFailure = pause cause, SessionEnd = transcript copy.
    - **Redaction**: each event writer replaces the credential values of the session with `[redacted:<name>]`, and its MCP token with `[redacted:mcp-token]`. The files layer does the same in each text file of a task (terminal snapshot, proposal version, text artifact) before it writes the file (`phase-1.md` 3.3.5).
 6. **Safe delivery**: `aw ask` returns at once, because the Bash tool times out after 2 minutes. AW delivers each answer as the next input only when no dialog is open: one paste (`paste-buffer -p`), then one Enter. A delivery id in the text, for example `[AW answer q-3]`, is confirmed by the UserPromptSubmit hook.
-7. **New session**: the old session goes to the session history. The new one gets a handoff (plan, decisions, open questions, last comments, diff statistics) from `aw handoff` or from the transcript.
+7. **Start new session**: a person `task.assigned` ends the old session with `session.ended {reason: replaced}`, and the old session goes to the session history. The new one gets a handoff (plan, decisions, open questions, last comments, diff statistics) from `aw handoff` or from the transcript.
 8. **Checkpoints** (decision D10): at each Stop of a session, AW pushes the work branch `aw/<task-key>` to `origin` with `--force-with-lease`, on each device (a remote device can go offline too). Only the session with the highest claim epoch pushes. The lease is the remote commit that the session based on or pushed: AW never replaces a commit that it did not see, and a failure writes one thread comment per cause. The hooks of the repository run (no `--no-verify`). Before a new worktree, AW fetches `aw/<task-key>` and bases the branch on it; a local branch with own commits stays. A move continues from it. **Degraded mode**: when managed settings block `--plugin-dir` or hooks, AW shows "Limited status".
 9. **Orca** (`host-orca`, optional per device, from 1.4.257): the rules are in 4.6.2 item 4. When Orca is absent or off, AW uses tmux and `git worktree` and shows "Orca: not available".
 10. **Ready protocol**: the agent calls the `ready` tool or runs `aw ready` (it returns at once; `--missing` opens questions). The daemon on the implementing device checks: the agent's latest ready report has no open missing item, the proposal is approved, the task has an assignee, and `knowledge` and `secure` are complete (4.4). Only then AW delivers "Start implementing" and sets the stage to Implement. When the implementing device is another device, the discuss device writes `session.ended reason=moved`, the implementing device writes a new claim, and its new session runs `aw ready` there (`workflow.md` 4.7).
+11. **Only a person starts or resumes a session** (`decisions/2026-11-29-agent-session-link.md`). awd claims a task only for a person `task.assigned`, or a person `task.created` with an assignee, that is newer than the current session. It resumes a session only for a person `session.resume_requested {session}` of the current session. awd sends no nudge, no usage-limit continue and no error retry. It does not retry a failed start, and starts no session for a done subtask. The MCP server has no tool that starts or resumes a session. These stay: the start after a person start (also from the queue or after a dependency), the Enter on the trust screen, the reopen of a pane that exited with 3, the adoption of a live window, the delivery of gate answers and messages, and the triage batches to a running triage session.
+12. **Session link**: a task, and each Inbox source, has at most one current session. `session.started` has `agent_ref` (Claude: `{session_id, name}`) and `host_ref` (tmux: `{window, pane}`; Orca: `{worktree, terminal}`). The plugins fill them with the keys of their `describe().link`. A value that a plugin learns later goes in `session.linked {session, agent_ref?, host_ref?}`. `name` and `terminal` stay for old readers.
+13. **Agent and host descriptions**: `AgentRuntimeAdapter.describe()` and `SessionHost.describe()` (6.2) give the labels, the options and the link fields. Device health has `agents` (each registered agent plugin whose `detect()` finds the agent) and `hosts`. The apps build the fields Agent, Runs in and the agent options only from them. The agent options are `session_options.agent_options`; agent-claude reads `model` and `agent_teams` there, with the old `session_options.agent_teams` as a fallback.
 
 ### 4.6 Continuity
 #### 4.6.1 Service supervision
@@ -217,43 +223,43 @@ systemd user manager (linger: starts at boot, no login) · macOS laptop: LaunchA
 #### 4.6.2 Session host
 1. Default: `tmux -L aw` with `exit-empty off` and `remain-on-exit on`, one window per session (`aw-<task-id>`). awd only connects to it.
 2. **Launcher**: awd writes the first input to a file and opens the window with exec-form arguments, never a shell string. The fixed script `aw-launch` reads the file and the 0600 credential files, then runs claude with `--` before the message. AW allows the agent commands (`Bash(aw ask *)`, `Bash(aw message *)`, ..., never the whole CLI, so the agent cannot answer its own gates), denies the person commands in the session settings and in its PreToolUse guard (in each permission mode, also in skip mode), and pre-trusts each worktree that it creates and each folder that a person chose for the task (the project checkout or another folder, openspec session-options): `aw-launch` adds only the trust entry of that worktree path to the user's Claude Code state file, after a backup, and only on a Claude Code version that the contract tests cover (`engineering-rules.md` 7.1). On another version, AW answers the trust screen through `capture-pane` before the first input. No token or user text appears in a shell command or a window name. awd reads `capture-pane` only to find dialogs, including the trust screen, for the watchdog, and for the terminal snapshot that people see (`phase-1.md` 3.1.1). `CLAUDE_CODE_NONBLOCKING_STDOUT=1` keeps a stopped reader from freezing claude.
-3. Direct PTY (`node-pty`) is the fallback when tmux is missing. The PTY dies with awd, so each awd restart uses the resume path.
-4. **Orca** (`host-orca`, `phase-1.md` 9.9): `aw doctor` finds the binary (the config path, then the macOS app bundle, then `orca-ide` or `orca` on PATH) and stores the full path. AW creates a session in 2 steps: `worktree create`, then `terminal create --command "exec env AW_NODE=... AW_HOME=... <aw-launch path> <session>"`. It never uses `orca agent launch`, which cannot pass the launch flags. `--command` carries only ids, because the shell history keeps it. Input: `terminal send --enter` with the safe-delivery rules of 4.5. The text is a CLI argument (no stdin input), an exception that a maintainer approved for phase 1 (`engineering-rules.md` 12). Output: only hooks and the transcript, because `terminal read` returned 2-column text. Stop: the process group of the pid from `terminal create`, then `terminal close`.
+3. Direct PTY (`node-pty`) is the fallback when tmux is missing. The PTY dies with awd, so each awd restart stops its sessions with a cause (4.6.3).
+4. **Orca** (`host-orca`, `phase-1.md` 9.9): `aw doctor` finds the binary (the config path, then the macOS app bundle, then `orca-ide` or `orca` on PATH) and stores the full path. AW creates a session in 2 steps: `worktree create`, then `terminal create --command "exec env AW_NODE=... AW_HOME=... <aw-launch path> <session>"`. It never uses `orca agent launch` or `orca worktree create --agent`, which cannot pass the launch flags. Orca still shows the tab as an agent tab through its hooks in the user Claude settings (tested on Orca 1.4.268). host-orca fills `host_ref {worktree, terminal}` at the open. After a hook event of a session with no `orca_session`, it reads `orca agent list --worktree id:<worktree> --json` at most once per 30 s and finds the agent by the pane key `<tabId>:<leafId>` of `terminal show`. awd then writes `session.linked` with `host_ref.orca_session`. A failure writes no event. `--command` carries only ids, because the shell history keeps it. Input: `terminal send --enter` with the safe-delivery rules of 4.5. The text is a CLI argument (no stdin input), an exception that a maintainer approved for phase 1 (`engineering-rules.md` 12). Output: only hooks and the transcript, because `terminal read` returned 2-column text. Stop: the process group of the pid from `terminal create`, then `terminal close`.
 
 #### 4.6.3 Reconcile at start
 1. Read the session records with the exact pids: the pane pid, the claude pid and the process group id. List the tmux windows with the pane pid and `pane_dead`. Match them to sessions by these stored ids, never with `pgrep -f`. Attach the reader to each live session and drain its spool.
-2. Resume each session that has no live process and holds the highest claim epoch (4.6.4). When the boot time changed, revoke the test-slot leases from before the boot. Write "Sessions resumed 3/3" to device health.
+2. A session that holds the highest claim epoch and has no live process is not resumed. The owner device writes `session.ended {reason: crashed}` with the cause ("the agent exited", or "the device restarted" when the boot time changed), and sends the push "Session stopped on <device>: <cause>". AW opens no window. A live window `aw-<task>` whose process has the session id is adopted. A pane that exited with the status 3 during a person start (`aw-launch`: awd not ready) opens again after 30 s, at most 20 times. When the boot time changed, revoke the test-slot leases from before the boot.
 3. **Forced stop** (a move, Cancel, a revoke): send SIGTERM to the process group of the pane, then SIGKILL after 5 s, then kill each remaining descendant. Background commands kept running after a `kill -9` of claude alone.
 
-#### 4.6.4 Resume after a crash or a reboot
+#### 4.6.4 Resume of a stopped session
+Only a person `session.resume_requested {session}` of the current session resumes it. With a dead pane, AW opens a new window (items 1 and 2). With a live pane and a pause, AW delivers the notice "The person resumed the session. Continue the interrupted step." AW then writes `session.resumed` and `task.resumed`, and sets the resume count to 0. A request for another session, or for a session that runs with no pause, changes nothing.
 1. AW creates the session UUID and stores the full launch flags, because Claude Code does not restore them. Recovery: `claude --resume <uuid> <the stored flags> -- "<continue message>"` in a new window with the same name. The message is the last argument; another order lost it once. It names the interrupted step from the last PreToolUse event with no PostToolUse event.
 2. Before a resume, AW checks that no live process owns the session id. AW selects Resume in the "Resume this conversation?" dialog. An unknown screen opens "Take over terminal". AW never puts a session back in `bypassPermissions` silently.
 3. AW copies the transcript at each Stop and SessionEnd, because Claude Code deletes transcripts after 30 days.
-4. The thread shows "ubuntu-01 restarted at 03:12. AW resumed the session at 03:13." The resume count resets only after progress (a Stop, a PostToolUse, or 10 min alive). After 2 resumes with no progress, or 5 in one hour, AW opens "Take over terminal" with a push; a lost transcript starts the session again with the first input and a note (`phase-1.md` 9.7.3).
+4. The thread shows `session.ended` with its cause, then `session.resumed`. A resume with no conversation starts again with `--session-id` and the first input. A lost transcript starts the session again with the first input and a note (`phase-1.md` 9.7.3).
 
 #### 4.6.5 Pause states
 The task state **Paused** has `{cause, since, resumes_at?, next_step, needs_human}`. This table is the canonical list.
 
 | Cause | Example text | Next step | Needs the human | Push |
 |---|---|---|---|---|
-| `usage_limit` | Paused: usage limit. Resumes at 15:45. | Claude Code or AW continues at the reset (4.6.6). | No | No |
-| `usage_limit_weekly` | Paused: weekly limit. Resumes Mon 09:00. | AW continues at the reset. The Inbox item offers Wait, Turn on usage credits, Switch this agent to an API key. | No | No |
-| `continue_cap` | Paused: 3 automatic continues used. | Gate "Continue after usage limit". | Yes | Yes |
-| `device_offline` | Paused: MacBook Pro is asleep. | Continues when the device is back. Action: "Assign to another device…" (no gate opens). | No | No |
-| `device_restart` | Paused: ubuntu-01 restarting. | AW resumes the session after the boot (4.6.4). | No | No |
+| `usage_limit` | Paused: usage limit. The limit resets at 15:45. | Claude Code continues by itself, or the person selects "Resume session" after the reset (4.6.6). | After the reset | At the reset |
+| `usage_limit_weekly` | Paused: weekly limit. The limit resets Mon 09:00. | The person selects "Resume session" after the reset. The Inbox item offers Wait, Turn on usage credits, Switch this agent to an API key. | After the reset | At the reset |
+| `device_offline` | Paused: MacBook Pro is asleep. | Continues when the device is back. Action: "Start new session…" (no gate opens). | No | No |
+| `device_restart` | Paused: ubuntu-01 restarting. | After the boot, the session stops with the cause "the device restarted" (4.6.3). Action: "Resume session" (4.6.4). | After the boot | After the boot |
 | `device_revoked` | Paused: MacBook Pro was revoked. | Action: "Change assignee". | Yes | No |
 | `network_lost` | Paused: ubuntu-01 has no network. | Continues when the network is back. | No | No |
 | `waiting_for_sync` | Paused: waiting for sync, knowledge 92 %. | Starts when the files arrive (4.4). Action: "Sync now". | No | No |
 | `task_moving` | Paused: moving to ubuntu-01. | Starts on the new device after `task.released`, or at once when the old owner is offline (4.3.4). | No | No |
-| `agent_error` | Paused: agent error (server_error). Retry at 14:32. | Retry with backoff. After 3 failures, gate "Take over terminal". | After 3 failures | With the gate |
+| `agent_error` | Paused: agent error (server_error). | Action: "Resume session". AW sends no retry notice. | Yes | Yes |
 | `login_expired` | Paused: login expired on ubuntu-01. | Action: "Sign in" (4.6.7). | Yes | Yes |
 
-A pause is not a gate. Only a pause that needs the human sends a push, except `device_revoked`, which the human made. The desktop app shows a notification for `device_revoked` (4.10.6), because the revoke can come from another computer. `device_offline` and `device_revoked` come from the presence, not from a `task.paused` event. A paused session does not count toward the maximum of its agent.
+AW writes no `continue_cap` pause any more (`decisions/2026-11-29-agent-session-link.md`). A pause is not a gate. Only a pause that needs the human sends a push, except `device_revoked`, which the human made. The desktop app shows a notification for `device_revoked` (4.10.6), because the revoke can come from another computer. `device_offline` and `device_revoked` come from the presence, not from a `task.paused` event. A paused session does not count toward the maximum of its agent.
 
 #### 4.6.6 Usage limits
 1. `aw-statusline` sends `rate_limits.five_hour` and `rate_limits.seven_day` (`used_percentage`, `resets_at`) to the spool, then runs the user's own statusline command. A StopFailure with `error=rate_limit` and a window at 100 % sets the pause. Terminal text is a fallback only.
-2. A reset in less than 24 h: Claude Code continues by itself. AW confirms with `quota_auto_resume_fired` and sends Enter on `quota_auto_resume_stale`. AW continues by itself only after a restart, or for a reset more than 24 h away (`resets_at` + 2 min).
-3. After 3 automatic continues in one session, AW opens "Continue after usage limit". AW obeys `quota_auto_resume_disabled`.
+2. Claude Code can continue by itself (the Notification `quota_auto_resume_fired`, or the next prompt or tool event). Then AW writes `task.resumed`. AW sends no text and no key to the session: no continue notice, and no Enter on `quota_auto_resume_stale`.
+3. At `resumes_at`, the owner device sends one push "Usage limit reset: <key>", and the task shows "Resume session". AW opens no gate "Continue after usage limit".
 4. All sessions of one login share the windows. AW starts no queued task above 90 % of the 5-hour window and creates one Inbox item per login.
 
 #### 4.6.7 Sign-in state
@@ -263,12 +269,12 @@ A pause is not a gate. Only a pause that needs the human sends a push, except `d
 #### 4.6.8 Agent queue
 1. Each agent (`claude@ubuntu-01`) has `maxWorking` (default 2) and an ordered queue. A session at a gate, paused or ended does not count.
 2. AW starts a queued task only when the device is online, the count is below the maximum, the login is valid and below the budget, and the disk is less than 95 % full.
-3. A task enters the queue only by a human action or by a rule of the credential owner. The device of the agent applies `queue.reordered` events from any device. The newest order wins.
+3. A task enters the queue only by a person start. The device of the agent applies `queue.reordered` events from any device. The newest order wins.
 4. Each device shows the position and the cause of a queued task from the merged files: the task views, the presence, and the `queue` limits that the device of the agent writes into its `health.yaml` (`phase-1.md` 9.6.11).
 
 #### 4.6.9 Watchdog
 1. Every 30 s, awd checks the pane, the time of the last hook event and a hash of the screen. After 2 min with no hook event and no pane change, while the session runs and no gate is open, the task shows "No recent update" with the last terminal line. Other devices add 8 s for sync.
-2. After 15 min: a dead process gets a resume. A prompt that no hook reported opens "Take over terminal" (in Orca, AW cannot read the screen: a turn with no hook event for 15 min opens it). A busy process shows "Busy for 15 min: `npm test`". AW never kills a live process.
+2. A dead process stops the session with its cause and a push (4.6.3); AW does not resume it. After 15 min: a prompt that no hook reported opens "Take over terminal" (in Orca, AW cannot read the screen: a turn with no hook event for 15 min opens it). A busy process shows "Busy for 15 min: `npm test`". AW never kills a live process.
 
 #### 4.6.10 Unattended permission prompts
 1. The PermissionRequest hook (`aw-hook permission`) waits on the awd socket. AW rules answer first. An unmatched call becomes "Approve command" with a unique request id (`p-<uuidv7>`). Each answer names that id; a counter id approved the wrong command in the verification.
@@ -316,7 +322,7 @@ A pause is not a gate. Only a pause that needs the human sends a push, except `d
 2. **Push path**: the official build uses the UnifiedPush embedded FCM distributor. FCM accepts Web Push with VAPID, so no AW service is in the path. Fully owned: the person's own ntfy server (decision D12, spike S1).
 3. The body is encrypted for the phone (`aes128gcm`, at most 3 KB): event id, task key, gate, one line. FCM sees only ciphertext.
 4. Each gate push always shows a notification, because FCM can lower the priority of pushes with no visible notification. The phone starts its sync service when it does not run, and shows the full gate card (`phase-1.md` 8).
-5. Policy: a push for a gate, for finished work, and for a pause that needs the human. No push for a pause that continues alone, for the digest or for "Approve knowledge change". P2 adds the opt-in offline alert in the person's own iroh relay (decision D4).
+5. Policy: a push for a gate, for finished work, for a stopped session, for the reset of a usage limit, and for a pause that needs the human. No push for a pause that continues alone, for the digest or for "Approve knowledge change". P2 adds the opt-in offline alert in the person's own iroh relay (decision D4).
 
 ### 4.10 Remote control and live channel
 1. The phone and the desktop app are remote controls. Closing them stops no work. The desktop app is the window of the local awd and reads through the local API (6.3).
@@ -349,8 +355,8 @@ A pause is not a gate. Only a pause that needs the human sends a push, except `d
 1. 23:00. `claude@macbook-pro` works on AW-21. `claude@ubuntu-01` has 2 working sessions and 3 queued tasks.
 2. The human selects "Sync". The app shows "Synced 3 s ago". The human closes the laptop. AW scans again on the sleep notice, when the OS allows it.
 3. After 90 s with no heartbeat from the laptop, ubuntu-01 shows AW-21 as "Paused: MacBook Pro is asleep". No push, no gate. The task waits.
-4. The human selects "Assign to another device…" on the phone and `claude@ubuntu-01`. The phone writes a human `task.assigned`. ubuntu-01 writes `task.claimed` with epoch 2 and starts from the checkpoint `aw/AW-21`.
-5. 08:00. The laptop wakes. It reads the merged logs before it resumes anything, sees the new assignee and epoch 2, and stops its session. It pushes its unpushed work as `aw/AW-21-macbook-pro-0800` with a thread comment (`comment.added`). Home shows "While you were away: 6 tasks done, 1 needs you".
+4. The human selects "Start new session…" on the phone and the device ubuntu-01. The phone writes a human `task.assigned`. ubuntu-01 writes `task.claimed` with epoch 2 and starts from the checkpoint `aw/AW-21`.
+5. 08:00. The laptop wakes. It reads the merged logs before it acts on a session, sees the new assignee and epoch 2, and stops its session. It pushes its unpushed work as `aw/AW-21-macbook-pro-0800` with a thread comment (`comment.added`). Home shows "While you were away: 6 tasks done, 1 needs you".
 
 ### 5.3 The same knowledge file changes on 2 devices (P1)
 1. The human edits `testing.md` on the laptop. At the same time, `claude@ubuntu-01` changes the same file with `aw kb`. The devices are not connected.
@@ -380,12 +386,12 @@ interface SyncResult { at: string; pending: { device: string; items: number; rea
 The Kotlin app has the same interface. Contract tests run both clients against each pinned engine version. `shared/plugin-api/src/sync.ts` is the TypeScript source; `internet` is a direct connection outside the LAN.
 
 ### 6.2 Other interfaces
-`shared/plugin-api` holds each interface in TypeScript. The Kotlin app has `SyncTransport` and the file model only.
+`shared/plugin-api` holds each interface in TypeScript. The Kotlin app has `SyncTransport` and the file model only. awd gets an `AgentRuntimeAdapter` by its name from a registry; an unknown name fails the start with the comment "The session did not start on <device>: no agent plugin <name>".
 
 | Interface | Main methods | P1 | Later |
 |---|---|---|---|
-| AgentRuntimeAdapter | `detect()`, `start(o)` (AW stores the launch flags), `resume(id, {launch, prompt, transcriptPath})`, `processes()`, `authStatus()`, `transcript(id)`. A `SessionHandle` has `send`, `answer(requestId, {allow, input, message, interrupt})`, `interrupt`, `stop`, `events`. | claude (terminal mode) | P2 structured mode; P3 codex, opencode, pi |
-| SessionHost | `detect() → {version, survivesDaemonRestart}`, `open({name, cwd, launcher, env})`, `list()`, `alive(ref)`, `capture(ref, lines)`, `send(ref, keys)`, `attach(ref)`, `close(ref)`. Refs are stored ids, never live handles. | tmux, orca, pty | P3 Claude Code background sessions |
+| AgentRuntimeAdapter | `describe() → {name, label, options, link}` (an option: `{key, label, kind: boolean \| choice, choices?, default}`; a link field: `{key, label}`), `detect()`, `start(o)` (AW stores the launch flags), `resume(id, {launch, prompt, transcriptPath})` (only for a person resume), `processes()`, `authStatus()`, `transcript(id)`. A `SessionHandle` has `send`, `answer(requestId, {allow, input, message, interrupt})`, `interrupt`, `stop`, `events`. | claude (terminal mode) | P2 structured mode; P3 codex, opencode, pi |
+| SessionHost | `describe() → {name, label, link}`, `detect() → {version, survivesDaemonRestart}`, `open({name, cwd, launcher, env})`, `list()`, `alive(ref)`, `capture(ref, lines)`, `send(ref, keys)`, `attach(ref)`, `close(ref)`. Refs are stored ids, never live handles. | tmux, orca, pty | P3 Claude Code background sessions |
 | KnowledgeStore | `list(scope)`, `read(path, version?)`, `write({path, content, base, author, task, kind})`, `history(path)`, `undo(change, by)`, `search(q, {scope, limit})` | files | P3 vector, graph |
 | LiveChannel | `connect(device)`, `stream(ref)`, `send(ref, keys)`, `close()` | direct wss | P2 iroh |
 | PushSender | `register(phone, subscription)`, `send(phone, preview)` | Web Push | P2 offline alert |
@@ -441,13 +447,14 @@ The install steps are in `prd.md` 7.1 and 7.2. The feature matrix is `prd.md` 8.
 | ADR-09 | Own identity: master key, device keys, signed device records. | Firebase Auth | P1 | This document, 4.1 |
 | ADR-10 | Terminal mode with the user's own `claude`. Structured mode only with the user's API key. | The SDK or `claude -p` with a plan | P1, P2 | This document, 4.5 |
 | ADR-11 | Sessions run in tmux in its own service unit, started by a fixed launcher, one session per task by claim epochs. Hooks write the raw thread to a spool. AW writes input by paste only when no dialog is open. | A PTY that awd owns; `http` hooks; `send-keys` typing; reading the screen | P1 | This document, 4.5, 4.6.2 |
-| ADR-12 | A usage limit is a pause with a cause and a resume time. | Fail, or retry in a loop | P1 | This document, 4.6.6 |
+| ADR-12 | A usage limit is a pause with a cause and a reset time. AW sends no continue; the person resumes. | Fail, retry in a loop, or an automatic continue | P1 | This document, 4.6.6 |
 | ADR-13 | Agents write learned knowledge directly, each item in a new file, with Undo and a digest. Rules, locked files and shared knowledge wait for approval (D3). | Approval of each fact | P1 | This document, 4.8.3 |
 | ADR-14 | Permission prompts go to a PermissionRequest hook that waits 120 s, with a unique request id. A deny also goes as human input. `denyInsteadOfPrompting` is the safety net. | PreToolUse `defer`; `bypassPermissions`; counter ids | P1 | This document, 4.6.10 |
 | ADR-15 | Push: standard Web Push from the owner device, one VAPID key per computer, through UnifiedPush embedded FCM or the person's ntfy (D12). | A project push gateway; push through a relay | P1 | This document, 4.9 |
 | ADR-16 | iroh with the person's own relay for the live channel and peer links. | WebSocket relay on Cloudflare Durable Objects; a central relay; Tailscale only | P2 | `decisions/2026-11-22-relay-transport.md` |
 | ADR-17 | R2 is the person's own storage. Each device writes only its own encrypted, write-once objects. | Project storage; one shared head object | P2 | This document, 4.11 |
 | ADR-18 | Plugins are packages with a manifest and permissions. P1 ships them built in. P2 adds the marketplace. | Vendor code in the core | P1, P2 | This document, 6 |
+| ADR-19 | Only a person starts, resumes or stops a session. Each task and each Inbox source has one current session with a session link that the plugins fill. Agent and host plugins describe themselves. | Automatic resume, retry and nudge; Claude fields in the core | P1 | `decisions/2026-11-29-agent-session-link.md` |
 | ADR-19 (D20) | Agents use an MCP server in awd (Streamable HTTP on 127.0.0.1, per-session token). The `aw` CLI stays. Both call the same service code. | MCP on a Unix socket (Claude Code cannot connect); MCP only, with no CLI | P1 | This document, 6.4 |
 | ADR-20 (D21) | The desktop app talks to awd only from its main process over `awd.sock`. The renderer uses a preload bridge. | A TCP port; a socket in the renderer | P1 | This document, 6.3 |
 | ADR-21 (D19) | P1 ships and tests `host-tmux` (default) and `host-orca` (optional plugin, per device). | Orca in the core; Orca only after P1 | P1 | `decisions/2026-11-22-modules.md` |
@@ -488,3 +495,4 @@ The product terms are in `prd.md` section 6. This document adds:
 | Sync transport | A plugin that moves the files between devices: Syncthing (P1), R2 and iroh (P2), Google Drive (P3). |
 | Live channel | A direct connection for terminal streams and takeover: wss on LAN or Tailscale (P1), iroh (P2). |
 | MCP server | The `mcp` module of awd. Agents call the AW tools through it (6.4). |
+| Session request | A person event that starts, resumes or stops a session: `task.assigned`, `session.resume_requested`, `session.stop_requested`, `inbox.session_requested`. |

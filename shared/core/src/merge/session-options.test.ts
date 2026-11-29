@@ -7,6 +7,7 @@ const own = {
   work_in: "folder" as const,
   folder: "/work/api",
   switch_branch: true,
+  agent_options: { agent_teams: true, model: "sonnet" },
 };
 
 describe("effectiveSessionOptions", () => {
@@ -23,7 +24,16 @@ describe("effectiveSessionOptions", () => {
       work_in: "worktree",
       folder: null,
       switch_branch: true,
+      agent_options: {},
     });
+  });
+
+  it("turns on agent teams from the agent options", () => {
+    const task = {
+      session_options: { ...own, agent_teams: false, agent_options: { agent_teams: true } },
+      created_by: "human@pixel-9",
+    };
+    expect(effectiveSessionOptions(task, null).agent_teams).toBe(true);
   });
 
   it("takes the project default for a task with no mode", () => {

@@ -38,7 +38,9 @@ export type CallClient = Pick<
   | "sessions"
   | "createTask"
   | "editTask"
-  | "assignTask"
+  | "startSession"
+  | "resumeSession"
+  | "sessionChoices"
   | "archiveTask"
   | "unarchiveTask"
   | "stopTaskSession"
@@ -85,6 +87,7 @@ export type InboxCallClient = Pick<
   | "reply"
   | "createTask"
   | "run"
+  | "requestSession"
   | "sources"
   | "setSource"
   | "conversations"
@@ -231,14 +234,14 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
       return client.createTask(request.args.ws, request.args.body);
     case "editTask":
       return client.editTask(request.args.ws, request.args.task, request.args.body);
-    case "assignTask":
-      return client.assignTask(
-        request.args.ws,
-        request.args.task,
-        request.args.assignee,
-        request.args.session_host,
-        request.args.session_options,
-      );
+    case "startSession": {
+      const { ws, task, ...body } = request.args;
+      return client.startSession(ws, task, body);
+    }
+    case "resumeSession":
+      return client.resumeSession(request.args.ws, request.args.task, request.args.session);
+    case "sessionChoices":
+      return client.sessionChoices(request.args.ws, request.args.project);
     case "archiveTask":
       return client.archiveTask(
         request.args.ws,
@@ -297,6 +300,8 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
       return deps.inbox.createTask(request.args.ws, request.args.card, request.args.body);
     case "inboxRun":
       return deps.inbox.run(request.args.ws);
+    case "triageSession":
+      return deps.inbox.requestSession(request.args.ws, request.args.source, request.args.action);
     case "sources":
       return deps.inbox.sources(request.args.ws);
     case "setSource":

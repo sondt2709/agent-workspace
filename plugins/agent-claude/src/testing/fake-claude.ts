@@ -33,6 +33,9 @@
 //   exit                        ends the session
 //   stop-failure <error>        ends the turn with a StopFailure hook (for example rate_limit)
 //   statusline <json>           runs the statusLine command of the --settings file with this JSON
+//   notify <type>               sends a Notification hook of this type (for example
+//                               quota_auto_resume_stale), then ends the turn
+// An Enter on an empty input line prints "[empty Enter]" (a test sees a key that AW sent).
 //   [AW triage batch <id>]      the triage session (openspec inbox-mattermost): calls inbox_batch,
 //                               then card_add or card_update for each thread (a text with "can you",
 //                               "please" or "fix" is an action, a "?" a question, else info; "today"
@@ -221,6 +224,8 @@ function onData(chunk: string): void {
         inputs.push(line);
         line = "";
         wakeTurn?.();
+      } else {
+        out("[empty Enter]\n");
       }
     } else if (char === "\u0003") process.exit(130);
     else if (char === "\u007f") line = line.slice(0, -1);
@@ -665,6 +670,10 @@ async function turn(text: string): Promise<boolean> {
     }
     case "reply":
       await stop(rest);
+      return true;
+    case "notify":
+      await hook("Notification", { message: rest, notification_type: rest });
+      await stop(`Notified ${rest}`);
       return true;
     case "message-then-reply": {
       const [message = "", reply = ""] = rest.split(" | ");

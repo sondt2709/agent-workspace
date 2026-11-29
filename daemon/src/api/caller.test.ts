@@ -54,6 +54,15 @@ describe("route access", () => {
     }
     // The person creates a task on the workspace route, which a session caller cannot use.
     expect(access.get("POST /v1/workspaces/:ws/tasks")).toBe("person");
+    // Only a person starts or resumes a session (openspec agent-session-link).
+    for (const route of [
+      "POST /v1/workspaces/:ws/tasks/:task/sessions/start",
+      "POST /v1/workspaces/:ws/tasks/:task/sessions/resume",
+      "GET /v1/workspaces/:ws/projects/:project/session-choices",
+      "POST /v1/workspaces/:ws/inbox/sources/:source/topics/:topic/resume",
+    ]) {
+      expect(access.get(route), route).toBe("person");
+    }
     // The desktop routes (integrate-ui) are person routes, also the reads.
     for (const route of [
       "GET /v1/workspaces/:ws/presence",

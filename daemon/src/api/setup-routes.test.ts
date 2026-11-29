@@ -216,8 +216,6 @@ describe("edit and archive a project", () => {
       "https://example.com/docs",
       "--main-repo",
       "https://github.com/example/billing-api",
-      "--subtasks-to-default-device",
-      "on",
     ]);
     expect(result.code, result.stderr).toBe(0);
     const file = await yamlOf(join(d.folder, "tasks", "projects", "billing-api", "project.yaml"));
@@ -226,10 +224,22 @@ describe("edit and archive a project", () => {
       devices: ["ubuntu-01", "macbook-pro"],
       links: ["https://github.com/example/billing-api", "https://example.com/docs"],
       main_repo: "https://github.com/example/billing-api",
-      switches: { assign_new_subtasks_to_default_device: true },
     });
     const [project] = await d.client.projects("-");
     expect(project).toMatchObject({ devices: ["ubuntu-01", "macbook-pro"], archived: false });
+  });
+
+  it("has no switch that assigns new subtasks (openspec agent-session-link)", async () => {
+    d = await startTestDaemon({ workspace: true });
+    const flag = ["project", "edit", "billing-api", "--subtasks-to-default-device", "on"];
+    expect((await d.aw(flag)).code).toBe(2);
+    // The local API drops the old field: the project file keeps the switch off.
+    await new SetupClient(d.client).editProject("-", "billing-api", {
+      name: "Billing",
+      switches: { assign_new_subtasks_to_default_device: true },
+    } as never);
+    const file = await yamlOf(join(d.folder, "tasks", "projects", "billing-api", "project.yaml"));
+    expect(file).toMatchObject({ switches: { assign_new_subtasks_to_default_device: false } });
   });
 
   it("refuses a new task in an archived project, and unarchive allows it again", async () => {

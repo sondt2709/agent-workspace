@@ -10,3 +10,4 @@
 {"v":1,"id":"01a20400-0000-7000-8000-000000000102","hlc":"2026-11-27T10:37:00.000Z#0000","dev":"pixel-9","type":"inbox.card_set","by":"human@pixel-9","data":{"card":"01a20400-0000-7000-8000-000000000902","read":false,"project":null}}
 {"v":1,"id":"01a20400-0000-7000-8000-000000000103","hlc":"2026-11-27T10:38:00.000Z#0000","dev":"pixel-9","type":"inbox.card_project","by":"human@pixel-9","data":{"card":"01a20400-0000-7000-8000-000000000901","project":null}}
 {"v":1,"id":"01a20400-0000-7000-8000-000000000104","hlc":"2026-11-27T10:50:00.000Z#0000","dev":"pixel-9","type":"inbox.card_set","by":"human@pixel-9","data":{"card":"01a20400-0000-7000-8000-000000000903","read":true}}
+{"v":1,"id":"01a20400-0000-7000-8000-000000000201","hlc":"2026-11-27T11:10:00.000Z#0000","dev":"pixel-9","type":"inbox.session_requested","by":"human@pixel-9","data":{"source":"mattermost","topic":"direct","request":"01a20400-0000-7000-8000-000000000301","action":"resume"}}

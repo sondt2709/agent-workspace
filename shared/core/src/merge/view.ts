@@ -136,6 +136,12 @@ export interface SessionView {
   name: string | null;
   terminal: { window: string | null; pane: string | null } | null;
   pid: number | null;
+  /**
+   * The session link of the agent plugin and of the host plugin (openspec agent-session-link):
+   * `session.started`, then the newest value of each key of `session.linked`; null for an older event.
+   */
+  agent_ref: Record<string, string> | null;
+  host_ref: Record<string, string> | null;
 }
 
 /** The session options of a task, as a person set them (openspec session-options). */
@@ -148,6 +154,11 @@ export interface SessionOptionsView {
   folder: string | null;
   /** `work_in: checkout`: false keeps the branch of the checkout. */
   switch_branch: boolean;
+  /**
+   * The options of the agent plugin (openspec agent-session-link), with an older `agent_teams: true`
+   * as `agent_teams`.
+   */
+  agent_options: Record<string, string | boolean>;
 }
 
 /**
@@ -328,6 +339,11 @@ export interface PresenceView {
 export type SourceView = SourceConfigured & {
   configured: EventRef;
   run_requested: EventRef | null;
+  /**
+   * The newest request of a person to resume the Inbox session of each topic, by topic id
+   * (openspec agent-session-link); the collecting device acts once on each request id.
+   */
+  session_requests: Record<string, EventRef & { request: string; action: "resume" }>;
 };
 
 /** An ask, an answer or a task line of a card. */

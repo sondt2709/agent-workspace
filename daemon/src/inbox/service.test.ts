@@ -5,7 +5,12 @@ import type { CardView } from "@aw/core";
 import { describe, expect, it, vi } from "vitest";
 import { ServiceError } from "../service/errors.ts";
 import type { WorkspaceService } from "../service/workspace.ts";
-import { createTaskFromCard, replyCard, setCardState } from "./service.ts";
+import {
+  createTaskFromCard,
+  replyCard,
+  requestTopicResume,
+  setCardState,
+} from "./service.ts";
 
 const CARD = "01a20400-0000-7000-8000-000000000901";
 
@@ -65,6 +70,30 @@ describe("Inbox service: person actions", () => {
     ]);
   });
 
+  it("starts the session of a card task with the host and the session options of the person", async () => {
+    const { service, createTask } = fakeService({ cards: [card()] });
+    await createTaskFromCard(service, CARD, {
+      project: "billing-api",
+      title: "Fix",
+      first_message: "Fix it.",
+      assignee: "claude@macbook-pro",
+      session_host: "orca",
+      session_options: { permission_mode: "skip", agent_options: { model: "sonnet" } },
+    });
+    expect(createTask).toHaveBeenCalledWith(
+      {
+        project: "billing-api",
+        title: "Fix",
+        first_message: "Fix it.",
+        assignee: "claude@macbook-pro",
+        session_host: "orca",
+        session_options: { permission_mode: "skip", agent_options: { model: "sonnet" } },
+        links: [`inbox:${CARD}`],
+      },
+      "human@macbook-pro",
+    );
+  });
+
   it("refuses a second task of a card, also when only the task link shows it", async () => {
     const draft = { project: "billing-api", title: "Fix", first_message: "Fix it." };
     const withTask = fakeService({ cards: [card({ tasks: ["t-1"] })] });
@@ -104,6 +133,46 @@ describe("Inbox service: person actions", () => {
     const error = await replyCard(service, CARD, "Yes").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ServiceError);
     expect((error as ServiceError).code).toBe("conflict");
+    expect(written).toEqual([]);
+  });
+});
+
+describe("Inbox service: Resume session of a topic (openspec agent-session-link)", () => {
+  const topic = {
+    id: "billing",
+    name: "Billing",
+    projects: ["billing-api"],
+    channels: [],
+    direct: false,
+    mentions: false,
+    session: { every_min: 15, days: [], from: null, to: null, instruction: "", paused: false },
+  };
+  const source = { source: "mattermost", collector: "ubuntu-01", removed: false, topics: [topic] };
+
+  it("writes a person inbox.session_requested with the topic and a new request id", async () => {
+    const { service, written } = fakeService({ cards: [] });
+    Object.assign(service.view, { sources: [source] });
+    const reply = await requestTopicResume(service, "mattermost", "billing");
+    expect(reply.request).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    expect(written).toEqual([
+      {
+        type: "inbox.session_requested",
+        data: { source: "mattermost", topic: "billing", request: reply.request, action: "resume" },
+      },
+    ]);
+    const again = await requestTopicResume(service, "mattermost", "billing");
+    expect(again.request).not.toBe(reply.request);
+  });
+
+  it("refuses a topic or a source that does not exist", async () => {
+    const { service, written } = fakeService({ cards: [] });
+    Object.assign(service.view, { sources: [source] });
+    await expect(requestTopicResume(service, "mattermost", "api")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(requestTopicResume(service, "slack", "billing")).rejects.toMatchObject({
+      code: "not_found",
+    });
     expect(written).toEqual([]);
   });
 });

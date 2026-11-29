@@ -68,7 +68,12 @@ describe.skipIf(!TEST_TMUX)("the caller rule of the local API", () => {
         { project: "billing-api", title: "X", first_message: "x" },
       ],
       ["PATCH", `/v1/workspaces/${ws}/tasks/${task.id}`, { title: "Changed by the agent" }],
-      ["POST", `/v1/workspaces/${ws}/tasks/${task.id}/assign`, { assignee: "claude@ubuntu-01" }],
+      [
+        "POST",
+        `/v1/workspaces/${ws}/tasks/${task.id}/sessions/start`,
+        { assignee: "claude@ubuntu-01" },
+      ],
+      ["POST", `/v1/workspaces/${ws}/tasks/${task.id}/sessions/resume`, { session }],
       ["POST", `/v1/workspaces/${ws}/tasks/${task.id}/archive`, { stop: true }],
       ["POST", `/v1/workspaces/${ws}/tasks/${task.id}/unarchive`, {}],
       ["POST", `/v1/workspaces/${ws}/tasks/${task.id}/stop`, {}],
@@ -146,10 +151,13 @@ describe.skipIf(!TEST_TMUX)("the caller rule of the local API", () => {
     const answer = await d.aw(["gate", "answer", gate, "1000/min"], { env: noSession });
     expect(answer.code).toBe(1);
     expect(answer.stderr).toContain("is an action of a person");
-    const assign = await d.aw(["task", "assign", task.key!, "claude@ubuntu-01"], {
+    const start = await d.aw(["session", "start", task.key!, "--agent", "claude@ubuntu-01"], {
       env: noSession,
     });
-    expect(assign.code).toBe(1);
+    expect(start.code).toBe(1);
+    expect(start.stderr).toContain("is an action of a person");
+    const resume = await d.aw(["session", "resume", task.key!], { env: noSession });
+    expect(resume.code).toBe(1);
 
     // The person (this test process, no token) answers the gate.
     const person = await d.client.answerGate("-", gate, { answer: "1000/min" });

@@ -35,8 +35,8 @@ export const sessionRecord = z.looseObject({
   /**
    * `running` until a stop; `moved` after an assignment to another device; `replaced` after an
    * assignment on this device (another agent, or the same agent again); `ended` when the human
-   * ended the agent; `failed` after 2 resumes with no progress or 5 resumes in one hour, or after
-   * 3 new starts of an agent that stopped before its first prompt.
+   * ended the agent; `failed` when the agent process ended with no person action (a crash or a
+   * reboot): the session waits for a person resume request (openspec agent-session-link).
    */
   state: z.enum(["running", "stopped", "moved", "replaced", "ended", "failed"]),
   /** The session host (`tmux` or `orca`). A running session keeps it (add-orca-session-host). */
@@ -50,7 +50,19 @@ export const sessionRecord = z.looseObject({
     model: z.string().nullable(),
     /** Agent teams on (openspec session-options). */
     agent_teams: z.boolean().optional(),
+    /** The agent options of the session (openspec agent-session-link). */
+    agent_options: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
   }),
+  /** The last open of the window: an exit 3 of aw-launch opens it the same way again. */
+  last_open: z.object({ mode: z.enum(["new", "resume"]), message_file: z.string() }).optional(),
+  /** True after awd wrote `session.started` (at the first SessionStart, or at a stop before it). */
+  announced: z.boolean().optional(),
+  /** The id of the last person `session.resume_requested` that awd handled for this session. */
+  resume_request: z.string().nullable().optional(),
+  /** The host link values that awd wrote (`session.started` and `session.linked`). */
+  host_ref: z.record(z.string(), z.string()).optional(),
+  /** True after a SessionStart `clear`: the host can have a new link value (the Orca session). */
+  link_due: z.boolean().optional(),
   /** Where the session works: an AW worktree, the project checkout or another folder. */
   work_in: z.enum(["worktree", "checkout", "folder"]).optional(),
   pane: paneRef.nullable(),
@@ -64,23 +76,24 @@ export const sessionRecord = z.looseObject({
   launch_waits: z.int().default(0),
   /** The boot time (ms) of a resume after a reboot, until its SessionStart: the restart comment. */
   restart_boot: z.number().nullable().default(null),
-  /** The continues of AW after a usage limit in this session (at most 3, then a gate). */
+  /** Not used any more: AW never continues after a usage limit (records of an older awd). */
   continues: z.int().default(0),
   /**
-   * The usage pause of the session: the cause, the reset time (ms) and when AW continues by
-   * itself (null: Claude Code continues by itself).
+   * The usage pause of the session: the cause and the reset time (ms). `asked` is true after the
+   * push at the reset. `continue_at` and `continue_cap` are of an older awd; awd ignores them.
    */
   usage_pause: z
     .object({
       cause: z.enum(["usage_limit", "usage_limit_weekly", "continue_cap"]),
       resets_at: z.number().nullable(),
-      continue_at: z.number().nullable(),
+      continue_at: z.number().nullable().default(null),
+      asked: z.boolean().optional(),
     })
     .nullable()
     .default(null),
-  /** True after the Notification `quota_auto_resume_disabled`: AW continues after each reset. */
+  /** Not used any more (records of an older awd). */
   auto_resume_disabled: z.boolean().default(false),
-  /** StopFailure hooks in a row that are not usage limits, and the time of the next retry. */
+  /** StopFailure hooks in a row that are not usage limits. `agent_retry` is of an older awd. */
   agent_errors: z.int().default(0),
   agent_retry: z.object({ at: z.number(), error: z.string() }).nullable().default(null),
   /** New starts after the agent stopped with no conversation yet (never reset). */
@@ -140,6 +153,8 @@ export type SessionRecord = z.infer<typeof sessionRecord>;
 /** The launch file that aw-launch reads (design decision 12). */
 export const launchFile = z.object({
   mode: z.enum(["new", "resume"]),
+  /** The agent plugin of the session (openspec agent-plugin-description). Absent: `claude`. */
+  agent: z.string().optional(),
   binary: z.string(),
   /** The arguments before `--`. aw-launch adds `--` and the message. */
   args: z.array(z.string()),

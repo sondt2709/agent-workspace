@@ -16,7 +16,7 @@ Phase 1 is complete. The repository has these parts:
 - The work loop in `daemon/src/loop/`: stages, ready checks, subtasks, notices, gate pushes and reminders, knowledge gates.
 - The install commands (`aw engine install`, `aw service install|move-keys`) in `daemon/src/install/`.
 - The setup check (`aw doctor`, `GET /v1/doctor`) in `daemon/src/service/doctor.ts`.
-- The continuity rules in `daemon/src/continuity/`: resume policy, pauses, usage limits from `aw-statusline`, sign-in state, agent queue, watchdog, test slots, wake branch, device health, self-update with the rollback launcher.
+- The continuity rules in `daemon/src/continuity/`: a stop with its cause and the resume of a person, pauses, usage limits from `aw-statusline`, sign-in state, agent queue, watchdog, test slots, wake branch, device health, self-update with the rollback launcher.
 - The npm package build (`daemon/scripts/build.ts`) and `THIRD_PARTY_NOTICES` (with a copy in the APK).
 - `plugins/kb-files` (the knowledge store) and `plugins/sync-syncthing` (the sync engine, its pins and the conflict resolver).
 - `plugins/host-tmux` and `plugins/host-orca` (the optional Orca session host and its fake CLI).
@@ -24,7 +24,7 @@ Phase 1 is complete. The repository has these parts:
 - `plugins/push-webpush`: the Web Push sender (VAPID and RFC 8291).
 - `plugins/source-mattermost`: the Mattermost source of the Inbox, and the Inbox collector and triage session in `daemon/src/inbox/`.
 - `desktop/`: the Electron main process with the notifications, the menu bar Tray and the login item, and the preload bridge.
-- The React + MUI renderer of `desktop/`: the Inbox of cards with the card dialog, Tasks (Needs you, Working, All) with the project filter, Projects, Sources, the Board, the List, the task detail, the gate cards, New task and New session, Devices & sync, pairing, Knowledge, Files, Credentials, Settings, the project Settings and the workspace menu.
+- The React + MUI renderer of `desktop/`: the Inbox of cards with the card dialog, Tasks (Needs you, Working, All) with the project filter, Projects, Sources, the Board, the List, the task detail, the gate cards, New task and Start session with the section "Agent session", Devices & sync, pairing, Knowledge, Files, Credentials, Settings, the project Settings and the workspace menu.
 - The Docker e2e setup (`e2e/compose.yaml`).
 - `android/shared`: the Kotlin shared module of the Android app.
 - `android/engine`: the Android sync engine build and controller.

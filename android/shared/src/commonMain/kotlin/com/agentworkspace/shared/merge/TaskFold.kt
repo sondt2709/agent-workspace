@@ -13,6 +13,8 @@ import com.agentworkspace.schema.ProjectV1
 import com.agentworkspace.schema.ProposalProposedV1
 import com.agentworkspace.schema.ResultPostedV1
 import com.agentworkspace.schema.SessionEndedV1
+import com.agentworkspace.schema.SessionLinkedV1
+import com.agentworkspace.schema.SessionResumeRequestedV1
 import com.agentworkspace.schema.SessionResumedV1
 import com.agentworkspace.schema.SessionStartedV1
 import com.agentworkspace.schema.SessionStopRequestedV1
@@ -34,6 +36,8 @@ import com.agentworkspace.schema.TaskUnarchivedV1
 import com.agentworkspace.shared.model.AwEvent
 import com.agentworkspace.shared.model.Hlc
 import com.agentworkspace.shared.model.MAX_SAFE_INTEGER
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 /** What the fold needs from outside the task. */
 interface TaskContext {
@@ -79,6 +83,7 @@ private val STATE_EVENTS =
         "result.posted",
         "handoff.written",
         "session.started",
+        "session.linked",
         "session.resumed",
         "session.ended",
         "message.human",
@@ -228,19 +233,16 @@ class TaskFold(
             when {
                 isAfterRevoke(e, context::revokedAt) -> Decision.reject("device_revoked")
                 !e.known -> Decision.reject("unknown_type")
-                else -> applyKnown(e, context)
+                else -> applyKnown(e)
             }
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod")
-    private fun applyKnown(
-        e: AwEvent,
-        context: TaskContext,
-    ): Decision {
+    private fun applyKnown(e: AwEvent): Decision {
         if (e.type in STATE_EVENTS && !mayWriteState(e)) return Decision.reject("not_owner")
         return when (val data = e.data) {
             is TaskCreatedV1 -> {
-                created(e, data, context)
+                created(e, data)
             }
 
             is TaskClaimedV1 -> {
@@ -269,7 +271,7 @@ class TaskFold(
             }
 
             is TaskAssignedV1 -> {
-                if (!mayAssign(e, context)) {
+                if (!mayAssign(e)) {
                     Decision.reject("assignment_not_allowed")
                 } else {
                     assignee = data.assignee
@@ -389,6 +391,8 @@ class TaskFold(
                             name = data.name,
                             terminal = data.terminal?.let { t -> TerminalView(t.window, t.pane) },
                             pid = data.pids.pane,
+                            agentRef = data.agentRef,
+                            hostRef = data.hostRef,
                         )
                     if (!sessionStarted && branch == null) branch = data.branch
                     sessionStarted = true
@@ -423,6 +427,35 @@ class TaskFold(
 
             // A request of a person; the session device acts on it (openspec session-options).
             is SessionStopRequestedV1 -> {
+                if (isHuman(e.by)) Decision.OK else Decision.reject("not_human")
+            }
+
+            // Link values that a plugin learns later (openspec agent-session-link).
+            is SessionLinkedV1 -> {
+                val current = session
+                when {
+                    current?.session != data.session -> {
+                        Decision.reject("unknown_session")
+                    }
+
+                    current.device != e.dev -> {
+                        Decision.reject("not_session_device")
+                    }
+
+                    else -> {
+                        session =
+                            current.copy(
+                                agentRef =
+                                    data.agentRef?.let { current.agentRef.orEmpty() + it } ?: current.agentRef,
+                                hostRef = data.hostRef?.let { current.hostRef.orEmpty() + it } ?: current.hostRef,
+                            )
+                        Decision.OK
+                    }
+                }
+            }
+
+            // A request of a person; the owner device acts on it (openspec agent-session-link).
+            is SessionResumeRequestedV1 -> {
                 if (isHuman(e.by)) Decision.OK else Decision.reject("not_human")
             }
 
@@ -465,26 +498,12 @@ class TaskFold(
     /** A state event counts only from the owner, also a gate of each kind. */
     private fun mayWriteState(e: AwEvent): Boolean = owner != null && owner == e.dev
 
-    /**
-     * An assignee counts from a human, or with the project switch on, from the owner of the parent,
-     * and then only as the first assignment of the subtask.
-     */
-    private fun mayAssign(
-        e: AwEvent,
-        context: TaskContext,
-    ): Boolean {
-        if (isHuman(e.by)) return true
-        if (assignee != null) return false
-        val parent = parent ?: return false
-        val project = project ?: return false
-        if (context.project(project)?.switches?.assignNewSubtasksToDefaultDevice != true) return false
-        return context.ownerAt(parent, OrderKey(e.hlc, e.dev, e.id)) == e.dev
-    }
+    /** Only a person assigns a task: the assignee starts a session (openspec agent-session-link). */
+    private fun mayAssign(e: AwEvent): Boolean = isHuman(e.by)
 
     private fun created(
         e: AwEvent,
         data: TaskCreatedV1,
-        context: TaskContext,
     ): Decision {
         if (created != null) return Decision.reject("duplicate_created")
         created = refOf(e)
@@ -503,7 +522,7 @@ class TaskFold(
         if (claim == null) owners.add(OrderKey(e.hlc, e.dev, e.id) to e.dev)
         val options = takeOptions(e, data.sessionOptions?.let(::optionsOf))
         if (data.assignee != null) {
-            if (!mayAssign(e, context)) return Decision(true, "assignee_ignored")
+            if (!mayAssign(e)) return Decision(true, "assignee_ignored")
             assignee = data.assignee
         }
         return if (options) Decision.OK else Decision(true, "session_options_ignored")
@@ -682,9 +701,22 @@ class TaskFold(
 
 private fun optionsOf(o: TaskCreatedV1.SessionOptions) =
     optionsView(o.permissionMode, o.agentTeams, o.workIn, o.folder, o.switchBranch)
+        .copy(agentOptions = agentOptionsOf(o.agentTeams, o.agentOptions))
 
 private fun optionsOf(o: TaskAssignedV1.SessionOptions) =
     optionsView(o.permissionMode, o.agentTeams, o.workIn, o.folder, o.switchBranch)
+        .copy(agentOptions = agentOptionsOf(o.agentTeams, o.agentOptions))
+
+/** An older `agent_teams: true` is the agent option `agent_teams` (`effectiveAgentOptions`). */
+private fun agentOptionsOf(
+    agentTeams: Boolean,
+    agentOptions: Map<String, JsonElement>,
+): Map<String, JsonElement> =
+    if (agentTeams && SessionOptions.AGENT_TEAMS !in agentOptions) {
+        agentOptions + (SessionOptions.AGENT_TEAMS to JsonPrimitive(true))
+    } else {
+        agentOptions
+    }
 
 /** The folder counts only for `work_in: folder`. */
 private fun optionsView(

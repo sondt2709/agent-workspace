@@ -5,7 +5,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { InboxCard } from "../../../shared/channels.ts";
-import { installBridge, PROJECT, renderApp, type Handlers } from "../testing.tsx";
+import { CHOICES, installBridge, PROJECT, renderApp, type Handlers } from "../testing.tsx";
 import { Inbox } from "./Inbox.tsx";
 
 afterEach(cleanup);
@@ -258,7 +258,50 @@ describe("Card dialog", () => {
           title: "Fix the CSV export",
           project: "billing-api",
           first_message: "Fix the error 500.",
-          assignee: null,
+          // "Start a session now" with the defaults: the first device of the project.
+          assignee: "claude@macbook-pro",
+          session_options: {
+            permission_mode: "skip",
+            work_in: "worktree",
+            folder: null,
+            switch_branch: true,
+            agent_options: {},
+          },
+        },
+      }),
+    );
+  });
+
+  it("creates the task with no session for Do not start a session (agent-session-link)", async () => {
+    const { call } = show(
+      {
+        cardTask: () => ({ task: "t1", key: "AW-1", card: ACTION }),
+        sessionChoices: () => ({ ...CHOICES, start: true, device: "ubuntu-01" }),
+      },
+      "/w/ws-1/inbox?card=c2",
+    );
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create task…" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: /Project/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "Billing API" }));
+    const section = within(dialog).getByRole("region", { name: "Agent session" });
+    // The last choices of the project: the device ubuntu-01.
+    await waitFor(() =>
+      expect(within(section).getByRole("combobox", { name: "Device" }).textContent).toBe(
+        "ubuntu-01",
+      ),
+    );
+    await userEvent.click(within(section).getByRole("radio", { name: "Do not start a session" }));
+    expect(within(section).queryByRole("combobox", { name: "Device" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create task" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("cardTask", {
+        ws: "ws-1",
+        card: "c2",
+        body: {
+          title: "Fix the CSV export",
+          project: "billing-api",
+          first_message: "Fix the error 500.",
         },
       }),
     );
@@ -369,9 +412,41 @@ describe("Card dialog", () => {
   });
 });
 
+const triageStatus = (state: "running" | "stopped") => () => ({
+  source: "mattermost",
+  collector: "ubuntu-01",
+  health: {
+    last_read_at: null,
+    last_batch_at: null,
+    waiting: 2,
+    triage: "idle",
+    error: null,
+    session: { state, cause: null, request: null, agent_ref: null, host_ref: null },
+  },
+  user: null,
+});
+
 describe("Run now key", () => {
+  it("does nothing on ⇧⌘R while no triage session runs (agent-session-link)", async () => {
+    const { call } = show({
+      inboxRun: () => ({ ok: true }),
+      sourceStatus: triageStatus("stopped"),
+    });
+    await rows();
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("sourceStatus", { ws: "ws-1", source: "mattermost" }),
+    );
+    await userEvent.keyboard("{Meta>}{Shift>}R{/Shift}{/Meta}");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(call).not.toHaveBeenCalledWith("inboxRun", expect.anything());
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run now" }).disabled).toBe(true);
+  });
+
   it("runs on ⇧⌘R, and leaves ⌘R to Sync now", async () => {
-    const { call } = show({ inboxRun: () => ({ ok: true }) });
+    const { call } = show({
+      inboxRun: () => ({ ok: true }),
+      sourceStatus: triageStatus("running"),
+    });
     await rows();
     await userEvent.keyboard("{Meta>}r{/Meta}");
     expect(call).not.toHaveBeenCalledWith("inboxRun", expect.anything());

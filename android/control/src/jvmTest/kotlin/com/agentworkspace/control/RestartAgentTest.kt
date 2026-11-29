@@ -7,12 +7,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** "Restart agent" of the phone (openspec restart-agent): the header text, the rule and the event. */
+/** A failed start on the phone (openspec restart-agent, agent-session-link): the header, the card, a new start. */
 class RestartAgentTest {
     private val comment = "The session did not start on ubuntu-01: tmux is not installed. AW tries again in 60 s."
 
@@ -46,28 +45,23 @@ class RestartAgentTest {
         }
 
     @Test
-    fun restartFitsAnAssignedTaskWithNoRunningSession() =
+    fun aFailedStartShowsNoAgentSessionUntilAPersonStartsAgain() =
         runTest {
             TestWorkspace().use { ws ->
                 ws.refresh()
                 val running = ws.model(backgroundScope).reload().task(AW7)!!
-                assertEquals("running", running.session!!.state)
-                assertFalse(TaskActions.canRestart(running))
-                val ended = running.copy(session = running.session!!.copy(state = "ended"))
-                assertTrue(TaskActions.canRestart(ended))
-                assertTrue(TaskActions.canRestart(ended.copy(session = null)))
-                assertFalse(TaskActions.canRestart(ended.copy(assignee = null)))
-                // The button shows after a failure, and not while the device starts again.
+                assertNull(AgentSessionView.card(running))
                 val failure = StartFailureView("ubuntu-01", comment, HLC, retrying = false)
-                assertFalse(TaskActions.showRestart(ended))
-                assertTrue(TaskActions.showRestart(ended.copy(startFailure = failure)))
-                assertFalse(TaskActions.showRestart(ended.copy(startFailure = failure.copy(retrying = true))))
-                assertFalse(TaskActions.showRestart(running.copy(startFailure = failure)))
+                val failed = running.copy(session = null, startFailure = failure)
+                assertEquals(SessionCard.None, AgentSessionView.card(failed))
+                // While the device starts again, and for a queued start: no card.
+                assertNull(AgentSessionView.card(failed.copy(startFailure = failure.copy(retrying = true))))
+                assertNull(AgentSessionView.card(failed.copy(startFailure = null)))
             }
         }
 
     @Test
-    fun restartWritesAPersonAssignmentOfTheSameAssigneeWithNoOptions() =
+    fun startSessionAfterAFailedStartWritesAPersonAssignment() =
         runTest {
             TestWorkspace().use { ws ->
                 ws.appendRaw("tasks/$AW7/log/ubuntu-01.jsonl", ENDED)
@@ -78,7 +72,8 @@ class RestartAgentTest {
                 assertEquals("Did not start on ubuntu-01: tmux is not installed", TaskActions.startText(before))
                 val actions = ws.actions(model)
                 ws.clock.time += 1_000
-                assertIs<ActionResult.Done>(actions.restartAgent(AW7))
+                val start = SessionStart(before.assignee!!, "tmux", SessionOptionsDraft())
+                assertIs<ActionResult.Done>(actions.startSession(AW7, start))
                 ws.refresh()
                 val row = ws.index.thread(AW7, limit = 500).last { it.type == "task.assigned" }
                 assertEquals("pixel-9", row.dev)
@@ -86,24 +81,9 @@ class RestartAgentTest {
                 val event = row.event
                 assertEquals("\"human@pixel-9\"", event["by"].toString())
                 val data = event["data"]!!.jsonObject
-                assertEquals(setOf("assignee"), data.keys)
+                assertEquals(setOf("assignee", "session_host", "session_options"), data.keys)
                 assertEquals("\"${before.assignee}\"", data["assignee"].toString())
-                val after = model.reload().task(AW7)!!
-                assertEquals(before.assignee, after.assignee)
-                assertEquals(before.sessionOptions, after.sessionOptions)
-                assertEquals("Starting again on ubuntu-01…", TaskActions.startText(after))
-            }
-        }
-
-    @Test
-    fun noRestartWhileASessionRuns() =
-        runTest {
-            TestWorkspace().use { ws ->
-                ws.refresh()
-                val model = ws.model(backgroundScope)
-                model.reload()
-                assertEquals(ActionResult.Refused("A session of this task runs."), ws.actions(model).restartAgent(AW7))
-                assertTrue(ws.written.isEmpty())
+                assertEquals("Starting again on ubuntu-01…", TaskActions.startText(model.reload().task(AW7)!!))
             }
         }
 

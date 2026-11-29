@@ -49,6 +49,16 @@ const sessionOptions = z
   .object({
     permission_mode: z.enum(["default", "accept_edits", "skip"]).nullable().optional(),
     agent_teams: z.boolean().optional(),
+    // The options of the agent plugin by the keys of its description (openspec agent-session-link).
+    agent_options: z
+      .record(
+        z
+          .string()
+          .regex(/^[a-z][a-z0-9_]*$/)
+          .max(64),
+        z.union([z.string().max(200), z.boolean()]),
+      )
+      .optional(),
     work_in: z.enum(["worktree", "checkout", "folder"]).optional(),
     folder: z
       .string()
@@ -72,6 +82,7 @@ const createTaskBody = z
     test_server: id.nullable().optional(),
     credentials: z.array(id).max(100).optional(),
     links: z.array(z.string().min(1).max(2000)).max(100).optional(),
+    session_host: z.enum(["tmux", "orca"]).optional(),
     session_options: sessionOptions.optional(),
   })
   .strict();
@@ -125,7 +136,7 @@ export const callRequest = z.discriminatedUnion("method", [
   call("createTask", z.object({ ws: id, body: createTaskBody }).strict()),
   call("editTask", z.object({ ws: id, task: id, body: editTaskBody }).strict()),
   call(
-    "assignTask",
+    "startSession",
     z
       .object({
         ws: id,
@@ -136,6 +147,8 @@ export const callRequest = z.discriminatedUnion("method", [
       })
       .strict(),
   ),
+  call("resumeSession", z.object({ ws: id, task: id, session: id }).strict()),
+  call("sessionChoices", z.object({ ws: id, project: id }).strict()),
   call("archiveTask", z.object({ ws: id, task: id, stop: z.boolean().optional() }).strict()),
   call("unarchiveTask", z.object({ ws: id, task: id }).strict()),
   call("stopTaskSession", z.object({ ws: id, task: id }).strict()),
@@ -183,8 +196,22 @@ export const callRequest = z.discriminatedUnion("method", [
       })
       .strict(),
   ),
-  call("cardTask", z.object({ ...ws, card: id, body: cardTaskBody }).strict()),
+  call(
+    "cardTask",
+    z
+      .object({
+        ...ws,
+        card: id,
+        // The start fields of "Start a session now" are part of cardTaskBody (agent-session-link).
+        body: cardTaskBody,
+      })
+      .strict(),
+  ),
   call("inboxRun", z.object(ws).strict()),
+  call(
+    "triageSession",
+    z.object({ ...ws, source: id, action: z.enum(["start", "resume", "stop"]) }).strict(),
+  ),
   call("sources", z.object(ws).strict()),
   call("setSource", z.object({ ...ws, source: id, body: sourceBody }).strict()),
   call("sourceConversations", z.object({ ...ws, source: id }).strict()),

@@ -3,6 +3,7 @@
 // from `terminal show`, and the stop of the process group. AW never reads the Orca screen: the
 // terminal is 2 columns wide, so the output comes from the hooks and the transcript only.
 import type {
+  HostDescription,
   HostInfo,
   OpenOptions,
   PaneRef,
@@ -188,6 +189,49 @@ export class OrcaHost implements SessionHost {
   /** The full path of the Orca CLI after a detect, or null. */
   get binary(): string | null {
     return this.#cli?.binary ?? null;
+  }
+
+  describe(): HostDescription {
+    return {
+      name: this.name,
+      label: "Orca",
+      link: [
+        { key: "worktree", label: "Worktree" },
+        { key: "terminal", label: "Terminal" },
+        { key: "orca_session", label: "Orca session" },
+      ],
+    };
+  }
+
+  /** The Orca worktree id and the terminal handle of a pane (`open()` stores them). */
+  hostRef(ref: PaneRef): Record<string, string> {
+    const link: Record<string, string> = {};
+    if (ref.window) link.worktree = ref.window;
+    if (ref.pane) link.terminal = ref.pane;
+    return link;
+  }
+
+  /**
+   * The Orca session id of the agent in the terminal (openspec session-host-orca): the agent of
+   * `agent list` whose pane key is `<tabId>:<leafId>` of the terminal. Null when Orca does not list
+   * it yet. It throws when Orca does not answer.
+   */
+  async laterRef(ref: PaneRef): Promise<Record<string, string> | null> {
+    const { terminal } = await this.#json(
+      ["terminal", "show", "--terminal", ref.pane],
+      orcaReplies.terminalShow,
+      { timeoutMs: CHECK_TIMEOUT_MS },
+    );
+    if (!terminal.tabId || !terminal.leafId) return null;
+    const worktree = terminal.worktreeId ?? ref.window;
+    const { agents } = await this.#json(
+      ["agent", "list", "--worktree", `id:${worktree}`],
+      orcaReplies.agentList,
+      { timeoutMs: CHECK_TIMEOUT_MS },
+    );
+    const key = `${terminal.tabId}:${terminal.leafId}`;
+    const id = agents.find((a) => a.paneKey === key)?.orcaSessionId;
+    return id ? { orca_session: id } : null;
   }
 
   async detect(): Promise<HostInfo> {

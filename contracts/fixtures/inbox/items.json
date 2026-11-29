@@ -188,7 +188,7 @@
           "key": "AW-17"
         },
         {
-          "reason": "Assign task",
+          "reason": "Start a session",
           "title": "Docs for the CLI flags",
           "key": "AW-18"
         }

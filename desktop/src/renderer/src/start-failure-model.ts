@@ -1,5 +1,5 @@
-// The failed start of a task and "Restart agent" (openspec restart-agent): the pure rules of the
-// task header. The task view gives `start_failure` from the `start_failed` comment of awd.
+// The failed start of a task (openspec restart-agent): the pure rules of the task header. The
+// task view gives `start_failure` from the `start_failed` comment of awd.
 import type { Task } from "../../shared/channels.ts";
 
 export interface StartFailure {
@@ -27,10 +27,4 @@ export function startFailureText(failure: StartFailure): string {
     .replace(/\.? AW tries again in \d+ s\.$/, "")
     .trim();
   return `Did not start on ${failure.device}: ${cause}`;
-}
-
-/** "Restart agent" shows for a task with an assignee and no running session. */
-export function canRestart(task: Task): boolean {
-  const session = (task as Task & { session?: { state?: string } | null }).session;
-  return task.assignee !== null && session?.state !== "running";
 }

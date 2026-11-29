@@ -11,6 +11,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -144,6 +145,12 @@ data class SessionView(
     val name: String? = null,
     val terminal: TerminalView? = null,
     val pid: Long? = null,
+    /**
+     * The session link of the agent plugin and of the host plugin (openspec agent-session-link):
+     * `session.started`, then the newest value of each key of `session.linked`; null for an older event.
+     */
+    @SerialName("agent_ref") val agentRef: Map<String, String>? = null,
+    @SerialName("host_ref") val hostRef: Map<String, String>? = null,
 )
 
 /** The window and pane of the session host (openspec agent-pushes-updates). */
@@ -164,6 +171,11 @@ data class SessionOptionsView(
     val folder: String?,
     /** `work_in: checkout`: false keeps the branch of the checkout. */
     @SerialName("switch_branch") val switchBranch: Boolean = true,
+    /**
+     * The options of the agent plugin (openspec agent-session-link), with an older `agent_teams: true`
+     * as `agent_teams`.
+     */
+    @SerialName("agent_options") val agentOptions: Map<String, JsonElement> = emptyMap(),
 )
 
 /**

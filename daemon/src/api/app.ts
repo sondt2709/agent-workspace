@@ -4,7 +4,6 @@ import {
   addProjectBody,
   answerBody,
   archiveBody,
-  assignBody,
   createTaskBody,
   editTaskBody,
   errorReplies,
@@ -17,6 +16,9 @@ import {
   issueView,
   projectView,
   readyReply,
+  resumeSessionBody,
+  sessionChoicesReply,
+  startSessionBody,
   statusReply,
   taskEditReply,
   taskListQuery,
@@ -46,6 +48,7 @@ import {
 import { z } from "zod";
 import type { BusMessage, Daemon } from "../service/daemon.ts";
 import { ServiceError } from "../service/errors.ts";
+import { sessionChoices } from "../service/session-choices.ts";
 import { API_MAJOR, AW_VERSION } from "../version.ts";
 import { registerCallerRule, type Access } from "./caller.ts";
 import { registerDesktopRoutes } from "./desktop-routes.ts";
@@ -488,27 +491,57 @@ export async function createApp(daemon: Daemon, options: AppOptions = {}) {
   );
 
   api.post(
-    "/v1/workspaces/:ws/tasks/:task/assign",
+    "/v1/workspaces/:ws/tasks/:task/sessions/start",
     {
       config: { access: "person" },
       schema: {
         tags: ["tasks"],
-        operationId: "assignTask",
-        summary: "Assign the task to agent@device (event task.assigned)",
+        operationId: "startSession",
+        summary:
+          "Start a session of the task with agent@device (person event task.assigned). A running session of the task stops first (replaced).",
         params: taskParams,
-        body: assignBody,
+        body: startSessionBody,
+        response: { 200: taskWriteReply, ...errorReplies },
+      },
+    },
+    async (request) =>
+      asReply<never>(await ws(request.params.ws).startSession(request.params.task, request.body)),
+  );
+
+  api.post(
+    "/v1/workspaces/:ws/tasks/:task/sessions/resume",
+    {
+      config: { access: "person" },
+      schema: {
+        tags: ["tasks"],
+        operationId: "resumeSession",
+        summary:
+          "Ask the owner device to resume the current session of the task (person event session.resume_requested). 404: unknown session; 409: not the current session.",
+        params: taskParams,
+        body: resumeSessionBody,
         response: { 200: taskWriteReply, ...errorReplies },
       },
     },
     async (request) =>
       asReply<never>(
-        await ws(request.params.ws).assignTask(
-          request.params.task,
-          request.body.assignee,
-          request.body.session_host,
-          request.body.session_options,
-        ),
+        await ws(request.params.ws).resumeSession(request.params.task, request.body.session),
       ),
+  );
+
+  api.get(
+    "/v1/workspaces/:ws/projects/:project/session-choices",
+    {
+      config: { access: "person" },
+      schema: {
+        tags: ["workspaces"],
+        operationId: "getSessionChoices",
+        summary:
+          "The last session choices of a person in the project, for New task and Start session",
+        params: wsParams.extend({ project: z.string().min(1) }),
+        response: { 200: sessionChoicesReply, ...errorReplies },
+      },
+    },
+    (request) => asReply<never>(sessionChoices(ws(request.params.ws), request.params.project)),
   );
 
   api.post(

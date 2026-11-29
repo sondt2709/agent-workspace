@@ -34,6 +34,33 @@ export interface UsageSignal {
   seven_day: UsageWindowSignal | null;
 }
 
+/** One option of a plugin description: a switch or a choice (openspec agent-plugin-description). */
+export interface PluginOptionSpec {
+  /** The key in `session_options.agent_options`: lower case, digits and `_`. */
+  key: string;
+  label: string;
+  kind: "boolean" | "choice";
+  /** The values of a `choice`, with their labels. */
+  choices?: { value: string; label: string }[];
+  default: string | boolean;
+}
+
+/** One field of the session link of a plugin, with its label. */
+export interface PluginLinkField {
+  key: string;
+  label: string;
+}
+
+/** The description of an agent plugin: the UI builds its fields from it (device health `agents`). */
+export interface AgentDescription {
+  /** The agent name of an assignee, for example `claude`. */
+  name: string;
+  label: string;
+  options: PluginOptionSpec[];
+  /** The keys of `session.started.agent_ref`, with their labels. */
+  link: PluginLinkField[];
+}
+
 export interface LaunchInput {
   mode: "new" | "resume";
   sessionId: string;
@@ -46,8 +73,16 @@ export interface LaunchInput {
    * adapter maps it to the flag of its agent.
    */
   permissionMode: string;
-  /** The model, or null: the adapter selects (for a session of untrusted input too). */
+  /**
+   * The model of the AW settings (`AW_CLAUDE_MODEL`), or null: the adapter selects (for a session
+   * of untrusted input too). An `agent_options.model` wins.
+   */
   model: string | null;
+  /**
+   * The agent options of the session (`session_options.agent_options`, by the keys of
+   * `describe().options`). Absent: none.
+   */
+  agentOptions?: Record<string, string | boolean>;
   /**
    * A session that reads untrusted text, for example the triage session of the Inbox (openspec
    * inbox-mattermost, design 6). The adapter starts it with no user settings, no plugin, only the
@@ -61,8 +96,13 @@ export interface LaunchInput {
 export interface SessionSettingsInput {
   /** The AW permission mode of the session. */
   permissionMode: string;
-  /** Turn on the agent team setting of the agent, with one pane (in-process). */
+  /**
+   * Turn on the agent team setting of the agent, with one pane (in-process). The older field: an
+   * `agentOptions.agent_teams` wins.
+   */
   agentTeams: boolean;
+  /** The agent options of the session (`session_options.agent_options`). Absent: none. */
+  agentOptions?: Record<string, string | boolean>;
   /** The `aw` commands of a person, for example `gate answer`: the settings deny them. */
   personCommands: readonly string[];
   /** The status line command, or null. */
@@ -124,6 +164,10 @@ export type PermissionDecision =
 
 export interface AgentRuntimeAdapter {
   readonly name: string;
+  /** The label, the options and the link fields of the agent (openspec agent-plugin-description). */
+  describe(): AgentDescription;
+  /** The values of the `describe().link` keys at the start of a session. */
+  agentRef(input: { sessionId: string; name: string }): Record<string, string>;
   detect(): Promise<AgentInfo>;
   authStatus(): Promise<AuthStatus>;
   /** The arguments before `--` and the message. */

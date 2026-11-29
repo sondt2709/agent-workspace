@@ -66,7 +66,7 @@ async function startSession(projects: string[], checkouts: string[]) {
     model: null,
     instruction: "",
   });
-  await triage.send("[AW triage batch b1] 2 new messages.");
+  await triage.open("new", "[AW triage batch b1] 2 new messages.");
   return { home, triage, knowledge, opened };
 }
 
@@ -96,6 +96,15 @@ describe("Triage session launch", () => {
     expect(triage.folder).toBe(join(home, "inbox", "ws-1", "sessions", "direct"));
     // No model from AW: the agent plugin selects it (openspec inbox-topics, design 5).
     expect(value("--model")).toBe("haiku");
+  });
+
+  // Openspec agent-session-link: only a person Start or Resume opens a session.
+  it("sends nothing to a session that does not run, and opens no pane for it", async () => {
+    const { triage, opened } = await startSession([], []);
+    await expect(triage.send("[AW triage batch b2] 1 new message.")).rejects.toThrow(
+      "The Inbox session does not run",
+    );
+    expect(opened).toHaveLength(1);
   });
 
   // Spec inbox-triage "Read the project code".

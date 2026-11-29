@@ -2,6 +2,7 @@
 // socket, a config with remain-on-exit, exec-form windows, input by load-buffer and paste-buffer,
 // and a stop of the whole process group.
 import type {
+  HostDescription,
   HostInfo,
   OpenOptions,
   PaneRef,
@@ -141,6 +142,25 @@ export class TmuxError extends Error {
 
 export class TmuxHost implements SessionHost {
   readonly name = "tmux";
+
+  describe(): HostDescription {
+    return {
+      name: this.name,
+      label: "tmux",
+      link: [
+        { key: "window", label: "Window" },
+        { key: "pane", label: "Pane" },
+      ],
+    };
+  }
+
+  /** The tmux window id and pane id of a pane. */
+  hostRef(ref: PaneRef): Record<string, string> {
+    const link: Record<string, string> = {};
+    if (ref.window) link.window = ref.window;
+    if (ref.pane) link.pane = ref.pane;
+    return link;
+  }
   readonly #options: TmuxHostOptions;
   readonly #sleep: (ms: number) => Promise<void>;
   #buffer = 0;

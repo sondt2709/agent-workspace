@@ -8,7 +8,14 @@ import casesJson from "../../../../../contracts/fixtures/activity/cases.json?raw
 import samplesJson from "../../../../../contracts/samples/schema-samples.json?raw";
 import type { EventRow, Gate, Task, ThreadReply } from "../../../shared/channels.ts";
 import threadJson from "../fixtures/thread-aw-8.json?raw";
-import { installBridge, makeGate, makeTask, renderApp } from "../testing.tsx";
+import {
+  CHOICES,
+  installBridge,
+  makeGate,
+  makeTask,
+  renderApp,
+  sessionHosts,
+} from "../testing.tsx";
 import { DialogsProvider } from "./dialogs.tsx";
 import { TaskDetail } from "./TaskDetail.tsx";
 import { TaskPage } from "./TaskViews.tsx";
@@ -368,7 +375,13 @@ describe("Layout", () => {
     show(AW8_TASK, AW8);
     await userEvent.click(await screen.findByRole("tab", { name: "Properties" }));
     const properties = screen.getByRole("region", { name: "Properties" });
-    expect(within(properties).getByText("claude@macbook-pro")).toBeTruthy();
+    // The group "Agent session" first, then the group "Task" (agent-session-link).
+    const group = within(properties).getByRole("region", { name: "Agent session" });
+    expect(within(group).getByText("No session")).toBeTruthy();
+    expect(
+      group.compareDocumentPosition(within(properties).getByText("Stage")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(within(properties).queryByText("First message")).toBeNull();
     expect(within(properties).queryByText(AW8_TASK.id)).toBeNull();
   });
@@ -542,28 +555,41 @@ describe("Task route", () => {
   });
 });
 
-describe("session options (session-options)", () => {
-  it("shows the red chip, the rows and opens the folder of a session of this device", async () => {
+describe("Agent session in Properties (agent-session-link)", () => {
+  const ORCA_SESSION = {
+    session: "01a20400-0000-7001-8000-0000000000a1",
+    device: "macbook-pro",
+    host: "orca",
+    state: "running",
+    reason: null,
+    cwd: "/Users/example/.aw/worktrees/aw-AW-8",
+    branch: "aw/AW-8",
+    permission_mode: "skip",
+    agent_teams: true,
+    work_in: "worktree",
+    agent_ref: { session_id: "01a20400-0000-7001-8000-0000000000a1", name: "aw-AW-8" },
+    host_ref: { worktree: "wt-aw-8", terminal: "term-3", orca_session: "os-77" },
+  };
+
+  it("shows the state, the agent, the device, the host, the link rows, Works in and Options", async () => {
     stubWidth(1200);
     const task: Task = {
       ...AW8_TASK,
-      session: {
-        session: "01a20400-0000-7001-8000-0000000000a1",
-        device: "macbook-pro",
-        host: "tmux",
-        state: "running",
-        reason: null,
-        cwd: "/Users/example/.aw/worktrees/aw-AW-8",
-        branch: "aw/AW-8",
+      session: ORCA_SESSION,
+      session_options: {
         permission_mode: "skip",
-        agent_teams: true,
+        agent_teams: false,
         work_in: "worktree",
+        folder: null,
+        switch_branch: true,
+        agent_options: { model: "sonnet", agent_teams: true },
       },
     };
     const call = installBridge({
       task: () => task,
       tasks: () => [task],
       thread: () => AW8,
+      sessionHosts: () => sessionHosts(),
       openSessionFolder: () => ({ opened: true, path: "/Users/example/.aw/worktrees/aw-AW-8" }),
     });
     renderApp(
@@ -572,14 +598,20 @@ describe("session options (session-options)", () => {
       </DialogsProvider>,
     );
     expect(await screen.findByText("Skips permissions")).toBeTruthy();
-    expect(screen.getAllByText("Agent teams").length).toBe(2);
     const properties = screen.getByRole("region", { name: "Properties" });
-    expect(within(properties).getByText("Skip permissions")).toBeTruthy();
-    expect(within(properties).getByText("On")).toBeTruthy();
-    expect(
-      within(properties).getByText("/Users/example/.aw/worktrees/aw-AW-8 · branch aw/AW-8"),
-    ).toBeTruthy();
-    await userEvent.click(within(properties).getByRole("button", { name: "Open" }));
+    const group = within(within(properties).getByRole("region", { name: "Agent session" }));
+    expect(group.getByText("Running")).toBeTruthy();
+    expect(await group.findByText("Claude Code")).toBeTruthy();
+    expect(group.getByText("Orca")).toBeTruthy();
+    const labels = ["Orca worktree", "Orca terminal", "Orca session", "Claude session", "Name"];
+    for (const label of labels) expect(group.getByText(label)).toBeTruthy();
+    expect(group.getByText("os-77")).toBeTruthy();
+    expect(group.getByText("Permissions: Skip permissions")).toBeTruthy();
+    expect(group.getByText("Model: sonnet")).toBeTruthy();
+    expect(group.getByText("Agent teams: On")).toBeTruthy();
+    expect(group.getByText("/Users/example/.aw/worktrees/aw-AW-8 · branch aw/AW-8")).toBeTruthy();
+    expect(group.getByRole("button", { name: "Stop session" })).toBeTruthy();
+    await userEvent.click(group.getByRole("button", { name: "Open" }));
     await waitFor(() =>
       expect(call.mock.calls.find(([m]) => m === "openSessionFolder")?.[1]).toEqual({
         ws: "ws-1",
@@ -588,9 +620,81 @@ describe("session options (session-options)", () => {
     );
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    await userEvent.click(within(properties).getByRole("button", { name: "Copy" }));
+    await userEvent.click(group.getByRole("button", { name: "Copy" }));
     expect(writeText).toHaveBeenCalledWith("/Users/example/.aw/worktrees/aw-AW-8");
-    expect(await within(properties).findByRole("button", { name: "Copied" })).toBeTruthy();
+    // A fixed label: the button does not change to explain the action (CLAUDE.md UI rule).
+    expect(group.getByRole("button", { name: "Copy" })).toBeTruthy();
+  });
+
+  it("shows No session with Start session…, and the header chip Needs you: start a session", async () => {
+    stubWidth(1200);
+    const task = makeTask({
+      ...AW8_TASK,
+      assignee: null,
+      needs_you_lane: true,
+      needs_you_reasons: [{ reason: "assign" }],
+    });
+    show(task, AW8, { sessionChoices: () => CHOICES, sessionHosts: () => sessionHosts() });
+    expect(await screen.findByRole("button", { name: "Needs you: start a session" })).toBeTruthy();
+    const properties = screen.getByRole("region", { name: "Properties" });
+    const group = within(within(properties).getByRole("region", { name: "Agent session" }));
+    expect(group.getByText("No session")).toBeTruthy();
+    await userEvent.click(group.getByRole("button", { name: "Start session…" }));
+    expect(await screen.findByRole("dialog", { name: /Start session/ })).toBeTruthy();
+  });
+});
+
+describe("Activity cards of the agent session (agent-session-link)", () => {
+  const CRASHED = {
+    session: "01a20400-0000-7001-8000-0000000000a2",
+    device: "macbook-pro",
+    host: "tmux",
+    state: "ended",
+    reason: "crashed",
+  };
+
+  it("shows Session stopped with the cause, and Resume session sends resumeSession", async () => {
+    const task = { ...AW8_TASK, session: CRASHED } as Task;
+    const call = installBridge({
+      task: () => task,
+      tasks: () => [task],
+      thread: () => AW8,
+      resumeSession: () => ({ applied: true }),
+    });
+    renderApp(
+      <DialogsProvider ws="ws-1">
+        <TaskDetail ws="ws-1" taskId={task.id} />
+      </DialogsProvider>,
+    );
+    expect(
+      await screen.findByText("Session stopped on macbook-pro: the agent exited"),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Start new session…" }).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getAllByRole("button", { name: "Resume session" })[0]!);
+    await waitFor(() =>
+      expect(call.mock.calls.find(([m]) => m === "resumeSession")?.[1]).toEqual({
+        ws: "ws-1",
+        task: task.id,
+        session: CRASHED.session,
+      }),
+    );
+  });
+
+  it("shows the reset time of a usage limit", async () => {
+    const task = {
+      ...AW8_TASK,
+      session: { ...CRASHED, state: "running", reason: null },
+      paused: {
+        cause: "usage_limit",
+        since: "2026-11-23T09:00:00.000Z",
+        resumes_at: "2026-11-23T14:00:00.000Z",
+        next_step: "",
+        needs_human: false,
+      },
+    } as Task;
+    show(task, AW8);
+    expect(await screen.findByText("Session stopped on macbook-pro: usage limit")).toBeTruthy();
+    expect(screen.getByText(/^The limit resets at /)).toBeTruthy();
   });
 });
 
@@ -764,7 +868,7 @@ describe("Activity of a Discuss stage (proposal-and-discussion)", () => {
     expect(within(card).getByRole("button", { name: "Approve proposal" })).toBeTruthy();
   });
 
-  it("keeps the Assign card at the top of Activity, above the description and the rows", async () => {
+  it("keeps the card No agent session at the top of Activity, above the description and the rows", async () => {
     const reply = fixtureThread("question, answer");
     const task = makeTask({
       ...AW8_TASK,
@@ -774,18 +878,17 @@ describe("Activity of a Discuss stage (proposal-and-discussion)", () => {
     });
     show(task, reply);
     const activity = await screen.findByRole("region", { name: "Activity" });
-    const assign = screen.getByText("Assign task");
+    const card = screen.getByText("No agent session");
     const description = screen.getByRole("region", { name: "Description" });
     expect(
-      assign.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+      card.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(
-      assign.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(within(activity).queryByText("Assign task")).toBeNull();
+    expect(card.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start session…" })).toBeTruthy();
+    expect(screen.queryByText("Assign task")).toBeNull();
   });
 
-  it("keeps an open Assign gate at the top of Activity", async () => {
+  it("shows an open Assign gate of an older awd once, as No agent session", async () => {
     const task = makeTask({
       ...AW8_TASK,
       assignee: null,
@@ -794,12 +897,8 @@ describe("Activity of a Discuss stage (proposal-and-discussion)", () => {
       needs_you_reasons: [{ reason: "gate", kind: "assign" }],
     });
     show(task, fixtureThread("question, answer"));
-    const activity = await screen.findByRole("region", { name: "Activity" });
-    const assign = screen.getByText("Assign task");
-    expect(
-      assign.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.getAllByText("Assign task")).toHaveLength(1);
+    await screen.findByRole("region", { name: "Activity" });
+    expect(screen.getAllByText("No agent session")).toHaveLength(1);
   });
 
   it("lists the proposal versions in Properties, with the file of an old version", async () => {
@@ -852,11 +951,11 @@ describe("Activity of a Discuss stage (proposal-and-discussion)", () => {
   });
 });
 
-describe("Restart agent (restart-agent)", () => {
+describe("Failed start (restart-agent, agent-session-link)", () => {
   const FAILED =
     'The session did not start on macbook-pro: /work/notes has no commit yet. AW makes the worktree of a session from a commit: make a first commit there, or start a session with "Project checkout". AW tries again in 60 s.';
 
-  it("shows the cause in place of the queue chip, and Restart agent assigns the same agent with no options", async () => {
+  it("shows the cause in place of the queue chip, and the card No agent session", async () => {
     stubWidth(1200);
     const task: Task = {
       ...AW8_TASK,
@@ -869,32 +968,22 @@ describe("Restart agent (restart-agent)", () => {
         retrying: false,
       },
     };
-    const call = installBridge({
-      task: () => task,
-      tasks: () => [task],
-      thread: () => AW8,
-      assignTask: () => ({ applied: true }),
-    });
-    renderApp(
-      <DialogsProvider ws="ws-1">
-        <TaskDetail ws="ws-1" taskId={task.id} />
-      </DialogsProvider>,
-    );
+    show(task, AW8);
     const cause =
       'Did not start on macbook-pro: /work/notes has no commit yet. AW makes the worktree of a session from a commit: make a first commit there, or start a session with "Project checkout"';
     expect((await screen.findAllByText(cause)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/starts soon/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Restart agent" }));
-    await waitFor(() =>
-      expect(call.mock.calls.find(([m]) => m === "assignTask")?.[1]).toEqual({
-        ws: "ws-1",
-        task: task.id,
-        assignee: "claude@macbook-pro",
-      }),
-    );
+    expect(screen.getByText("No agent session")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restart agent" })).toBeNull();
+    // "Start session…" next to the cause in the header (docs/phase-1.md 9.7.4), on the card and
+    // in Properties. The header comes first.
+    const buttons = screen.getAllByRole("button", { name: "Start session…" });
+    expect(buttons).toHaveLength(3);
+    await userEvent.click(buttons[0]!);
+    expect(await screen.findByRole("dialog", { name: /Start session/ })).toBeTruthy();
   });
 
-  it("shows Starting again after the restart, and no Restart agent while a session runs", async () => {
+  it("shows Starting again after a newer person start, and no card", async () => {
     stubWidth(1200);
     const retrying: Task = {
       ...AW8_TASK,
@@ -902,15 +991,10 @@ describe("Restart agent (restart-agent)", () => {
       session: null,
       start_failure: { device: "macbook-pro", text: FAILED, at: "x", retrying: true },
     };
-    installBridge({ task: () => retrying, tasks: () => [retrying], thread: () => AW8 });
-    renderApp(
-      <DialogsProvider ws="ws-1">
-        <TaskDetail ws="ws-1" taskId={retrying.id} />
-      </DialogsProvider>,
-    );
+    show(retrying, AW8);
     expect((await screen.findAllByText("Starting again on macbook-pro…")).length).toBeGreaterThan(
       0,
     );
-    expect(screen.queryByRole("button", { name: "Restart agent" })).toBeNull();
+    expect(screen.queryByText("No agent session")).toBeNull();
   });
 });

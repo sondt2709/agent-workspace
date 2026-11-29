@@ -284,6 +284,7 @@ private fun Panes(
                             openCard = (vm.backStack.lastOrNull() as? Route.Card)?.card,
                             onOpen = { vm.navigator.open(Route.Card(it)) },
                             onRun = vm::runInbox,
+                            onTriage = vm::triageSession,
                         )
                     }
                     // A card of the Inbox, next to the list from medium width (openspec inbox-mattermost).
@@ -302,6 +303,7 @@ private fun Panes(
                                 onAsk = { vm.askCard(card.card, it) },
                                 onCreateTask = { vm.createTaskFromCard(card.card, it) },
                                 onOpenTask = vm::openTask,
+                                loadChoices = vm::sessionChoices,
                             )
                         }
                     }
@@ -319,7 +321,7 @@ private fun Panes(
                                 onAnswer = { gate, text, comment, sent ->
                                     vm.answer(task.id, gate, text, comment, sent)
                                 },
-                                onAssign = { vm.assign(task.id, it) },
+                                session = sessionActions(vm, task.id),
                                 onOpenTask = { vm.openTask(task.id) },
                             )
                         }
@@ -376,7 +378,17 @@ private fun Panes(
                         TaskEntry(vm, snapshot, route.id, parts, null)
                     }
                     entry<Route.NewTask>(metadata = Route.NewTask.metadata(placeholder)) {
-                        NewTaskScreen(snapshot, vm.creating, vm::createTask) { vm.back() }
+                        NewTaskScreen(snapshot, vm.creating, vm::sessionChoices, vm::createTask) { vm.back() }
+                    }
+                    entry<Route.StartSession>(metadata = Route.StartSession("").metadata(placeholder)) { route ->
+                        val task = snapshot.task(route.task)
+                        if (task == null) {
+                            EmptyText(NOT_HERE)
+                        } else {
+                            StartSessionScreen(task, snapshot, vm::sessionChoices, { vm.startSession(task.id, it) }) {
+                                vm.back()
+                            }
+                        }
                     }
                     entry<Route.AddCredential>(metadata = Route.AddCredential.metadata(placeholder)) {
                         CredentialScreen(vm.credentialAddAvailable, vm::addCredential) { vm.back() }
@@ -423,13 +435,22 @@ private fun TaskEntry(
         actions =
             TaskPageActions(
                 onAnswer = { gate, text, comment, sent -> vm.answer(task.id, gate, text, comment, sent) },
-                onAssign = { vm.assign(task.id, it) },
                 onSend = { text, sent -> vm.sendMessage(task.id, text, sent) },
                 onStopSession = { vm.stopSession(task.id) },
-                onNewSession = { assignee, options -> vm.newSession(task.id, assignee, options) },
-                onRestart = { vm.restartAgent(task.id) },
+                onStartSession = { vm.navigator.open(Route.StartSession(task.id)) },
+                onResumeSession = { vm.resumeSession(task.id) },
                 onArchive = { vm.archiveTask(task.id) },
                 onUnarchive = { vm.unarchiveTask(task.id) },
             ),
     )
 }
+
+/** The agent session actions of a task: the Start session screen, a resume and a stop. */
+private fun sessionActions(
+    vm: AppViewModel,
+    task: String,
+) = SessionActions(
+    onStart = { vm.navigator.open(Route.StartSession(task)) },
+    onResume = { vm.resumeSession(task) },
+    onStop = { vm.stopSession(task) },
+)

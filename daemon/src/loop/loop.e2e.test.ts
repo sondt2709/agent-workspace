@@ -71,8 +71,8 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
     expect((await awd.task(task.id)).stage).toBe("ready");
     await awd.answerFrom("pixel-9", task.id, String(data(missing).gate), "Use the role tester");
 
-    // The fake agent ends the answer turns with text only: each such turn got one nudge notice
-    // (openspec agent-pushes-updates), so the wait looks for "Start implementing" by its text.
+    // The fake agent ends the answer turns with text only: AW sends no nudge (openspec
+    // agent-session-link). The wait looks for "Start implementing" by its text.
     const start = await awd.waitRow(
       task.id,
       (r) =>
@@ -83,7 +83,7 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
     );
     expect(
       (await awd.rows(task.id)).some((r) => r.type === "message.sent" && data(r).kind === "nudge"),
-    ).toBe(true);
+    ).toBe(false);
     expect(text(start)).toMatch(/^\[AW notice [0-9a-f-]{36}\] Start implementing /);
     expect(by(start)).toBe("aw@macbook-pro");
     expect((await awd.task(task.id)).stage).toBe("implement");
@@ -223,7 +223,7 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
       task.id,
       (r) => r.type === "message.agent" && text(r).includes("Created AW-"),
     );
-    expect(text(reply)).toContain("It waits for the human to assign it");
+    expect(text(reply)).toContain("It waits for a person to start a session");
     const parent = await awd.task(task.id);
     expect(parent.subtasks).toHaveLength(1);
     const sub = await awd.task(parent.subtasks[0]!);
@@ -237,18 +237,17 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
     expect(by(created)).toBe("claude@macbook-pro");
   }, 60_000);
 
-  it("gives an agent subtask only the credentials of its parent, and starts no subtask of an agent subtask", async () => {
+  it("gives an agent subtask only the credentials of its parent, and never an assignee", async () => {
     awd = await startSessionDaemon();
-    const edited = await awd.aw([
-      "project",
-      "edit",
-      "billing-api",
-      "--device",
-      "macbook-pro",
-      "--subtasks-to-default-device",
-      "on",
-    ]);
-    expect(edited.code, edited.stderr).toBe(0);
+    // The project switch of an older version is on: AW does not read it any more.
+    const service = awd.server.daemon.workspace("acme");
+    const path = "tasks/projects/billing-api/project.yaml";
+    const project = await service.files.readDocument<"project">(path);
+    await service.files.writeDocument(path, {
+      ...project.value,
+      switches: { ...project.value.switches, assign_new_subtasks_to_default_device: true },
+    });
+    await service.refresh();
     const parent = await awd.createTask("reply Ready to split");
     await awd.waitRow(parent.id, (r) => r.type === "message.agent");
     const first = awd.session(parent.id);
@@ -260,42 +259,15 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
     expect(refused).toMatchObject({ status: 403, code: "refused" });
     expect((refused as Error).message).toContain("prod-db");
     expect((await awd.task(parent.id)).subtasks).toHaveLength(0);
-    // The switch assigns a subtask of a task that a person created.
+    // An agent never starts a session (openspec task-loop): the subtask waits for a person.
     const a = await client.createSubtask(first, { title: "Part A", first_message: "reply A" });
-    expect(a.task.assignee).toBe("claude@macbook-pro");
-    await awd.waitRow(a.task.id, (r) => r.type === "message.agent" && text(r) === "A");
-    // Fix list 0-4 (owner Q8): a subtask of an agent-created task waits for the human.
-    const subSession = awd.session(a.task.id);
-    const nested = await (
-      await awd.agentClient(subSession)
-    ).createSubtask(subSession, {
-      title: "Part A1",
-      first_message: "reply A1",
-    });
-    expect(nested.task.assignee).toBeNull();
-    expect(nested.next).toContain("waits for the human");
-    // Final check fc1-13: a subtask in another project waits for the human too, also when the
-    // switch of that project is on: no session starts in another repository with no person step.
-    expect((await awd.aw(["project", "add", "other-api"])).code).toBe(0);
-    const other = await awd.aw([
-      "project",
-      "edit",
-      "other-api",
-      "--device",
-      "macbook-pro",
-      "--subtasks-to-default-device",
-      "on",
-    ]);
-    expect(other.code, other.stderr).toBe(0);
-    const moved = await client.createSubtask(first, {
-      title: "Part B",
-      first_message: "reply B",
-      project: "other-api",
-    });
-    expect(moved.task.assignee).toBeNull();
+    expect(a.task.assignee).toBeNull();
+    expect(a.next).toContain("waits for a person to start a session");
+    await awd.waitChecks(first, 12);
+    expect((await awd.rows(a.task.id)).some((r) => r.type === "task.claimed")).toBe(false);
   }, 90_000);
 
-  it("starts a subtask after its dependency, and gives the notice to the next session of a stopped parent", async () => {
+  it("starts a subtask after its dependency, and gives the notice to the next person session of the parent", async () => {
     awd = await startSessionDaemon();
     const parent = await awd.createTask("reply Ready to split");
     await awd.waitRow(parent.id, (r) => r.type === "message.agent");
@@ -312,8 +284,12 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
     });
     // The human stops the parent session, then assigns both subtasks.
     await awd.aw(["session", "stop", first]);
-    await awd.aw(["task", "assign", a.task.id, "claude@macbook-pro"]);
-    await awd.aw(["task", "assign", b.task.id, "claude@macbook-pro"]);
+    await awd.eventFrom("ubuntu-01", a.task.id, "task.assigned", {
+      assignee: "claude@macbook-pro",
+    });
+    await awd.eventFrom("ubuntu-01", b.task.id, "task.assigned", {
+      assignee: "claude@macbook-pro",
+    });
     await awd.waitRow(a.task.id, (r) => r.type === "message.agent" && text(r) === "A started");
     const subSession = awd.session(a.task.id);
     await awd.waitChecks(subSession, 12);
@@ -333,15 +309,16 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
     await awd.waitRow(b.task.id, (r) => r.type === "task.claimed", 30_000);
     await awd.waitRow(b.task.id, (r) => r.type === "message.agent" && text(r) === "B started");
     await awd.waitChecks(awd.session(b.task.id), 12);
-    // A person stopped the parent session: AW starts no session for the notice (principle 4,
-    // review task-loop workflow problem 3).
+    // The parent session does not run: AW starts no session for the notice (openspec task-loop).
     const claims = async () =>
       (await awd!.rows(parent.id))
         .filter((r) => r.type === "task.claimed")
         .map((r) => data(r).epoch);
     expect(await claims()).toEqual([1]);
     // The person starts the parent again: its new session gets the notice.
-    await awd.aw(["task", "assign", parent.id, "claude@macbook-pro"]);
+    await awd.eventFrom("ubuntu-01", parent.id, "task.assigned", {
+      assignee: "claude@macbook-pro",
+    });
     const notice = await awd.waitRow(
       parent.id,
       (r) =>
@@ -469,7 +446,7 @@ describe.skipIf(!TEST_TMUX)("the work loop", () => {
       ["task", "create", "--title", "Docs", "--first-message", "Write docs", "--from-parent"],
       { env, cwd },
     );
-    expect(sub.stdout).toMatch(/^Created AW-\d+\. It waits for the human/);
+    expect(sub.stdout).toMatch(/^Created AW-\d+\. It waits for a person to start a session/);
     // Outside a session, --from-parent is refused and the project is needed.
     expect((await awd.aw(["task", "create", "--title", "x", "--first-message", "y"])).code).toBe(2);
   }, 60_000);

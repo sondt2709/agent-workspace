@@ -129,7 +129,17 @@ class SessionOptionsTest {
             )
         lines.forEach { fold.apply(it, context) }
         val view = fold.toView()
-        assertEquals(SessionOptionsView("skip", true, "checkout", null), view.sessionOptions)
+        // An older agent_teams: true is also the agent option agent_teams (openspec agent-session-link).
+        assertEquals(
+            SessionOptionsView(
+                "skip",
+                true,
+                "checkout",
+                null,
+                agentOptions = mapOf("agent_teams" to JsonPrimitive(true)),
+            ),
+            view.sessionOptions,
+        )
         assertEquals("human@pixel-9", view.createdBy)
         assertEquals(Decision(true, null), fold.decisions.getValue(lines[0].event.id))
         assertEquals(Decision(false, "assignment_not_allowed"), fold.decisions.getValue(lines[1].event.id))

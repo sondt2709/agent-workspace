@@ -59,9 +59,6 @@ export const editProjectBody = z
       .optional()
       .describe("The main repository. awd adds it to the front of `links` when it is missing."),
     test_servers: z.array(entryName).max(100).optional(),
-    switches: z
-      .object({ assign_new_subtasks_to_default_device: z.boolean().optional() })
-      .optional(),
     archived: z.boolean().optional().describe("An archived project gets no new tasks"),
     permission_mode: permissionMode
       .optional()

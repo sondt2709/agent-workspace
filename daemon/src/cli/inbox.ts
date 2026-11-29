@@ -309,4 +309,18 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
         });
       });
   }
+
+  source
+    .command("resume")
+    .description("Resume the Inbox session of a topic that stopped by itself")
+    .argument("<topic>", "the topic id or name")
+    .option("--source <source>", "the source", "mattermost")
+    .action(async (id, options) => {
+      const topic = topicOf(planInput(await current(options.source)), id);
+      const value = await inbox.resumeTopic(ctx.wsName(), options.source, topic.id);
+      ctx.print(
+        value,
+        () => `Requested: resume the session of ${topic.name} (request ${value.request})`,
+      );
+    });
 }

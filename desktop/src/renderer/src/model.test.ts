@@ -267,12 +267,32 @@ describe("sessionLink (agent-pushes-updates)", () => {
       "Claude session 01a20a1c-5e55-7000-8000-000000000009",
     ]);
   });
+
+  it("adds each other key of the plugin link raw (agent-session-link)", () => {
+    expect(
+      sessionLink({
+        ...base,
+        host: "orca",
+        terminal: { window: null, pane: "term-3" },
+        host_ref: { worktree: "wt-7", terminal: "term-3", orca_session: "os-1" },
+        agent_ref: { session_id: base.session, name: "AW-7" },
+      }),
+    ).toEqual([
+      "Claude session 01a20a1c-5e55-7000-8000-000000000009",
+      "Orca terminal term-3",
+      "worktree wt-7",
+      "orca_session os-1",
+      "name AW-7",
+    ]);
+  });
 });
 
 describe("proposals (openspec proposal-and-discussion)", () => {
   it("names the gates of the Inbox rows: Reply to a question and Approve proposal", () => {
     expect(gateLabel("question")).toBe("Reply to a question");
     expect(gateLabel("reply")).toBe("Reply to a question");
+    // The Assign gate of an older awd (agent-session-link).
+    expect(gateLabel("assign")).toBe("Start a session");
     expect(gateLabel("approve_proposal")).toBe("Approve proposal");
     expect(gateLabel("approve_result")).toBe("Approve result");
   });

@@ -129,7 +129,7 @@ export function continueMessage(
     step === null
       ? "No tool was running. Continue the task."
       : `The interrupted step was ${step.tool}: ${step.summary}. Check its result before you run it again.`;
-  return `${RESUME_PREFIX} AW resumed this session after the agent process stopped at ${time} UTC. ${what}`;
+  return `${RESUME_PREFIX} A person resumed this session after the agent process stopped at ${time} UTC. ${what}`;
 }
 
 /**

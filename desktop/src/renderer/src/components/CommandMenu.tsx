@@ -74,7 +74,6 @@ function CommandDialog(props: {
     }
     const action = option.run.action;
     if (action === "new-task") dialogs.newTask(props.project);
-    else if (action === "new-session") dialogs.newSession(props.task);
     else if (action === "sync-now") dialogs.sync();
     else dialogs.addProject(props.ws);
   };

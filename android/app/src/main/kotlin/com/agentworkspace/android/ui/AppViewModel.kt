@@ -12,6 +12,7 @@ import com.agentworkspace.control.ArtifactList
 import com.agentworkspace.control.ArtifactRequests
 import com.agentworkspace.control.ArtifactRow
 import com.agentworkspace.control.ArtifactRule
+import com.agentworkspace.control.LastSessionChoices
 import com.agentworkspace.control.Navigator
 import com.agentworkspace.control.NewTaskDraft
 import com.agentworkspace.control.PairingRefused
@@ -20,7 +21,9 @@ import com.agentworkspace.control.PairingStatus
 import com.agentworkspace.control.ProposalTextSize
 import com.agentworkspace.control.ProposalVersions
 import com.agentworkspace.control.Route
-import com.agentworkspace.control.SessionOptionsDraft
+import com.agentworkspace.control.SessionChoices
+import com.agentworkspace.control.SessionChoicesInput
+import com.agentworkspace.control.SessionStart
 import com.agentworkspace.control.Shortcut
 import com.agentworkspace.control.Tab
 import com.agentworkspace.control.TerminalPane
@@ -313,20 +316,25 @@ class AppViewModel(
         sent: () -> Unit,
     ) = act("Message sent", { it.actions.sendMessage(task, text) }) { sent() }
 
-    fun assign(
+    /**
+     * "Start session" of the Start session screen: a person `task.assigned` (openspec agent-session-link).
+     * The screen closes when it is still the top screen.
+     */
+    fun startSession(
         task: String,
-        assignee: String,
-    ) = act("Assigned to $assignee", { it.actions.assign(task, assignee) })
+        start: SessionStart,
+    ) = act("Start requested on ${start.assignee.substringAfter('@')}", { it.actions.startSession(task, start) }) {
+        navigator.close(Route.StartSession(task))
+    }
 
-    /** New session: an assign with the session options that the person changed (openspec session-options). */
-    fun newSession(
-        task: String,
-        assignee: String,
-        options: SessionOptionsDraft?,
-    ) = act("New session requested on $assignee", { it.actions.assign(task, assignee, options) })
+    /** "Resume session": the owner device resumes the current session (openspec agent-session-link). */
+    fun resumeSession(task: String) = act("Resume requested", { it.actions.resumeSession(task) })
 
-    /** Restart agent: the same assignee again, with the options of the task (openspec restart-agent). */
-    fun restartAgent(task: String) = act("Restart requested", { it.actions.restartAgent(task) })
+    /** The last session choices of a project, from the index (openspec agent-session-link). */
+    suspend fun sessionChoices(project: String?): SessionChoices {
+        val id = workspaceId.value ?: return LastSessionChoices.of(SessionChoicesInput.EMPTY)
+        return graph.workspace(id).model.sessionChoices(project)
+    }
 
     /** Stop session: the session device stops the running session (openspec session-options). */
     fun stopSession(task: String) = act("Stop requested", { it.actions.stopSession(task) })
@@ -356,6 +364,12 @@ class AppViewModel(
     ) = act("Reply sent to the collecting computer", { it.actions.replyCard(card, text) })
 
     fun runInbox(source: String) = act("Run requested", { it.actions.runInbox(source) })
+
+    /** "Start session", "Resume session" or "Stop session" of the triage session of a source. */
+    fun triageSession(
+        source: String,
+        action: String,
+    ) = act("Request sent to the collecting computer", { it.actions.requestTriageSession(source, action) })
 
     fun setCardProject(
         card: String,

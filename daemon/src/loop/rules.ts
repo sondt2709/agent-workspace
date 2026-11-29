@@ -166,6 +166,20 @@ export function duePushes(input: DueInput): DuePush[] {
 }
 
 /**
+ * The push of a session that stops or pauses for the person (openspec agent-session-link):
+ * "Session stopped on <device>: <cause>", an agent error, or "Usage limit reset: <key>". The phone
+ * shows it with the task.
+ */
+export function sessionPush(
+  task: string,
+  key: string | null,
+  text: string,
+  kind: "session_stopped" | "usage_reset" = "session_stopped",
+): PushPreview {
+  return { event: null, task, key, kind, gate_kind: null, text };
+}
+
+/**
  * The push of an agent login on the session device (gate-full-context, M23): `login_expired` or
  * `login_ends`, so the phone title says "AW-7 · Login expired", not "A gate needs you".
  */

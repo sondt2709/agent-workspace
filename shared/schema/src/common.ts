@@ -119,6 +119,13 @@ export const absolutePath = z.string().max(4096).regex(/^\//, "Use an absolute p
  * The session options that a person sets on a task (`task.created`, `task.assigned`). Null mode:
  * the project default. `folder` is the absolute folder of `work_in: folder`, else null.
  */
+/** The key of an agent option or a link field: lower case, digits and `_`. */
+const optionKey = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]*$/)
+  .max(64);
+const agentOptionValue = z.union([z.string().max(200), z.boolean()]);
+
 export const sessionOptions = z.looseObject({
   permission_mode: permissionMode.nullable().default(null),
   agent_teams: z.boolean().default(false),
@@ -129,8 +136,67 @@ export const sessionOptions = z.looseObject({
    * of the checkout, as `folder` does (openspec project-checkout-no-worktree).
    */
   switch_branch: z.boolean().default(true),
+  /**
+   * The options of the agent plugin, by the keys of its `describe().options` (openspec
+   * agent-session-link), for example `{model: "sonnet", agent_teams: true}`.
+   */
+  agent_options: z.record(optionKey, agentOptionValue).default({}),
 });
 export type SessionOptions = z.infer<typeof sessionOptions>;
+
+/**
+ * The agent options of a session: `agent_options`, with the older field `agent_teams` as
+ * `agent_options.agent_teams` when `agent_options` has no `agent_teams` (openspec agent-session-link).
+ */
+export function effectiveAgentOptions(
+  options: Pick<SessionOptions, "agent_teams" | "agent_options"> | undefined,
+): Record<string, string | boolean> {
+  if (!options) return {};
+  const merged: Record<string, string | boolean> = { ...options.agent_options };
+  if (merged.agent_teams === undefined && options.agent_teams) merged.agent_teams = true;
+  return merged;
+}
+
+/** A link of a session: the values of the `describe().link` keys of one plugin. */
+export const linkRef = z.record(optionKey, z.string().min(1).max(500));
+export type LinkRef = z.infer<typeof linkRef>;
+
+/** One option of a plugin description: a switch or a choice. */
+export const pluginOption = z.looseObject({
+  key: optionKey,
+  label: z.string().min(1).max(100),
+  kind: z.enum(["boolean", "choice"]),
+  choices: z
+    .array(z.looseObject({ value: z.string().min(1).max(200), label: z.string().min(1).max(100) }))
+    .max(50)
+    .optional(),
+  default: agentOptionValue,
+});
+/** One field of the session link of a plugin, with its label. */
+export const pluginLinkField = z.looseObject({ key: optionKey, label: z.string().min(1).max(100) });
+/** The description of an agent plugin in device health. */
+export const agentDescription = z.looseObject({
+  name: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/)
+    .max(63),
+  label: z.string().min(1).max(100),
+  options: z.array(pluginOption).max(50).default([]),
+  link: z.array(pluginLinkField).max(20).default([]),
+});
+/** The description of a session host plugin in device health. */
+export const hostDescription = z.looseObject({
+  name: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/)
+    .max(63),
+  label: z.string().min(1).max(100),
+  link: z.array(pluginLinkField).max(20).default([]),
+});
+export type PluginOption = z.infer<typeof pluginOption>;
+export type PluginLinkField = z.infer<typeof pluginLinkField>;
+export type AgentDescription = z.infer<typeof agentDescription>;
+export type HostDescription = z.infer<typeof hostDescription>;
 
 /** The pause causes (docs/architecture.md 4.6.5). */
 export const pauseCause = z.enum([

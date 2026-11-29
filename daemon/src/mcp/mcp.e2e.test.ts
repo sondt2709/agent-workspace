@@ -519,12 +519,13 @@ describe.skipIf(!TEST_TMUX)("the MCP server of awd", () => {
     expect(text(failed)).not.toContain("401");
   }, 60_000);
 
-  it("gives the MCP variables to a session that resumes during the awd start", async () => {
+  it("gives the MCP variables to a session that a person resumes after the awd start", async () => {
     awd = await startSessionDaemon();
     const d = awd;
     const { task, session } = await readySession(d);
     const pid = d.server.daemon.sessions!.list().find((s) => s.id === session)!.pid!;
-    // awd stops, and the agent dies while awd is down: the next start resumes it.
+    // awd stops, and the agent dies while awd is down: the next start stops the session, and the
+    // person resumes it (openspec agent-session-link).
     await d.server.close();
     process.kill(pid, "SIGKILL");
     await waitFor(() => {
@@ -536,6 +537,8 @@ describe.skipIf(!TEST_TMUX)("the MCP server of awd", () => {
       }
     }, 10_000);
     await d.restart();
+    await d.waitRow(task.id, (r) => r.type === "session.ended", 30_000);
+    await d.client.resumeSession("-", task.id, session);
     await d.waitRow(task.id, (r) => r.type === "session.resumed", 30_000);
     await d.sendMessage("pixel-9", task.id, session, 'mcp stage {"text":"Resumed at the start"}');
     await d.waitRow(
@@ -544,20 +547,27 @@ describe.skipIf(!TEST_TMUX)("the MCP server of awd", () => {
     );
   }, 90_000);
 
-  it("keeps the token over a resume of the agent, and revokes it when the task moves", async () => {
+  it("gives a resumed session a working token, and revokes it when the task moves", async () => {
     awd = await startSessionDaemon();
     const d = awd;
     const { task, session, token } = await readySession(d);
     const before = d.server.daemon.sessions!.list().find((s) => s.id === session)!;
-    // The agent process dies: awd resumes the session with the same token.
+    // The agent process dies: the session stops, and the person resumes it (openspec
+    // agent-session-link). The stopped session lost its token; the resume gets one.
     process.kill(before.pid!, "SIGKILL");
+    await d.waitRow(task.id, (r) => r.type === "session.ended", 30_000);
+    await d.client.resumeSession("-", task.id, session);
     await d.waitRow(task.id, (r) => r.type === "session.resumed", 30_000);
-    expect(await d.token(session)).toBe(token);
+    // The agent calls an MCP tool with the token of the resumed session.
     await d.sendMessage("pixel-9", task.id, session, 'mcp stage {"text":"After the resume"}');
     await d.waitRow(task.id, (r) => r.type === "task.progress" && text(r) === "After the resume");
+    const resumed = await d.token(session);
+    if (resumed !== token) {
+      expect((await rawPost(d, { Authorization: `Bearer ${token}` })).status).toBe(401);
+    }
     // The person moves the task to another device: the session stops with "moved", and its token
     // gets 401 on the MCP endpoint and on the local API.
-    await d.client.assignTask("-", task.id, "claude@ubuntu-01");
+    await d.client.startSession("-", task.id, { assignee: "claude@ubuntu-01" });
     await waitFor(
       () =>
         Promise.resolve(
@@ -565,8 +575,8 @@ describe.skipIf(!TEST_TMUX)("the MCP server of awd", () => {
         ),
       20_000,
     );
-    expect((await rawPost(d, { Authorization: `Bearer ${token}` })).status).toBe(401);
-    const agent = await d.agentClientWithToken(token);
+    expect((await rawPost(d, { Authorization: `Bearer ${resumed}` })).status).toBe(401);
+    const agent = await d.agentClientWithToken(resumed);
     await expect(agent.thread("-", task.id)).rejects.toMatchObject({ status: 401 });
   }, 90_000);
 });

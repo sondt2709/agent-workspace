@@ -3,9 +3,10 @@
 | Item | Value |
 |---|---|
 | Document | The work process of AW, step by step |
-| Version | 0.3 (phase 1), 2026-11-22 |
+| Version | 0.4 (phase 1), 2026-11-29 |
 | Readers | Product owner, architects, implementers, coding agents |
-| Rules from | `principles.md`, `decisions/2026-11-22-task-model.md`, `decisions/2026-11-22-device-sync.md`, `decisions/2026-11-22-phases.md`, `decisions/2026-11-22-relay-transport.md` (push) |
+| Rules from | `principles.md`, `decisions/2026-11-29-agent-session-link.md`, `decisions/2026-11-22-task-model.md`, `decisions/2026-11-22-device-sync.md`, `decisions/2026-11-22-phases.md`, `decisions/2026-11-22-relay-transport.md` (push) |
+| Changes in 0.4 | Only a person starts, resumes or stops a session (`decisions/2026-11-29-agent-session-link.md`): the gate "Assign task" is now "Start session", the item "Resume session" is new, and the gate "Continue after usage limit" is removed (section 3, 4.2) |
 | Changes in 0.3 | MCP tools next to the `aw` commands (section 8), macOS notifications, tmux and Orca as session hosts |
 
 This document tells what happens from "the human has a task" to "the task is done". It does not depend on one agent workflow. Section 10 shows how two different workflows use the same steps. The answers of the product owner are in `decisions/2026-11-22-task-model.md` §5.
@@ -31,8 +32,8 @@ This document tells what happens from "the human has a task" to "the task is don
 | Proposal | The agent | Versioned. One version is open at a time: a new version replaces it. The human approves it at the gate "Approve proposal", or discusses it with a message (`decisions/2026-11-26-proposal-and-discussion.md`). |
 | Test server | The human, or the agent proposes it | A name from `secure/test-servers.yaml`. |
 | Credentials | The human | Names of encrypted entries. Every event writer and the text files of a task replace a credential value with `[redacted:<name>]`, also in base64 and URL-encoded form. |
-| Assignee | The human (or the project switch for subtasks) | `agent@device`, for example `claude@ubuntu-01`. AW never assigns a task alone (4.1, 4.6). |
-| Parent, subtasks, dependencies | The agent or the human | A subtask starts only when its dependencies are done. |
+| Assignee | A person, with "Start a session now" or "Start session" | `agent@device`, for example `claude@ubuntu-01`. AW never assigns a task alone, and an agent never sets an assignee (4.1, 4.6). |
+| Parent, subtasks, dependencies | The agent or the human | A person starts the session of a subtask. It starts only when its dependencies are done. |
 | Thread | The session device, plus each device for its own answers | The raw text of all human and agent messages, questions, answers, gates, proposal versions, artifacts and system messages (4.3). Never a summary. |
 
 The description is a view of these fields. AW builds it when it sends the task to another platform (phase 2).
@@ -40,7 +41,7 @@ The description is a view of these fields. AW builds it when it sends the task t
 ## 3. Stages and gates
 | Stage | The task enters when | The task leaves when |
 |---|---|---|
-| Backlog | The human parks the task, or a task has no assignee. | The human assigns it or starts it. |
+| Backlog | The human parks the task, or a task has no assignee. | A person starts a session. |
 | Discuss | The session starts with the first message. | The human approves the proposal. |
 | Ready | The proposal is approved. A subtask starts here (4.6). | AW sends "Start implementing" (4.7). |
 | Implement | AW sends "Start implementing". | The agent posts the result. |
@@ -48,7 +49,8 @@ The description is a view of these fields. AW builds it when it sends the task t
 | Done | The human approves the result. | — |
 
 - **Needs you** is a lane, not a stage. It shows each task with an open gate.
-- **Paused** is a state on top of a stage, always with a cause and a next step: usage limit (resumes at 14:00), device offline (waits until the device is back; the human can assign the task to another device), device restart (resumes alone), login expired (needs you), waiting for sync, moved to another device.
+- **Paused** is a state on top of a stage, always with a cause and a next step: usage limit (the limit resets at 14:00, then "Resume session"), agent error ("Resume session"), device offline (waits until the device is back; the person can select "Start new session…" on another device), login expired (needs you), waiting for sync, moved to another device.
+- **Session stopped** shows the cause and the device: the agent exited, the device restarted, or a person stopped it. Only a person resumes it, with "Resume session" (4.2.2, principle 2).
 - Only a gate action of the human moves a task past a gate. A comment never changes the stage.
 
 This table is the canonical list of phase 1 gates. The other documents refer to it.
@@ -58,12 +60,12 @@ This table is the canonical list of phase 1 gates. The other documents refer to 
 | Answer question | `aw ask`, or the `AskUserQuestion` tool. It shows as an agent message with option buttons. A new question or proposal replaces it. | Select an option, or write an answer | Push. No timeout. Reminder push after 1 h and 24 h. |
 | Reply | A turn that ends with a question, and no question, proposal or reply gate of the same turn is open. A new question or proposal replaces it. | Write a reply | Push. No timeout. Reminder push after 1 h and 24 h. |
 | Approve proposal | `aw proposal`, or the `ExitPlanMode` tool. A new version replaces it. | Approve. A message is the discussion. | Push. No timeout. Reminder push after 1 h and 24 h. |
-| Assign task | A task with no assignee (4.1, 4.6) | Assign `agent@device` | Push when an agent created the task. Reminder push after 24 h. |
+| Start session | A task with no session (4.1, 4.6): "Needs you: start a session" | Start session… (agent, device, Runs in, Work in, options) | Push when an agent created the task. Reminder push after 24 h. |
+| Resume session | A stopped session: a crash, a reboot, a usage limit or an agent error (4.2.2) | Resume session · Start new session… | Push at the stop. At a usage limit, one more push at the reset. No timeout. |
 | Approve command | A permission request of the agent | Allow once · Allow for this task · Deny | Push. The hook waits 120 s, then denies. While the agent waits, a late "Allow" becomes a one-time approval for that request id. AW closes the gate ("Denied after 120 s") at the next turn of the session, or at another request more than 120 s later (rule 4). |
 | Approve result | `aw result` | Approve · Request changes | Push. No timeout. Reminder push after 1 h and 24 h. |
 | Approve knowledge change | An agent change to a rule, a locked file or shared knowledge | Approve · Reject | No push. It stays in the daily digest until the human answers. |
 | Approve device | A new device asks to pair | Approve · Reject | No push. The pairing code expires after 10 min. |
-| Continue after usage limit | 3 automatic continues in one session | Continue now · Wait for the reset | Push. No timeout. Reminder push after 24 h. |
 | Take over terminal | An unknown screen, or a failed resume and handoff | Open the terminal · Stop the task | Push. No timeout. Reminder push after 1 h and 24 h. |
 | Fix a file | A schema error after a manual edit | Open file · Restore last valid version | No push at open. Reminder push after 24 h. |
 | Custom gate | `aw gate` from a workflow | Its options, or a reply | Push. No timeout. Reminder push after 1 h and 24 h. |
@@ -73,24 +75,24 @@ This table is the canonical list of phase 1 gates. The other documents refer to 
 3. No gate opens by itself to move a task. AW never changes the agent or the device of a task (`decisions/2026-11-23-manual-move.md`).
 4. **Gates with no session.** The owner device closes each open gate that no session can use, with the answer "Session ended" (rule 2 then makes each later answer a comment):
    - "Approve command" when its session ends, for each reason (stopped, crashed, moved, replaced, done).
-   - "Answer question", "Reply", "Approve proposal", "Continue after usage limit" and "Custom gate" when a person stopped the session, or the task is done. After a move or a replace, the next session gets these gates. After a crash, "Resume again" resumes the same session.
+   - "Answer question", "Reply", "Approve proposal" and "Custom gate" when a person stopped the session, or the task is done. After a move or a replace, the next session gets these gates. After a crash, "Resume session" of a person resumes the same session.
    - "Approve result", "Take over terminal" and the gates that need no session stay open.
 5. A test slot lease lasts 30 min, and the session heartbeat renews it. A test server that stays up for Review stops at the approval, 24 h after "Request changes", or when the human stops it.
 
 ## 4. Main flow
 ### 4.1 Create the task
-1. On local or mobile, the human selects the project and writes the first message. Optional: assignee, test server, credentials, parent task, and the session options (4.2.1).
+1. On local or mobile, the human selects the project and writes the first message. Optional: test server, credentials, parent task. In the section "Agent session", the human selects "Start a session now" (with the agent, the device, Runs in, Work in and the session options of 4.2.1) or "Do not start a session". The form starts with the last choices of the project.
 2. The creating device writes `task.created` with a new id and the next free key that it knows.
-3. A task with no assignee stays in Backlog and opens the gate "Assign task" ("Needs you: assign"). AW never assigns it alone (task-model decision §5.1).
+3. A task with no assignee stays in Backlog and shows "Needs you: start a session" with "Start session…". AW never assigns it and never starts a session alone (task-model decision §5.1, `decisions/2026-11-29-agent-session-link.md`).
 4. Syncthing copies the log to the other devices. Mobile can create a task while the laptop sleeps; the remote device sees it directly.
 
 ### 4.2 Start the session
-1. The daemon on the device of the assignee (`agent@device`) sees `task.assigned`. It writes `task.claimed {epoch, device, session}` with an epoch 1 higher than the highest epoch that it knows. It claims only when the task has no accepted claim, or when the newest accepted `task.assigned` sorts after the accepted claim. When the accepted claim is on another device (a move, `architecture.md` 4.3.4), it claims after `task.released` of that device, or at once when that device is offline.
+1. The daemon on the device of the assignee (`agent@device`) sees a person `task.assigned`, or a person `task.created` with an assignee. An event of an agent or of `aw@<device>` never starts a session. It writes `task.claimed {epoch, device, session}` with an epoch 1 higher than the highest epoch that it knows. It claims only when the task has no accepted claim, or when the newest accepted `task.assigned` sorts after the accepted claim. When the accepted claim is on another device (a move, `architecture.md` 4.3.4), it claims after `task.released` of that device, or at once when that device is offline.
 2. A claim counts only from the device of the current assignee. The merge ignores a claim from another device and reports it (`not_assignee_device`). So AW never moves a task by itself, and a laptop that wakes after the human moved its task cannot take it back (`decisions/2026-11-23-manual-move.md`).
 3. Only the session with the highest epoch runs. The merge order (HLC, then device id) picks the same winner on every device.
 4. After a wake or a reconnect, the daemon reads the merged log first. It stops each session with a lower epoch, and the task shows "Moved to ubuntu-01".
 5. The daemon writes the first input to `~/.aw/sessions/<session-id>/first-input.md`. It never puts user text in a shell command line.
-6. The daemon starts the fixed wrapper `aw-launch <session-id>` in a tmux window (default), or in an Orca terminal when the device turned on `host-orca` (`worktree create`, then `terminal create`). It uses separate arguments and no shell string.
+6. The daemon starts the fixed wrapper `aw-launch <session-id>` in a tmux window (default), or in an Orca terminal when the device turned on `host-orca` (`worktree create`, then `terminal create`; never `orca agent launch`). It uses separate arguments and no shell string. `session.started` has the session link: `agent_ref` (Claude: `{session_id, name}`) and `host_ref` (tmux: `{window, pane}`; Orca: `{worktree, terminal}`). A value that comes later, for example the Orca session id, goes in `session.linked`.
 7. The wrapper marks the worktree as trusted (`architecture.md` 4.6.2), so that the trust screen does not open. It checks `/readyz` on the awd socket and exports `AW_MCP_URL` and `AW_MCP_TOKEN`. Then it runs (`phase-1.md` 9.1):
    `claude --session-id <uuid> -n <key> --plugin-dir <aw-plugin> --settings <session-settings> --permission-mode <mode> --allowedTools "Bash(aw ask *)" ... "Bash(aw thread *)" "mcp__plugin_aw_aw__*" -- "<first input>"`. The mode comes from the session options (4.2.1).
 8. The tmux window has `remain-on-exit` on, so AW can read the exit status. AW records the exact pid and the process group of the session.
@@ -98,16 +100,28 @@ This table is the canonical list of phase 1 gates. The other documents refer to 
 10. The agent follows its own workflow. AW does not know or read that workflow.
 
 #### 4.2.1 Session options
-A person sets 3 options in New task, New session and "Assign to another device…", on the desktop, the phone or with `aw task create|assign` (openspec session-options):
+A person sets 3 options in the section "Agent session" of New task, Start session and the Inbox card "Create task", on the desktop, the phone or with `aw task create|session start` (openspec session-options). The form starts with the last choices of the project:
 1. **Permissions**: Default (the agent asks for each command and edit that has no rule), Accept edits (it edits files in its folder with no question), or Skip permissions (`--permission-mode bypassPermissions`: no gate for each command). The project has a default (`project.yaml` `permission_mode`, `aw project edit --permission-mode`). Skip permissions is the default mode (owner decision 38): a new workspace, a new project and a project with no value use it, and New task (desktop and phone) preselects it. A person can choose Default or Accept edits for a task, a project or new projects. Only a person sets "Skip permissions": the merge ignores the options of an agent event, awd refuses them from a session caller, and a project default "Skip permissions" counts only for a task that a person created. So a subtask of an agent never gets it. The task shows a red chip "Skips permissions". The AW guard checks only the command text, so a hidden command can still act as the person in AW (`SECURITY.md`); the warning of the option says so.
-2. **Agent teams** (on by default in New task and New session of a person; an agent subtask gets no teams): the session settings turn on the Claude Code agent team setting with the in-process display. The teammates run in the pane of the lead and get its permission mode. AW follows the lead session: a question or a plan of a teammate opens no gate (the hook tells the teammate to ask the lead). A resume continues without the teammates.
-3. **Work in**: a separate worktree (default, `~/.aw/worktrees/aw-<key>` with tmux, the Orca worktree `aw-<key>` with Orca), the project checkout (AW checks out `aw/<key>` there; one session at a time; it changes the branch and the files of the person's checkout; a clean AW worktree of an earlier session of the task is removed first), or another folder (an absolute folder on the session device, as it is: no worktree, no branch, no checkpoint push).
+2. **Agent options**: the options that the agent plugin describes, in `session_options.agent_options`. Claude Code has Model and **Agent teams** (off with no last choice; an agent subtask gets no teams). Agent teams turns on the Claude Code agent team setting with the in-process display. The teammates run in the pane of the lead and get its permission mode. AW follows the lead session: a question or a plan of a teammate opens no gate (the hook tells the teammate to ask the lead). A resume continues without the teammates.
+3. **Work in**: a separate worktree (default, `~/.aw/worktrees/aw-<key>` with tmux, the Orca worktree `aw-<key>` with Orca), the project checkout (AW checks out `aw/<key>` there; it changes the branch and the files of the person's checkout, so it does not start while a session of another task works there; a clean AW worktree of an earlier session of the task is removed first; with "Switch to the task branch" off, AW changes no branch, and sessions of other tasks can work in the checkout too), or another folder (an absolute folder on the session device, as it is: no worktree, no branch, no checkpoint push; sessions of other tasks can work there too).
 The task shows "Works in <folder> · branch aw/<key>" with Copy, and Open on the session device. In each mode the AW guard of the PreToolUse hook denies a person `aw` command, the awd socket and the AW files (`phase-1.md` 9.1.7).
+
+#### 4.2.2 Stop and resume
+Only a person starts, resumes or stops a session (`decisions/2026-11-29-agent-session-link.md`). awd never starts, resumes, continues, retries or nudges an agent by itself.
+1. **Crash or reboot.** The owner device writes `session.ended {reason: crashed}` with the cause ("the agent exited", or "the device restarted"). It sends the push "Session stopped on <device>: <cause>" and opens no window.
+2. **Usage limit.** The task gets the pause `usage_limit` or `usage_limit_weekly` with `resumes_at`. AW sends no text and no key to the session. At `resumes_at`, the owner device sends one push "Usage limit reset: <key>". When Claude Code continues by itself, AW writes `task.resumed`.
+3. **Agent error.** The task gets the pause `agent_error` with `needs_human`, and one push. AW sends no retry notice.
+4. **Failed start.** The task gets one comment with the cause. awd does not try again until a person starts the session again.
+5. **Resume.** "Resume session" writes the person event `session.resume_requested {session}`. The owner device acts only for the current session:
+   1. With a dead pane, it opens a new window with `--resume <session id>`. With no conversation yet, it starts again with `--session-id` and the first input.
+   2. With a live pane and a pause, it delivers the notice "The person resumed the session. Continue the interrupted step."
+   3. It writes `session.resumed` and `task.resumed`.
+6. **Start new session.** "Start new session…" writes a person `task.assigned`. The old session ends with `session.ended {reason: replaced}`. A task has at most one current session; the Session tab keeps the older sessions.
 
 ### 4.3 Thread and delivery
 1. The session device writes each message to the thread as raw text:
    - `message.human` from the `UserPromptSubmit` hook, with its source (`first`, `typed`, `answer`, `phone`) and the `delivery_id` of a delivered text.
-   - `message.agent` from the `Stop` hook (`last_assistant_message`) with `source: turn`. It shows only in the Session tab. The agent sends its updates through AW: a turn with no update gets one notice `message.sent {kind: nudge}` (`decisions/2026-11-25-agent-pushes-updates.md`).
+   - `message.agent` from the `Stop` hook (`last_assistant_message`) with `source: turn`. It shows only in the Session tab. The agent sends its updates through AW (`decisions/2026-11-25-agent-pushes-updates.md`). AW sends no notice after a turn with no update.
 2. AW reads agent output only from the hooks and the transcript. It never reads the terminal screen (an Orca terminal can be 2 columns wide).
 3. A device that sends an answer or a message writes it to its own log first: `gate.answered`, or `message.sent {id, text, to_session}`. Only the session device writes `message.human`, so the thread has each text once. `aw thread` shows an undelivered `message.sent` as "Not delivered yet".
 4. The session device delivers the text to the session with one function:
