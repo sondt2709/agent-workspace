@@ -373,7 +373,9 @@ jobs:
           # "yes" ends with SIGPIPE when sdkmanager stops reading: that is not an error.
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
           mkdir -p "$RUNNER_TEMP/engine-work" "$LIBS"
-          engine/scripts/build-libawsync.sh "$RUNNER_TEMP/engine-work" "$LIBS"
+          # The runner sets ANDROID_NDK_HOME to its default NDK: use the pinned one.
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION" \
+            engine/scripts/build-libawsync.sh "$RUNNER_TEMP/engine-work" "$LIBS"
       - name: libawsync.so matches the pins
         working-directory: android
         run: |
@@ -437,7 +439,7 @@ jobs:
           ls "$sdk/cmdline-tools" || true
           (yes || true) | "$sdk/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
           mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/libs"
-          engine/scripts/build-libawsync.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/libs"
+          ANDROID_NDK_HOME="$sdk/ndk/$NDK_VERSION" engine/scripts/build-libawsync.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/libs"
 
   ci-ok:
     name: CI OK
