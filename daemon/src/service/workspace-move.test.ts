@@ -131,6 +131,35 @@ describe("Change folder", () => {
     await rename(moved, d.folder);
   });
 
+  it("finds the workspace by its name after an open retry (openspec fix-missing-root-merge)", async () => {
+    const clock = new FakeClock("2026-11-30T10:00:00.000Z");
+    d = await startTestDaemon({ clock, workspace: true });
+    const moved = join(d.userHome, "Work", "acme");
+    await mkdir(join(d.userHome, "Work"), { recursive: true });
+    await rename(d.folder, moved);
+    await d.server.daemon.heartbeatOnce();
+    // The open retry puts a new service with no view in the slot. The name still selects the
+    // workspace: awd answers not_ready (found, not open), never not_found.
+    const lookup = () => {
+      try {
+        d.server.daemon.workspace("acme");
+        return "open";
+      } catch (error) {
+        return (error as { code?: string }).code;
+      }
+    };
+    expect(lookup()).toBe("not_ready");
+    clock.advance(OPEN_RETRY_MS);
+    for (let i = 0; i < 10; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(lookup()).toBe("not_ready");
+    }
+    const result = await d.aw(["--workspace", "acme", "workspace", "set-folder", moved]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`The workspace acme uses the folder ${moved} now.`);
+    await rename(moved, d.folder);
+  });
+
   it("refuses a valid current folder, and a folder of another workspace", async () => {
     d = await startTestDaemon({ workspace: true });
     const valid = await d.aw(["workspace", "set-folder", join(d.userHome, "x")]);

@@ -57,8 +57,18 @@ class TestWorkspace(
 
     fun model(scope: CoroutineScope) = WorkspaceModel(WORKSPACE, { PHONE }, index, scope, refreshed, clock)
 
+    /** The image files that the actions scanned (openspec image-attachments). */
+    val scanned = mutableListOf<String>()
+
     fun actions(model: WorkspaceModel) =
-        PhoneActions(writer, { model.snapshot.value }, { path -> written.add(path) }, clock, io)
+        PhoneActions(
+            writer,
+            { model.snapshot.value },
+            { path -> written.add(path) },
+            clock,
+            io,
+            images = AttachmentWriter(files, NioWorkspaceFiles(root), PHONE) { scanned.add(it) },
+        )
 
     /** Appends a raw line of another device (the test plays that device). */
     fun appendRaw(

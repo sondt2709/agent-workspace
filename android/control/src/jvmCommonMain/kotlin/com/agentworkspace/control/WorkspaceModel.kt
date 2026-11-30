@@ -215,8 +215,13 @@ class WorkspaceModel(
         return LastSessionChoices.of(LastSessionChoices.input(now, project, events))
     }
 
-    /** The `artifact.added` events of a task in merge order (gate-full-context). */
-    suspend fun artifactEvents(task: String) = index.taskEvents(task, "artifact.added")
+    /**
+     * The `artifact.added` events of a task in merge order (gate-full-context), then the events with
+     * images of the person (openspec image-attachments).
+     */
+    suspend fun artifactEvents(task: String) =
+        index.taskEvents(task, "artifact.added") +
+            ArtifactList.ATTACHMENT_TYPES.flatMap { index.taskEvents(task, it) }
 
     fun refresh() {
         scope.launch { reload() }

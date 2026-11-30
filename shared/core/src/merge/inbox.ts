@@ -212,7 +212,10 @@ export class InboxAccumulator {
           if (!ask) return reject("unknown_ask");
           ask.answered = true;
         }
-        if (e.type === "inbox.ask") item.answered = false;
+        if (e.type === "inbox.ask") {
+          item.answered = false;
+          if (e.data.attachments?.length) item.attachments = e.data.attachments;
+        }
         if (e.type === "inbox.task_created" && !card.tasks.includes(e.data.task)) {
           card.tasks.push(e.data.task);
         }

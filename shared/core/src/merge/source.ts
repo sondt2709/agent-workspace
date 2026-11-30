@@ -35,6 +35,17 @@ const DOCUMENT_RULES = new Set([
   "device-bindings",
 ]);
 
+/** The workspace root does not exist: the merge fails and the engine keeps its last view. */
+export class WorkspaceRootMissingError extends Error {
+  readonly root: string;
+
+  constructor(root: string) {
+    super(`The workspace folder ${root} does not exist`);
+    this.name = "WorkspaceRootMissingError";
+    this.root = root;
+  }
+}
+
 /**
  * The entries of a folder. A link is neither a folder nor a file: the merge never follows a link
  * that another device synced, and a folder with the name of a log is no source (final check fc1-4).
@@ -61,6 +72,11 @@ async function list(dir: string): Promise<{ name: string; dir: boolean; file: bo
 export async function findSources(
   root: string,
 ): Promise<{ logs: SourceFile[]; documents: SourceFile[] }> {
+  // A missing root is a moved or unmounted folder, not an empty workspace: the merge keeps the
+  // last view (openspec fix-missing-root-merge). A root with no `tasks` folder waits for a sync.
+  await lstat(root).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === "ENOENT" ? new WorkspaceRootMissingError(root) : error;
+  });
   const paths: string[] = [];
   const tasks = join(root, "tasks");
   for (const top of await list(tasks)) {

@@ -2,6 +2,7 @@
 // Main parses each payload with `callRequest` before it calls awd (docs/engineering-rules.md 5.2,
 // 5.18). awd checks the bodies again with its own schemas, so these schemas check the shape and
 // the size, not each awd rule.
+import { ATTACHMENT_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "@aw/client/attachments";
 import { PROPOSAL_TEXT } from "@aw/client/gates";
 import { cardStateBody, cardTaskBody, sourceBody } from "@aw/client/inbox-api";
 import { z } from "zod";
@@ -84,6 +85,7 @@ const createTaskBody = z
     links: z.array(z.string().min(1).max(2000)).max(100).optional(),
     session_host: z.enum(["tmux", "orca"]).optional(),
     session_options: sessionOptions.optional(),
+    attachments: z.array(z.string().min(1).max(200)).min(1).max(MAX_ATTACHMENTS).optional(),
   })
   .strict();
 
@@ -117,6 +119,8 @@ const kbPath = z.string().min(1).max(1024);
 /** A path from the workspace root. */
 const wsPath = z.string().min(1).max(1024);
 const ws = { ws: id };
+/** The upload ids of the images of a message (openspec image-attachments). */
+const attachmentIds = z.array(id).min(1).max(MAX_ATTACHMENTS);
 
 function call<M extends CallMethod, A extends z.ZodType>(method: M, args: A) {
   return z.object({ method: z.literal(method), args }).strict();
@@ -159,14 +163,34 @@ export const callRequest = z.discriminatedUnion("method", [
       .object({
         ws: id,
         task: id,
-        text: z
-          .string()
-          .min(1)
-          .max(60_000)
-          .refine((t) => t.trim().length > 0, "The message is empty"),
+        text: z.string().max(60_000),
+        attachments: attachmentIds.optional(),
+      })
+      .strict()
+      // A message with images may have no text (openspec image-attachments).
+      .refine((a) => a.text.trim().length > 0 || (a.attachments?.length ?? 0) > 0, {
+        message: "The message is empty",
+        path: ["text"],
+      }),
+  ),
+  // The raw bytes of one image; awd checks the magic bytes and the size again.
+  call(
+    "uploadAttachment",
+    z
+      .object({
+        ws: id,
+        name: z.string().min(1).max(255),
+        type: z.enum(ATTACHMENT_TYPES),
+        bytes: z
+          .instanceof(Uint8Array)
+          .refine(
+            (b) => b.byteLength > 0 && b.byteLength <= MAX_ATTACHMENT_BYTES,
+            "1 B to 2.5 MiB",
+          ),
       })
       .strict(),
   ),
+  call("taskImage", z.object({ ...ws, owner: id, path: wsPath }).strict()),
   call("stopSession", z.object({ session: id }).strict()),
   call("openExternal", z.object({ url: z.url({ protocol: /^https$/ }).max(4000) }).strict()),
   // ---- Devices, sync, pairing, credentials (add-desktop-devices-knowledge) ----
@@ -184,7 +208,17 @@ export const callRequest = z.discriminatedUnion("method", [
   ),
   call("inboxCard", z.object({ ...ws, card: id }).strict()),
   call("setCardState", z.object({ ...ws, card: id, body: cardStateBody }).strict()),
-  call("askCard", z.object({ ...ws, card: id, text: z.string().min(1).max(8000) }).strict()),
+  call(
+    "askCard",
+    z
+      .object({
+        ...ws,
+        card: id,
+        text: z.string().min(1).max(8000),
+        attachments: attachmentIds.optional(),
+      })
+      .strict(),
+  ),
   call(
     "replyCard",
     z

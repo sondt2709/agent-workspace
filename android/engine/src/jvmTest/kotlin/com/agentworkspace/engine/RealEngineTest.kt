@@ -60,7 +60,7 @@ class RealEngineTest {
                     // The config step ran: 2 folders, the ignores and the options.
                     withTimeout(START_MS) {
                         while (session.rest.ignores("aw-ws1-tasks") !=
-                            listOf("*.aw-tmp", "/*/artifacts")
+                            listOf("*.aw-tmp", "!/*/artifacts/pixel-9", "!/inbox/artifacts/pixel-9", "/*/artifacts")
                         ) {
                             kotlinx.coroutines.delay(POLL_MS)
                         }

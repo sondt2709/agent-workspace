@@ -13,12 +13,19 @@ import {
 } from "@aw/client/inbox-plan";
 import type { CardView, Clock, SourceView } from "@aw/core";
 import type { Source, SourceConversation, SourceMessage } from "@aw/plugin-api";
-import { newId, type CardMessage, type HealthInbox, type HealthInboxSession } from "@aw/schema";
+import {
+  newId,
+  type Attachment,
+  type CardMessage,
+  type HealthInbox,
+  type HealthInboxSession,
+} from "@aw/schema";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Logger } from "../log.ts";
 import type { WorkspaceService } from "../service/workspace.ts";
+import { imageLines, ImageWaits } from "../sessions/attachments.ts";
 import { writePrivate } from "../sessions/records.ts";
 import { answerAsk, collectedHere, writeReplyResult } from "./service.ts";
 import type { TriageSession } from "./triage.ts";
@@ -349,6 +356,8 @@ export function cardMessages(
 
 export class Collector {
   readonly #o: CollectorOptions;
+  /** The waits of the asks whose images did not sync yet (openspec image-attachments). */
+  readonly #images: ImageWaits;
   #state: CollectorState | null = null;
   #source: Source | null = null;
   #sourceKey: string | null = null;
@@ -361,6 +370,7 @@ export class Collector {
 
   constructor(options: CollectorOptions) {
     this.#o = options;
+    this.#images = new ImageWaits(options.clock);
   }
 
   get #file(): string {
@@ -792,12 +802,16 @@ export class Collector {
     }
     if (s.waiting_until !== null) return;
     const ask = this.#nextAsk(state, session.key);
-    if (ask) {
+    // The images of the ask: it waits until they are on this device (openspec image-attachments).
+    const images = ask ? await this.#askImages(ask) : null;
+    if (ask && images !== null) {
       // The card id: cards can have the same title, and the agent must change only this card.
-      const text = `[AW inbox ask ${ask.id} card ${ask.card}] ${ask.title}: ${ask.text}`.replace(
-        /\s*\n\s*/g,
-        " ",
-      );
+      const text = [
+        `[AW inbox ask ${ask.id} card ${ask.card}] ${ask.title}: ${ask.text}`,
+        ...images,
+      ]
+        .join(" ")
+        .replace(/\s*\n\s*/g, " ");
       s.item = {
         kind: "ask",
         id: ask.id,
@@ -829,7 +843,13 @@ export class Collector {
   #nextAsk(
     state: CollectorState,
     key: string,
-  ): { id: string; card: string; title: string; text: string } | null {
+  ): {
+    id: string;
+    card: string;
+    title: string;
+    text: string;
+    attachments: Attachment[];
+  } | null {
     const plan = this.#plan() ?? { topics: [] };
     const started = plannedSessions(plan);
     for (const card of this.#o.service.view.cards) {
@@ -840,11 +860,35 @@ export class Collector {
       if (target !== key) continue;
       for (const item of card.chat) {
         if (item.kind === "ask" && item.answered === false && !state.asks.includes(item.id)) {
-          return { id: item.id, card: card.card, title: card.title, text: item.text };
+          return {
+            id: item.id,
+            card: card.card,
+            title: card.title,
+            text: item.text,
+            attachments: item.attachments ?? [],
+          };
         }
       }
     }
     return null;
+  }
+
+  /**
+   * The `[AW image …]` parts of an ask, or null while an image is not on this device. After
+   * IMAGE_WAIT_MS the ask goes with the images that are here.
+   */
+  async #askImages(ask: { id: string; attachments: Attachment[] }): Promise<string[] | null> {
+    if (ask.attachments.length === 0) return [];
+    const root = this.#o.service.root;
+    const check = await this.#images.check(ask.id, root, "tasks/inbox", ask.attachments);
+    if (check.state === "wait") return null;
+    if (check.gaveUp) {
+      this.#o.log.warn(
+        { ask: ask.id, missing: check.missing.length },
+        "An image of an ask did not arrive",
+      );
+    }
+    return imageLines(root, "tasks/inbox", check.present);
   }
 
   /** The Inbox session object of a topic, made once (a pane of an earlier awd is adopted). */

@@ -209,10 +209,18 @@ export async function askCard(
   service: WorkspaceService,
   ref: string,
   text: string,
+  uploads: readonly string[] = [],
 ): Promise<{ ask: string; card: CardView }> {
   const card = showCard(service, ref);
   const ask = newId(service.clock);
-  await writeEvent(service, "inbox.ask", { card: card.card, ask, text }, person(service));
+  // The images go to the Inbox folder of this device (openspec image-attachments).
+  const attachments = await service.placeAttachments("tasks/inbox", uploads);
+  await writeEvent(
+    service,
+    "inbox.ask",
+    { card: card.card, ask, text, ...(attachments.length > 0 ? { attachments } : {}) },
+    person(service),
+  );
   return { ask, card: showCard(service, card.card) };
 }
 

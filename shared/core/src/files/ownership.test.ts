@@ -35,6 +35,8 @@ describe("write guard", () => {
     [`tasks/${TASK}/artifacts/ubuntu-01/report/index.html`, ubuntu, true],
     [`tasks/${TASK}/artifacts/ubuntu-01/report.html`, macbook, false],
     [`tasks/${TASK}/terminal/ubuntu-01.txt`, ubuntu, true],
+    ["tasks/inbox/artifacts/pixel-9/photo.jpg", pixel, true],
+    ["tasks/inbox/artifacts/ubuntu-01/a.png", macbook, false],
     ["tasks/workspace.yaml", pixel, true],
     ["tasks/projects/billing-api/project.yaml", pixel, true],
     ["tasks/projects/billing-api/project.yaml", ubuntu, true],

@@ -40,6 +40,28 @@
             },
             "title": { "type": "string", "minLength": 1, "maxLength": 500 },
             "first_message": { "type": "string" },
+            "attachments": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "pattern": "^artifacts\\/[a-z0-9]+(?:-[a-z0-9]+)*\\/[A-Za-z0-9_-][A-Za-z0-9._-]*$"
+                  },
+                  "size": { "type": "integer", "minimum": 1, "maximum": 2621440 },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "type": {
+                    "type": "string",
+                    "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"]
+                  }
+                },
+                "required": ["path", "size", "sha256", "type"],
+                "additionalProperties": {}
+              }
+            },
             "assignee": {
               "default": null,
               "anyOf": [
@@ -821,6 +843,28 @@
             "delivery_id": {
               "default": null,
               "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+            },
+            "attachments": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "pattern": "^artifacts\\/[a-z0-9]+(?:-[a-z0-9]+)*\\/[A-Za-z0-9_-][A-Za-z0-9._-]*$"
+                  },
+                  "size": { "type": "integer", "minimum": 1, "maximum": 2621440 },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "type": {
+                    "type": "string",
+                    "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"]
+                  }
+                },
+                "required": ["path", "size", "sha256", "type"],
+                "additionalProperties": {}
+              }
             }
           },
           "required": ["text", "source", "session"],
@@ -920,7 +964,29 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
             },
-            "kind": { "type": "string", "enum": ["nudge"] }
+            "kind": { "type": "string", "enum": ["nudge"] },
+            "attachments": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "pattern": "^artifacts\\/[a-z0-9]+(?:-[a-z0-9]+)*\\/[A-Za-z0-9_-][A-Za-z0-9._-]*$"
+                  },
+                  "size": { "type": "integer", "minimum": 1, "maximum": 2621440 },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "type": {
+                    "type": "string",
+                    "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"]
+                  }
+                },
+                "required": ["path", "size", "sha256", "type"],
+                "additionalProperties": {}
+              }
+            }
           },
           "required": ["id", "text", "to_session"],
           "additionalProperties": {}
@@ -3340,7 +3406,29 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
             },
-            "text": { "type": "string", "minLength": 1, "maxLength": 8000 }
+            "text": { "type": "string", "minLength": 1, "maxLength": 8000 },
+            "attachments": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "pattern": "^artifacts\\/[a-z0-9]+(?:-[a-z0-9]+)*\\/[A-Za-z0-9_-][A-Za-z0-9._-]*$"
+                  },
+                  "size": { "type": "integer", "minimum": 1, "maximum": 2621440 },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "type": {
+                    "type": "string",
+                    "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"]
+                  }
+                },
+                "required": ["path", "size", "sha256", "type"],
+                "additionalProperties": {}
+              }
+            }
           },
           "required": ["card", "ask", "text"],
           "additionalProperties": {}

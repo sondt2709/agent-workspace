@@ -79,6 +79,8 @@ class TaskPageActions(
     val onResumeSession: () -> Unit = {},
     val onArchive: () -> Unit = {},
     val onUnarchive: () -> Unit = {},
+    /** The images of the message box (openspec image-attachments), or null. */
+    val images: ImageBox? = null,
 ) {
     val session: SessionActions get() = SessionActions(onStartSession, onResumeSession, onStopSession)
 }
@@ -283,6 +285,8 @@ private fun TaskMain(
                     },
                     focusRequester = messageFocus,
                     hint = box.hint,
+                    // An answer to a question of the agent has no images.
+                    images = actions.images.takeIf { box.question == null },
                     modifier =
                         Modifier
                             .widthIn(max = MaxContentWidth)

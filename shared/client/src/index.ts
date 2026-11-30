@@ -126,6 +126,8 @@ export class AwClient {
       body?: unknown;
       query?: Record<string, string | number | boolean | undefined>;
       okStatus?: number[];
+      /** The content type of a raw body (Uint8Array). A JSON body has none. */
+      contentType?: string;
     } = {},
   ): Promise<R> {
     const params = Object.fromEntries(
@@ -145,6 +147,7 @@ export class AwClient {
             : { data: {} }),
         headers: {
           "X-Trace-Id": this.#traceId(),
+          ...(options.contentType !== undefined ? { "Content-Type": options.contentType } : {}),
           ...(this.#token !== null ? { Authorization: `Bearer ${this.#token}` } : {}),
         },
       });
@@ -267,13 +270,20 @@ export class AwClient {
       S.taskWriteReply,
     );
   /** Sends a message to the running session of the task (event `message.sent`). */
-  sendMessage = (ws: string, task: string, text: string) =>
+  sendMessage = (ws: string, task: string, text: string, attachments?: string[]) =>
     this.request<T.TaskWriteReply>(
       "POST",
       `/v1/workspaces/${encode(ws)}/tasks/${encode(task)}/messages`,
       S.taskWriteReply,
-      { body: { text } },
+      { body: attachments?.length ? { text, attachments } : { text } },
     );
+  /** Keeps one image for 1 h; a create, a message or an ask then names its upload id. */
+  uploadAttachment = (ws: string, bytes: Uint8Array, type: string, name: string) =>
+    this.request<T.UploadReply>("POST", `/v1/workspaces/${encode(ws)}/attachments`, S.uploadReply, {
+      body: bytes,
+      contentType: type,
+      query: { name },
+    });
   thread = (ws: string, task: string, query: T.ThreadQuery = {}) =>
     this.request<T.ThreadReply>(
       "GET",

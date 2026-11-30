@@ -1,6 +1,7 @@
 // The types of the merged view of a workspace. All field names are snake_case, like the files, so
 // the Kotlin port and the expected JSON files of the fixtures use the same names.
 import type {
+  Attachment,
   CardAnswerSuggestion,
   CardCategory,
   CardMessage,
@@ -355,6 +356,8 @@ export interface CardChatItem extends EventRef {
   by: string | null;
   /** An ask: true after its answer. */
   answered?: boolean;
+  /** The images of an ask in `tasks/inbox/` (openspec image-attachments); absent with none. */
+  attachments?: Attachment[];
 }
 
 export interface CardReplyView {

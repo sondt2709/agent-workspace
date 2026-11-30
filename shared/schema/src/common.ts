@@ -230,3 +230,27 @@ export const gateKind = z.enum([
   "custom",
 ]);
 export type GateKind = z.infer<typeof gateKind>;
+
+/** The largest image of a message, in bytes: 2.5 MiB (openspec image-attachments). */
+export const MAX_ATTACHMENT_BYTES = 2_621_440;
+/** The most images of one message. */
+export const MAX_ATTACHMENTS = 5;
+/** The image types of an attachment. */
+export const attachmentType = z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+export type AttachmentType = z.infer<typeof attachmentType>;
+/**
+ * One image of a message: the path in the owner folder (the task folder, or `tasks/inbox/` for an
+ * Inbox ask), the size and the sha256 of the written bytes, and the type.
+ */
+export const attachment = z.looseObject({
+  path: z
+    .string()
+    .max(1024)
+    .regex(/^artifacts\/[a-z0-9]+(?:-[a-z0-9]+)*\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/),
+  size: z.int().min(1).max(MAX_ATTACHMENT_BYTES),
+  sha256,
+  type: attachmentType,
+});
+export type Attachment = z.infer<typeof attachment>;
+/** The images of a message: at most 5. */
+export const attachments = z.array(attachment).max(MAX_ATTACHMENTS);

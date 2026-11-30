@@ -65,6 +65,8 @@ fun NewTaskScreen(
     creating: Boolean,
     loadChoices: suspend (String?) -> SessionChoices,
     onCreate: (NewTaskDraft) -> Unit,
+    /** The images of the first message (openspec image-attachments), or null. */
+    images: ImageBox? = null,
     onCancel: () -> Unit,
 ) {
     var project by rememberSaveable { mutableStateOf(snapshot.openProjects.firstOrNull()?.slug) }
@@ -108,6 +110,15 @@ fun NewTaskScreen(
                 minLines = 4,
                 modifier = Modifier.fillMaxWidth(),
             )
+            images?.let { box ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AttachButton(box)
+                    AttachmentChips(box.draft, Modifier.weight(1f))
+                }
+            }
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },

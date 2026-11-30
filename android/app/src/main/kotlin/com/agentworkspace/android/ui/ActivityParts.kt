@@ -55,6 +55,8 @@ fun MessageRowView(
     onAnswer: GateAnswer,
     /** A reply field under the buttons (the Inbox item); else the message box answers. */
     replyField: Boolean = false,
+    /** The owner folder of the images of the message: the task id. */
+    owner: String? = null,
 ) {
     val edge = if (row.author == Author.AGENT) infoColor() else MaterialTheme.colorScheme.outline
     // The edge is drawn behind the row: a Markdown table cannot give an intrinsic height.
@@ -75,8 +77,9 @@ fun MessageRowView(
             when (row.kind) {
                 MessageKind.QUESTION -> QuestionBody(row, open, onAnswer, replyField)
                 MessageKind.ANSWER -> AnswerBody(row)
-                MessageKind.MESSAGE -> ClampedText(row.text, row.event)
+                MessageKind.MESSAGE -> if (row.text.isNotEmpty()) ClampedText(row.text, row.event)
             }
+            owner?.let { AttachmentThumbs(it, row.item.attachments) }
         }
     }
 }
@@ -156,20 +159,30 @@ private fun AnswerBody(row: ActivityRow) {
     ClampedText(row.text, row.event)
 }
 
-/** A task line: one muted line with no dot, for example "Proposal v1 · replaced by v2 · 5 min ago". */
+/**
+ * A task line: one muted line with no dot, for example "Proposal v1 · replaced by v2 · 5 min ago".
+ * The line "Created by" shows the images of the first message under it.
+ */
 @Composable
-fun TaskLineView(row: ActivityRow) {
+fun TaskLineView(
+    row: ActivityRow,
+    owner: String? = null,
+) {
     val note = row.item.note?.takeIf { !row.item.applied }
-    Text(
-        listOfNotNull(row.text, note, shownTime(row.item)).joinToString(" · "),
-        style = AwType.meta,
-        color = muted(),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = MaxContentWidth)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .widthIn(max = MaxContentWidth)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            listOfNotNull(row.text, note, shownTime(row.item)).joinToString(" · "),
+            style = AwType.meta,
+            color = muted(),
+        )
+        owner?.let { AttachmentThumbs(it, row.item.attachments) }
+    }
 }
 
 /** The chip of a row that waits for the person, in the accent: "Waits for your reply". */
@@ -220,11 +233,11 @@ fun ActivityRowView(
     val card = row.gate?.let { activity.cards[it] }
     when (row.style) {
         RowStyle.MESSAGE -> {
-            MessageRowView(row, card, parts.onAnswer, parts.replyField)
+            MessageRowView(row, card, parts.onAnswer, parts.replyField, parts.task.id)
         }
 
         RowStyle.LINE -> {
-            TaskLineView(row)
+            TaskLineView(row, parts.task.id)
         }
 
         RowStyle.CARD -> {

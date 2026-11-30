@@ -211,6 +211,14 @@ export interface WriteResult {
   reason: string | null;
 }
 
+/** The reply of an attachment upload (openspec image-attachments). */
+export interface UploadReply {
+  upload: string;
+  size: number;
+  sha256: string;
+  type: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+}
+
 export interface TaskWriteReply extends WriteResult {
   task: Task;
 }
@@ -239,6 +247,8 @@ export interface CreateTaskInput {
   session_host?: "tmux" | "orca";
   /** The session options of a person (openspec session-options). */
   session_options?: SessionOptionsInput;
+  /** The upload ids of the images of the first message (openspec image-attachments). */
+  attachments?: string[];
 }
 
 /** The session options of a request (openspec session-options); a left-out field is the default. */

@@ -2,6 +2,7 @@
 // 2.3 "Own typed preload bridge"). Main, the preload and the renderer import this file. It has no
 // runtime dependency, so the sandboxed preload bundle stays small. The zod schemas of the call
 // arguments are in contract.ts (main only).
+import type { AttachmentType } from "@aw/client/attachments";
 import type { DoctorReply } from "@aw/client/doctor-types";
 import type {
   CardStateInput,
@@ -36,6 +37,7 @@ import type {
   TaskWriteReply,
   ThreadQuery,
   ThreadReply,
+  UploadReply,
   WorkspaceSummary,
 } from "@aw/client/types";
 import type {
@@ -168,7 +170,21 @@ export interface CallMap extends SetupCallMap {
   unarchiveTask: { args: { ws: string; task: string }; result: TaskWriteReply };
   stopTaskSession: { args: { ws: string; task: string }; result: TaskWriteReply };
   answerGate: { args: { ws: string; gate: string; body: AnswerInput }; result: GateAnswerReply };
-  sendMessage: { args: { ws: string; task: string; text: string }; result: TaskWriteReply };
+  /** `attachments`: the upload ids of `uploadAttachment` (openspec image-attachments). */
+  sendMessage: {
+    args: { ws: string; task: string; text: string; attachments?: string[] };
+    result: TaskWriteReply;
+  };
+  /** Main posts one image to awd; awd keeps it for 1 h and returns its upload id. */
+  uploadAttachment: {
+    args: { ws: string; name: string; type: AttachmentType; bytes: Uint8Array };
+    result: UploadReply;
+  };
+  /**
+   * One image of a message as a `data:` URL, or null when it did not sync yet. `owner` is the task
+   * id or `inbox`; `path` is `artifacts/<device>/<name>` in the owner folder.
+   */
+  taskImage: { args: { ws: string; owner: string; path: string }; result: string | null };
   stopSession: { args: { session: string }; result: SessionInfo };
   openExternal: { args: { url: string }; result: { opened: boolean } };
   // ---- Devices, sync, pairing, credentials (add-desktop-devices-knowledge) ----
@@ -184,7 +200,10 @@ export interface CallMap extends SetupCallMap {
   inboxCards: { args: Ws & { state?: "open" | "done" | "all" }; result: InboxCard[] };
   inboxCard: { args: Ws & { card: string }; result: InboxCard };
   setCardState: { args: Ws & { card: string; body: CardStateInput }; result: InboxCard };
-  askCard: { args: Ws & { card: string; text: string }; result: { ask: string; card: InboxCard } };
+  askCard: {
+    args: Ws & { card: string; text: string; attachments?: string[] };
+    result: { ask: string; card: InboxCard };
+  };
   replyCard: {
     args: Ws & { card: string; text: string; in_thread?: boolean };
     result: { reply: string; card: InboxCard };

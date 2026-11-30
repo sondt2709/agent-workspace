@@ -6,6 +6,7 @@
 // @aw/schema (common.ts).
 import type { NoProjectInbox, ProjectInbox } from "@aw/schema";
 import { z } from "zod";
+import { attachmentIds } from "./attachments.ts";
 import { inboxPlan } from "./inbox-plan.ts";
 import type { AwClient } from "./index.ts";
 
@@ -93,7 +94,9 @@ export const cardStateBody = z
     project: slug.nullable().optional(),
   })
   .strict();
-export const cardAskBody = z.object({ text: z.string().min(1).max(8000) }).strict();
+export const cardAskBody = z
+  .object({ text: z.string().min(1).max(8000), attachments: attachmentIds.optional() })
+  .strict();
 export const cardReplyBody = z
   .object({ text: z.string().min(1).max(16000), in_thread: z.boolean().optional() })
   .strict();
@@ -381,12 +384,12 @@ export class InboxClient {
       cardView,
       { body },
     );
-  ask = (ws: string, card: string, text: string) =>
+  ask = (ws: string, card: string, text: string, attachments?: string[]) =>
     this.#client.request<z.infer<typeof askReply>>(
       "POST",
       `${this.#base(ws)}/inbox/cards/${encode(card)}/ask`,
       askReply,
-      { body: { text } },
+      { body: attachments?.length ? { text, attachments } : { text } },
     );
   reply = (ws: string, card: string, text: string, inThread = true) =>
     this.#client.request<z.infer<typeof replyReply>>(

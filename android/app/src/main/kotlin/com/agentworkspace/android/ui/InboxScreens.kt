@@ -45,6 +45,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.control.AgentSessionDraft
 import com.agentworkspace.control.AgentSessionForm
+import com.agentworkspace.control.AttachmentWriter
 import com.agentworkspace.control.CardFilter
 import com.agentworkspace.control.InboxCard
 import com.agentworkspace.control.InboxCards
@@ -302,6 +303,8 @@ fun CardScreen(
     loadChoices: suspend (
         String?,
     ) -> SessionChoices = { LastSessionChoices.of(LastSessionChoices.input(snapshot, it, emptyList())) },
+    /** The images of "Ask the agent" (openspec image-attachments), or null. */
+    images: ImageBox? = null,
 ) {
     // Opening a card marks it read, once per card: a rotation or a resize does not mark it again
     // after "Mark unread".
@@ -380,11 +383,13 @@ fun CardScreen(
             Column {
                 Text(if (c.kind == "ask") "You" else "Agent", style = MaterialTheme.typography.labelMedium)
                 Text(c.text)
+                AttachmentThumbs(AttachmentWriter.INBOX, c.attachments, Modifier.padding(top = 6.dp))
             }
         }
         if (card.chat.any { it.kind == "ask" && it.answered == false }) Text("The agent works on it…")
         var ask by rememberSaveable(card.card) { mutableStateOf("") }
-        // The field and Send on one line, both 36 dp, as on the desktop.
+        images?.let { AttachmentChips(it.draft) }
+        // The field, Attach and Send on one line, each 36 dp, as on the desktop.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 ask,
@@ -392,6 +397,7 @@ fun CardScreen(
                 placeholder = { Text("Ask about this card") },
                 modifier = Modifier.weight(1f),
             )
+            images?.let { AttachButton(it) }
             Button(enabled = ask.isNotBlank(), onClick = {
                 onAsk(ask)
                 ask = ""

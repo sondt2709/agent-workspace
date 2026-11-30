@@ -2,7 +2,15 @@
 // A person writes the configuration and the card actions; the awd of the collecting device writes
 // the cards, the answers and the reply results.
 import { z } from "zod";
-import { deviceSlug, entryName, isoTime, linkRef, projectSlug, uuidv7 } from "./common.ts";
+import {
+  attachments,
+  deviceSlug,
+  entryName,
+  isoTime,
+  linkRef,
+  projectSlug,
+  uuidv7,
+} from "./common.ts";
 
 /** The longest text of one message of a card (design 3). */
 export const MAX_CARD_MESSAGE_CHARS = 8000;
@@ -253,7 +261,13 @@ export const inboxEventData = {
    * person wins over each later change of the triage agent.
    */
   "inbox.card_project": z.looseObject({ card: uuidv7, project: cardFields.project }),
-  "inbox.ask": z.looseObject({ card: uuidv7, ask: uuidv7, text: z.string().min(1).max(8000) }),
+  /** The text and the images in `tasks/inbox/` (openspec image-attachments). */
+  "inbox.ask": z.looseObject({
+    card: uuidv7,
+    ask: uuidv7,
+    text: z.string().min(1).max(8000),
+    attachments: attachments.optional(),
+  }),
   "inbox.answer": z.looseObject({ card: uuidv7, ask: uuidv7, text: z.string().min(1).max(8000) }),
   "inbox.reply_requested": z.looseObject({
     card: uuidv7,

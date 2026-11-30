@@ -85,6 +85,7 @@ export class InboxManager {
           workspace: service.id,
           stateDir,
           knowledgeDir: join(service.root, "knowledge"),
+          imagesDir: join(service.root, "tasks", "inbox", "artifacts"),
           // The checkouts of the projects of the topic in bindings.yaml of this device (design 6).
           checkouts: async () => {
             if (session.topic.projects.length === 0) return [];
