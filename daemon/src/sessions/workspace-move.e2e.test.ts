@@ -48,6 +48,12 @@ describe.skipIf(!TEST_TMUX)("a moved workspace folder with a running session", (
     await mkdir(join(d.userHome, "Work"), { recursive: true });
     await rename(d.folder, moved);
     back = () => rename(moved, d.folder).catch(() => undefined);
+    // The file watcher can merge the moved folder before the heartbeat checks it: that merge must
+    // keep the view, so the session manager stops no session (openspec fix-missing-root-merge).
+    await d.server.daemon
+      .workspace("acme")
+      .refresh()
+      .catch(() => undefined);
     await d.server.daemon.heartbeatOnce();
     const [missing] = await d.client.workspaces();
     expect(missing).toMatchObject({ ready: false, folder_problem: { code: "missing" } });

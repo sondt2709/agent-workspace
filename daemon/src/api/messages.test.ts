@@ -4,6 +4,7 @@ import { AwApiError, AwClient } from "@aw/client";
 import { eventV1, MAX_ATTACHMENT_BYTES } from "@aw/schema";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
+import { request } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { trackGitPid } from "../continuity/git-branch.ts";
@@ -146,9 +147,31 @@ describe("images of a message (openspec image-attachments)", () => {
   });
 
   it("gives 413 for a body over 2.5 MiB", async () => {
-    const big = Buffer.concat([PNG, Buffer.alloc(MAX_ATTACHMENT_BYTES)]);
-    const error = await apiError(d.client.uploadAttachment("-", big, "image/png", "big.png"));
-    expect(error.status).toBe(413);
+    // Only the headers: awd answers 413 from Content-Length and closes the socket. A client that
+    // still writes the body can get EPIPE before it reads the reply (macOS CI of PR 18).
+    const reply = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = request({
+        socketPath: d.client.socketPath,
+        method: "POST",
+        path: "/v1/workspaces/-/attachments?name=big.png",
+        headers: { "Content-Type": "image/png", "Content-Length": MAX_ATTACHMENT_BYTES + 1 },
+      });
+      req.on("response", (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => (body += chunk));
+        res.on("end", () => {
+          resolve({ status: res.statusCode ?? 0, body });
+          req.destroy();
+        });
+      });
+      req.on("error", reject);
+      req.flushHeaders();
+    });
+    expect(reply.status).toBe(413);
+    expect(JSON.parse(reply.body)).toMatchObject({
+      error: { message: "Request body is too large" },
+    });
   });
 
   it("gives 400 for text bytes sent as an image", async () => {

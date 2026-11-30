@@ -14,6 +14,7 @@ import {
   removeStaleTempFiles,
   toTaskDocument,
   WorkspaceIndex,
+  WorkspaceRootMissingError,
   WriteRefusedError,
   type Clock,
   type EventRow,
@@ -634,6 +635,9 @@ export class WorkspaceService {
       const last = engine.lastHlc();
       if (last !== null) this.#files?.hlc.observe(last);
     } catch (error) {
+      // A moved folder: the view stays, and the daemon checks the folder at once, so the state
+      // "folder missing" starts before a session check can miss a task (fix-missing-root-merge).
+      if (error instanceof WorkspaceRootMissingError) this.#onRootMissing?.();
       // The next refresh reads all files again and replaces each table (merge-index 2 and 9).
       this.#lastError = (error as Error).message;
       this.#log.error({ err: error }, "The merge update or the index write failed");

@@ -110,6 +110,12 @@ interface WorkspaceSlot {
   retrying: boolean;
 }
 
+/**
+ * The name that selects a slot. An open retry puts a new service with no view in the slot, so the
+ * slot keeps the name (openspec fix-missing-root-merge).
+ */
+const slotName = (slot: WorkspaceSlot): string | null => slot.service.name ?? slot.name;
+
 export interface InitWorkspaceInput {
   /** The workspace folder itself. Leave it out for a location (openspec workspace-folder). */
   path?: string | undefined;
@@ -693,14 +699,14 @@ export class Daemon {
       }
       if (slots.length > 1) {
         throw invalid("More than one workspace exists. Select one with --workspace <name or id>.", {
-          workspaces: slots.map((s) => ({ id: s.entry.id, name: s.service.name })),
+          workspaces: slots.map((s) => ({ id: s.entry.id, name: slotName(s) })),
         });
       }
       slot = slots[0];
     } else {
       slot = this.#slots.get(selector);
       if (!slot) {
-        const named = slots.filter((s) => s.service.name === selector);
+        const named = slots.filter((s) => slotName(s) === selector);
         if (named.length > 1) {
           throw new ServiceError(
             "ambiguous",
