@@ -1,7 +1,14 @@
 // Unit tests of the pure parts: paths, front matter, approval rules, search.
 import { describe, expect, it } from "vitest";
 import { readFrontMatter, renderFile } from "./front-matter.ts";
-import { isLearned, isRule, parseKnowledgePath, slugOf } from "./paths.ts";
+import {
+  instructionsPath,
+  isInstructions,
+  isLearned,
+  isRule,
+  parseKnowledgePath,
+  slugOf,
+} from "./paths.ts";
 import { approvalReasons } from "./rules.ts";
 import { searchTexts } from "./search.ts";
 
@@ -47,6 +54,25 @@ describe("knowledge paths", () => {
       expect(isRule(of(path)), path).toBe(false);
     }
     expect(isLearned(of("projects/billing-api/Learned/x.md"))).toBe(true);
+  });
+
+  it("finds the instructions file of a project in any case (project-instructions)", () => {
+    const of = (path: string) => parseKnowledgePath(path)!;
+    expect(instructionsPath("billing-api")).toBe("projects/billing-api/rules/instructions.md");
+    for (const path of [
+      "projects/billing-api/rules/instructions.md",
+      "projects/billing-api/Rules/Instructions.md",
+    ]) {
+      expect(isInstructions(of(path)), path).toBe(true);
+    }
+    for (const path of [
+      "shared/rules/instructions.md",
+      "projects/billing-api/instructions.md",
+      "projects/billing-api/rules/a/instructions.md",
+      "projects/billing-api/rules/testing.md",
+    ]) {
+      expect(isInstructions(of(path)), path).toBe(false);
+    }
   });
 
   it("makes a slug from a title", () => {

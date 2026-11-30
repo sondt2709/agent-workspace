@@ -46,6 +46,18 @@ export const workspaceV1 = z.looseObject({
 });
 export type WorkspaceDocument = z.infer<typeof workspaceV1>;
 
+/**
+ * The project instructions (openspec project-instructions): one free text per project, the knowledge
+ * rule file at this path (relative to `knowledge/`). Only a person changes it. Each session of the
+ * project gets its body word for word in the SessionStart context.
+ */
+export function instructionsPath(project: string): string {
+  return `projects/${project}/rules/instructions.md`;
+}
+
+/** The longest body of the project instructions, in characters. */
+export const INSTRUCTIONS_LIMIT = 6_000;
+
 /** `tasks/projects/<project>/project.yaml`: a shared file. */
 export const projectV1 = z.looseObject({
   kind: z.literal("project"),

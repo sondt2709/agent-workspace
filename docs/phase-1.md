@@ -273,7 +273,7 @@ Phase 1 builds all of `architecture.md` 4.5 and 4.6. This section gives the exac
 
 ### 9.2 First input and context
 1. A Discuss session gets the first message as is. A later session (a subtask, or a task that moved) gets: the first message, the approved proposal word for word, and "Read `aw thread <key> --ancestors` before you act." The first message is first, so a command such as `/opsx:apply` stays at the start.
-2. The SessionStart hook gives the task fields, the gate state and the knowledge context of `aw kb context <task>` (5.9), at most 10,000 characters. A knowledge list that does not fit is cut at a line end, and its last line names `aw kb context <key>`. Claude Code cuts longer context to a file path and a preview. `aw thread` prints long threads in pages (`--from <n>`).
+2. The SessionStart hook gives the task fields, the gate state, the project instructions and the knowledge context of `aw kb context <task>` (5.9), at most 10,000 characters. The project instructions are the body of the rule file `knowledge/projects/<project>/rules/instructions.md`, word for word, in the section "## Project instructions" (openspec project-instructions). A person writes them in the desktop Project settings or with `aw project edit <slug> --instructions-file <path>`. A write of a body over 6,000 characters is refused, and "Read now" does not list the file. A knowledge list that does not fit is cut at a line end, and its last line names `aw kb context <key>`. Claude Code cuts longer context to a file path and a preview. `aw thread` prints long threads in pages (`--from <n>`).
 3. A subtask starts at Ready with the approved proposal of its parent. Its workflow can still open "Approve proposal" for its own proposal (task-model decision §5.2).
 
 ### 9.3 Hooks

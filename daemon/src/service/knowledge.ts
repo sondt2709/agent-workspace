@@ -4,9 +4,13 @@
 import { WriteRefusedError, type Clock, type TaskView, type WorkspaceFiles } from "@aw/core";
 import {
   FileKnowledgeStore,
+  INSTRUCTIONS_LIMIT,
+  instructionsPath,
+  isInstructions,
   isRule,
   KnowledgeError,
   parseKnowledgePath,
+  readFrontMatter,
   type ReconcileResult,
 } from "@aw/kb-files";
 import type {
@@ -49,6 +53,11 @@ const CODES: Record<KnowledgeError["code"], ErrorCode> = {
   invalid: "invalid_input",
   ambiguous: "ambiguous",
 };
+
+/** The text of an instructions file after its front matter. */
+function instructionsBody(content: string): string {
+  return readFrontMatter(content, { rule: true, markdown: true }).body;
+}
 
 /** Maps an error of the store or of the files layer to the error of the service layer. */
 async function mapped<T>(run: () => Promise<T>): Promise<T> {
@@ -201,6 +210,23 @@ export class KnowledgeService {
   }
 
   /**
+   * The body of the project instructions (openspec project-instructions), with no front matter and
+   * no space at the ends. Null when the project has no instructions file or the body is empty.
+   */
+  instructions(project: string): Promise<string | null> {
+    return mapped(async () => {
+      try {
+        const file = await this.store.read(instructionsPath(project));
+        const body = instructionsBody(file.content).trim();
+        return body === "" ? null : body;
+      } catch (error) {
+        if (error instanceof KnowledgeError && error.code === "not_found") return null;
+        throw error;
+      }
+    });
+  }
+
+  /**
    * An edit through awd (`aw kb write`): by the human of this device, or by the agent of a session.
    * A session caller cannot write a shared file or a rule: only a person changes those. It writes
    * only the knowledge of the project of its task (fix list 0-0b).
@@ -222,6 +248,18 @@ export class KnowledgeService {
           "refused",
           `${input.path} is knowledge of the project ${parts.project}, and the session ${caller.session} runs a task of ${caller.project ?? "no project"}. An agent writes only the knowledge of its own project: ask the human with aw ask.`,
           { session: caller.session, project: caller.project ?? null },
+        );
+      }
+    }
+    const parts = parseKnowledgePath(input.path);
+    if (parts && isInstructions(parts)) {
+      // The context gets the body with no space at the ends: the limit counts the same text.
+      const body = instructionsBody(input.content).trim();
+      if (body.length > INSTRUCTIONS_LIMIT) {
+        throw new ServiceError(
+          "invalid_input",
+          `The project instructions have ${body.length} characters: the limit is ${INSTRUCTIONS_LIMIT}. Make the text shorter.`,
+          [{ path: "content", message: "too_long" }],
         );
       }
     }

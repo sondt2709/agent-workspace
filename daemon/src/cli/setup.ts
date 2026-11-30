@@ -2,6 +2,7 @@
 // edit|archive|unarchive|remove` (remove: openspec project-remove), `aw binding show|set|remove|slot|orca`, `aw sync relay` and `aw sync discovery`
 // (openspec sync-relay-discovery). They call the local API; awd does the work.
 import type { AwClient } from "@aw/client";
+import { KnowledgeClient } from "@aw/client/knowledge";
 import { SetupClient, type ProjectRemovalView, type RemoveProjectReply } from "@aw/client/setup";
 import type {
   BindingsView,
@@ -10,6 +11,7 @@ import type {
   NetworkChoice,
   SyncNetworkView,
 } from "@aw/client/views";
+import { instructionsPath } from "@aw/kb-files";
 import { Option, type Command } from "@commander-js/extra-typings";
 
 export interface SetupCommandContext {
@@ -252,6 +254,10 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
       "--permission-mode <mode>",
       "default, accept_edits or skip: the mode of new sessions (skip only for tasks of a person)",
     )
+    .option(
+      "--instructions-file <path>",
+      "the project instructions that each agent of the project gets (Markdown); - reads stdin",
+    )
     .action(async (slug, options) => {
       const body: EditProjectInput = {};
       if (options.name !== undefined) body.name = options.name;
@@ -271,11 +277,30 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
         }
         body.permission_mode = mode;
       }
-      if (Object.keys(body).length === 0) {
+      const instructions = options.instructionsFile;
+      if (Object.keys(body).length === 0 && instructions === undefined) {
         throw ctx.inputError("Give at least one option. See: aw project edit --help");
       }
-      const reply = await setup.editProject(wsName(), slug, body);
-      print(reply, () => `Changed project ${reply.slug}`);
+      // The instructions are a knowledge rule file (openspec project-instructions): the same
+      // knowledge write as `aw kb write`, so the history and Undo have the change.
+      const content = instructions === undefined ? null : await ctx.readText(instructions);
+      const reply =
+        Object.keys(body).length > 0 ? await setup.editProject(wsName(), slug, body) : null;
+      const written =
+        content === null
+          ? null
+          : await new KnowledgeClient(ctx.client).write(wsName(), {
+              path: instructionsPath(slug),
+              content,
+            });
+      print({ project: reply, instructions: written }, () =>
+        [
+          reply ? `Changed project ${reply.slug}` : null,
+          written ? `Changed the instructions of project ${slug}` : null,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
     });
   project
     .command("archive")

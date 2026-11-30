@@ -2,6 +2,8 @@
 // (docs/architecture.md 4.8.1, design decision 1).
 import type { KnowledgeScope } from "@aw/plugin-api";
 
+export { INSTRUCTIONS_LIMIT, instructionsPath } from "@aw/schema";
+
 const PROJECT = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const SHARED = /^shared\/(?<rest>.+)$/;
 const PROJECTS = new RegExp(`^projects/(?<project>${PROJECT})/(?<rest>.+)$`);
@@ -87,4 +89,13 @@ export function slugOf(title: string): string {
     .slice(0, 60)
     .replace(/-+$/g, "");
   return slug === "" ? "item" : slug;
+}
+
+/** True for the instructions file of its project (`projects/<p>/rules/instructions.md`). */
+export function isInstructions(parts: PathParts): boolean {
+  return (
+    parts.scope === "project" &&
+    parts.project !== null &&
+    parts.rest.normalize("NFKC").toLowerCase() === "rules/instructions.md"
+  );
 }

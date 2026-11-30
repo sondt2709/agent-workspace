@@ -1434,6 +1434,20 @@ export class SessionManager {
   }
 
   /**
+   * The project instructions of the SessionStart context (openspec project-instructions), or null
+   * for a task with no project, a project with no instructions, or a read error (logged).
+   */
+  async #instructions(task: TaskView): Promise<string | null> {
+    if (!task.project) return null;
+    try {
+      return await this.service.knowledge.instructions(task.project);
+    } catch (error) {
+      this.#log.warn({ err: error, task: task.id }, "The project instructions were not read");
+      return null;
+    }
+  }
+
+  /**
    * The `[AW image …]` lines of the first message, or null while an image of it is not on this
    * device yet (openspec image-attachments). After IMAGE_WAIT_MS the start goes on without it.
    */
@@ -1815,7 +1829,8 @@ export class SessionManager {
     const task = this.#task(record.task);
     if (task) {
       const knowledge = await this.#knowledge(task, record.cwd);
-      await writePrivate(paths.context, sessionContext(task, knowledge));
+      const instructions = await this.#instructions(task);
+      await writePrivate(paths.context, sessionContext(task, knowledge, instructions));
     }
     const credentialsDir = await this.#writeCredentials(record, task);
     const userStatusline = await this.#userStatusline();

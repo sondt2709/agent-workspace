@@ -3,7 +3,7 @@ import { AwApiError } from "@aw/client";
 import { KnowledgeClient } from "@aw/client/knowledge";
 import { FakeClock } from "@aw/core";
 import { sha256Of } from "@aw/kb-files";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startTestDaemon, type TestDaemon } from "../testing.ts";
@@ -143,5 +143,30 @@ describe("knowledge routes", () => {
     expect(context.budget.text_limit).toBe(9000);
     const hits = await kb.search("-", { q: "fake clock", limit: 5 });
     expect(hits.map((h) => h.path)).toEqual(["shared/rules/testing.md"]);
+  });
+});
+
+describe("project instructions (openspec project-instructions)", () => {
+  const path = "projects/billing-api/rules/instructions.md";
+
+  it("writes the instructions with the project edit command, with a history entry", async () => {
+    const file = join(d.userHome, "notes.md");
+    await writeFile(file, "Use the test server ubuntu-01.\n");
+    const result = await d.aw(["project", "edit", "billing-api", "--instructions-file", file]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Changed the instructions of project billing-api");
+    expect((await kb.read("-", path)).content).toBe("Use the test server ubuntu-01.\n");
+    const history = await kb.history("-", path);
+    expect(history.map((h) => [h.kind, h.author])).toEqual([["edit", "human@macbook-pro"]]);
+  });
+
+  it("refuses a body over 6,000 characters, and counts no front matter", async () => {
+    const front = `---\ndescription: ${"d".repeat(100)}\n---\n`;
+    // The space at the ends does not count: the context gets the trimmed body.
+    await kb.write("-", { path, content: `${front}${"x".repeat(6_000)}\n\n` });
+    const error = await apiError(kb.write("-", { path, content: "x".repeat(6_001) }));
+    expect(error).toMatchObject({ status: 400, code: "invalid_input" });
+    expect(error.message).toContain("the limit is 6000");
+    expect((await kb.read("-", path)).content).toBe(`${front}${"x".repeat(6_000)}\n\n`);
   });
 });

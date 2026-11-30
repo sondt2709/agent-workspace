@@ -294,6 +294,22 @@ export const callRequest = z.discriminatedUnion("method", [
   call("kbRead", z.object({ ...ws, path: kbPath, version: id.optional() }).strict()),
   call("kbHistory", z.object({ ...ws, path: kbPath }).strict()),
   call("kbUndo", z.object({ ...ws, change: id }).strict()),
+  // Only the instructions file of a project (openspec project-instructions), with no free path.
+  call("projectInstructions", z.object({ ...ws, project: slug }).strict()),
+  call(
+    "writeProjectInstructions",
+    z
+      .object({
+        ...ws,
+        project: slug,
+        content: z.string().max(64 * 1024),
+        base: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .nullable(),
+      })
+      .strict(),
+  ),
   call("kbSuggestions", z.object({ ...ws, state: z.enum(["pending", "all"]).optional() }).strict()),
   call(
     "kbAccept",

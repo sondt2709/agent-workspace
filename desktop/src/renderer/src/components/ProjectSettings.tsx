@@ -2,6 +2,7 @@
 // the shared settings in project.yaml (General, Devices, Test servers), and the bindings of this
 // device (checkout, session host with where a session works, test slots, Use Orca), in sections
 // (openspec screens-align), then Archive and Remove (openspec project-remove).
+import { INSTRUCTIONS_LIMIT } from "@aw/client/instructions";
 import ArrowDownward from "@mui/icons-material/ArrowDownwardOutlined";
 import ArrowUpward from "@mui/icons-material/ArrowUpwardOutlined";
 import Close from "@mui/icons-material/CloseOutlined";
@@ -30,7 +31,7 @@ import {
 import { useState } from "react";
 import { useParams } from "react-router";
 import type { BindingsView, EditProjectInput, Project } from "../../../shared/channels.ts";
-import { errorText } from "../bridge.ts";
+import { BridgeCallError, errorText } from "../bridge.ts";
 import { useDevices, useProjects } from "../queries.ts";
 import {
   MODE_HELP,
@@ -38,7 +39,13 @@ import {
   projectMode,
   type PermissionMode,
 } from "../session-options-model.ts";
-import { useBindings, useEditBindings, useEditProject } from "../setup-queries.ts";
+import {
+  useBindings,
+  useEditBindings,
+  useEditProject,
+  useProjectInstructions,
+  useWriteProjectInstructions,
+} from "../setup-queries.ts";
 import { FolderField } from "./ProjectCreate.tsx";
 import { RemoveProjectDialog, RemoveSection } from "./ProjectRemove.tsx";
 import { LoadingRows, Section } from "./common.tsx";
@@ -333,6 +340,96 @@ function SharedSettings({ ws, project }: { ws: string; project: Project }) {
 export const SESSION_FOLDER_HELP =
   "Each session works in its own git worktree aw-<key> on the branch aw/<key>, unless the task sets another Work in. With tmux, the worktree is in ~/.aw/worktrees/aw-<key>. With Orca, Orca makes the worktree aw-<key> in its own folder, and the task shows the path.";
 
+/**
+ * The project instructions (openspec project-instructions): a free text that each agent session of
+ * the project gets. Save sends the hash that the form loaded, so a newer change of another device
+ * is not overwritten.
+ */
+function InstructionsSection({ ws, project }: { ws: string; project: string }) {
+  const file = useProjectInstructions(ws, project);
+  return (
+    <Section
+      title="Instructions"
+      description="Each agent session of this project gets this text. Write here what each task needs."
+    >
+      {file.isError && <Alert severity="error">{errorText(file.error)}</Alert>}
+      {file.isPending && <LoadingRows rows={3} label="Loading the instructions" />}
+      {file.isSuccess && (
+        <InstructionsForm
+          ws={ws}
+          project={project}
+          text={file.data?.content ?? ""}
+          hash={file.data?.hash ?? null}
+        />
+      )}
+    </Section>
+  );
+}
+
+function InstructionsForm(props: {
+  ws: string;
+  project: string;
+  text: string;
+  hash: string | null;
+}) {
+  const write = useWriteProjectInstructions(props.ws, props.project);
+  const [text, setText] = useState(props.text);
+  const [base, setBase] = useState(props.hash);
+  const [saved, setSaved] = useState(props.text);
+  // awd counts the text with no space at the ends.
+  const length = text.trim().length;
+  const tooLong = length > INSTRUCTIONS_LIMIT;
+  const conflict = write.error instanceof BridgeCallError && write.error.code === "conflict";
+  const save = () =>
+    write.mutate(
+      { content: text, base },
+      {
+        onSuccess: (result) => {
+          if (result.change) setBase(result.change.hash);
+          setSaved(text);
+        },
+        onError: (error) => {
+          // Keep the text of the person. The next Save replaces the newer text on purpose.
+          const current = (error as BridgeCallError).details as { current?: string } | null;
+          if (error instanceof BridgeCallError && error.code === "conflict") {
+            setBase(current?.current ?? null);
+          }
+        },
+      },
+    );
+  return (
+    <>
+      <TextField
+        label="Instructions"
+        multiline
+        minRows={6}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        error={tooLong}
+        placeholder="For example: the test server, the rules, the steps before Done"
+        helperText={`${length.toLocaleString("en-US")} of ${INSTRUCTIONS_LIMIT.toLocaleString("en-US")} characters. Markdown. The Knowledge page keeps the history.`}
+      />
+      {write.isError && (
+        <Alert severity="error">
+          {conflict
+            ? "Another device changed the instructions after this page loaded them. Save instructions again to replace them with your text."
+            : errorText(write.error)}
+        </Alert>
+      )}
+      {write.isSuccess && text === saved && <Alert severity="success">Saved.</Alert>}
+      <Box>
+        <Button
+          variant="contained"
+          disabled={tooLong || text === saved || write.isPending}
+          onClick={save}
+        >
+          Save instructions
+        </Button>
+      </Box>
+    </>
+  );
+}
+
 function DeviceSettings({
   ws,
   project,
@@ -523,6 +620,7 @@ export function ProjectSettingsPage() {
               ws={ws}
               project={project}
             />
+            <InstructionsSection key={`${ws}/${slug}`} ws={ws} project={slug} />
             {bindings.isError && <Alert severity="error">{errorText(bindings.error)}</Alert>}
             {bindings.data && (
               <DeviceSettings
