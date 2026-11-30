@@ -26,9 +26,10 @@ A third path runs first in a race. The file watcher sees the deleted files of th
 2. **Start "folder missing" at once.** `#mergeNow` calls `onRootMissing` for that error. The daemon runs its folder check, which detaches the session manager.
 3. **Name lookup with the slot name.** `#slot()` matches `slot.service.name ?? slot.name`. The error "more than one workspace" uses the same name.
 4. **Close only what the problem found, and open after the close.** `#folderMissing` keeps the service and the path at its start and closes and pauses only those. The slot keeps the running close in `closing`, and each open attempt waits for it. Before, the close read `slot.service` after an await: when "Change folder" opened a new service during the detach of the sessions, the close closed the new service. A check that started before "Change folder" and ends after it changes nothing. Decision 2 runs more checks without a wait, so this race came more often (4 of 60 test runs).
-5. **Deterministic 413 test.** The test opens the Unix socket, sends the request headers with `Content-Length` = limit + 1 and no body, and reads the reply. Fastify checks `Content-Length` before it reads a body, so it answers 413 on each OS.
+5. **No stop for a missing task while the folder is not valid.** Before the session manager stops a session whose task is not in the view, it runs the folder check. When the folder is not valid, it stops no session. The root check of decision 1 cannot see a move during the read of the subfolders (6 of 60 test runs).
+6. **Deterministic 413 test.** The test opens the Unix socket, sends the request headers with `Content-Length` = limit + 1 and no body, and reads the reply. Fastify checks `Content-Length` before it reads a body, so it answers 413 on each OS.
 
 ## Risks / Trade-offs
 
-- [A move during a merge read can still give an empty list of one subfolder] → The root check covers the common case. The heartbeat finds the problem within 30 s, and the session manager stops only for a task that is not in the view.
+- [A move during a merge read can still give a view with no tasks] → Decision 5: the session manager checks the folder before it stops a session for a missing task.
 - [A refresh error is logged once per watcher batch while the folder is missing] → `onRootMissing` closes the workspace and its watcher at once.

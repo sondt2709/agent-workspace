@@ -6,6 +6,7 @@ import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { otherDevice } from "../testing.ts";
+import { listRecords } from "./records.ts";
 import { startSessionDaemon, TEST_TMUX, type SessionTestDaemon } from "./testing.ts";
 
 let awd: SessionTestDaemon | null = null;
@@ -78,6 +79,28 @@ describe.skipIf(!TEST_TMUX)("a moved workspace folder with a running session", (
     expect((await d.rows(task.id)).filter((r) => r.type === "session.started")).toHaveLength(1);
     // close() removes d.folder: the workspace is in `moved` now.
     back = () => rename(moved, d.folder).catch(() => undefined);
+  }, 90_000);
+
+  it("stops no session when a merge misses the tasks of a moved folder", async () => {
+    // openspec fix-missing-root-merge: the folder can move while a merge reads it, so the merge
+    // misses the task files. A moved `tasks` folder gives that merge each time.
+    const d = await startSessionDaemon();
+    awd = d;
+    const task = await d.createTask("ask Which limit per client? | 100/min|1000/min");
+    await d.waitRow(task.id, (r) => r.type === "gate.opened");
+    const session = d.session(task.id);
+    const away = join(d.userHome, "tasks-away");
+    await rename(join(d.folder, "tasks"), away);
+    back = () => rename(away, join(d.folder, "tasks")).catch(() => undefined);
+    const service = d.server.daemon.workspace();
+    await service.refresh();
+    expect(service.view.tasks).toEqual([]);
+    // The session manager checks the view, then "folder missing" detaches it: the session
+    // continues in tmux, and its record stays running.
+    await d.waitChecks(session, 1).catch(() => undefined);
+    const record = (await listRecords(d.home)).find((r) => r.id === session);
+    expect(record?.state).toBe("running");
+    expect(await d.screen(task.id)).toContain("Which limit per client?");
   }, 90_000);
 
   it("stops the running sessions and moves, with stop_sessions", async () => {

@@ -2,7 +2,7 @@
 
 ### Requirement: Merge of a missing workspace folder
 
-When the workspace root does not exist, a merge SHALL fail and keep the last view. awd SHALL then start the state "folder missing" at once. A merge of a missing root SHALL stop no session. A missing `tasks` folder in an existing root SHALL give an empty view, as before.
+When the workspace root does not exist, a merge SHALL fail and keep the last view. awd SHALL then start the state "folder missing" at once. A merge of a missing root SHALL stop no session. Before the session manager stops a session because its task is not in the view, it SHALL run the folder check, and it SHALL stop no session when the folder is not valid. A missing `tasks` folder in an existing root SHALL give an empty view, as before.
 
 #### Scenario: Watcher refresh after a plain mv
 

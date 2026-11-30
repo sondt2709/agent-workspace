@@ -106,6 +106,7 @@ import { isCloseAnswer } from "../loop/stale-gates.ts";
 import type { SessionTokens } from "../mcp/tokens.ts";
 import { ServiceError } from "../service/errors.ts";
 import type { CleanupItem } from "../service/project-remove.ts";
+import { checkWorkspaceFolder } from "../service/workspace-folder.ts";
 import type { WorkspaceService, WriteResult } from "../service/workspace.ts";
 import type { Settings } from "../settings.ts";
 import { AW_VERSION } from "../version.ts";
@@ -987,6 +988,15 @@ export class SessionManager {
       return;
     }
     this.#revoked = false;
+    // A task that is not in the view: when the folder moved during a merge, the merge can miss
+    // its files. The daemon starts "folder missing", and the sessions continue in tmux (openspec
+    // fix-missing-root-merge).
+    if (
+      this.#running().some((r) => !view.tasks.some((t) => t.id === r.task)) &&
+      !(await this.#folderValid())
+    ) {
+      return;
+    }
     const notStopped = new Map<string, string>();
     for (const record of this.#running()) {
       const task = view.tasks.find((t) => t.id === record.task);
@@ -1085,6 +1095,14 @@ export class SessionManager {
       this.#log.warn({ disk: Math.round(value) }, "The disk is full: AW starts no session");
     }
     return value;
+  }
+
+  /** The workspace folder passes the folder check (openspec workspace-move). */
+  async #folderValid(): Promise<boolean> {
+    const problem = await checkWorkspaceFolder(this.service.root, this.service.id).catch(() => ({
+      code: "unreadable",
+    }));
+    return problem === null;
   }
 
   /**
