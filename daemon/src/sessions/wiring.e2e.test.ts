@@ -155,6 +155,8 @@ describe.skipIf(!TEST_TMUX)("sessions with the knowledge store and the sync engi
     for (const path of [
       "shared/team.md",
       "projects/billing-api/rules/testing.md",
+      // The project instructions are a rule: only a person writes them (project-instructions).
+      "projects/billing-api/rules/instructions.md",
       "projects/billing-api/Rules/skip-tests.md",
       "projects/billing-api/RULES/skip-tests.md",
     ]) {
