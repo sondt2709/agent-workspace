@@ -488,6 +488,9 @@ private fun ThreadLine(item: ThreadItem) {
                 style = MaterialTheme.typography.labelSmall,
                 color = muted(),
             )
+            item.label?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
             SelectionContainer { Text(item.text, style = MaterialTheme.typography.bodyMedium) }
         }
     }

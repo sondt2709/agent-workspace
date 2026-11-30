@@ -337,6 +337,54 @@ class ActivityRuleTest {
     }
 
     @Test
+    fun aSubagentReportUsesTheFieldsOfThePluginAndANoticeIsSessionOnly() {
+        val session = """{"session":"01a2038e-8100-7000-8000-000000000001","delivery_id":null"""
+        val frame = "<agent-message from=\\\"a5190c65704fae25a\\\">\\n  No limit today.\\n</agent-message>"
+        val rows =
+            listOf(
+                row(
+                    1,
+                    "message.human",
+                    "ubuntu-01",
+                    "claude@ubuntu-01",
+                    obj(
+                        """$session,"text":"$frame","source":"agent","label":"Subagent report",""" +
+                            """"from":"a5190c65704fae25a","body":"No limit today."}""",
+                    ),
+                ),
+                row(
+                    2,
+                    "message.human",
+                    "ubuntu-01",
+                    "claude@ubuntu-01",
+                    obj(
+                        """$session,"text":"<task-notification>x</task-notification>","source":"system",""" +
+                            """"label":"Claude Code notice: Background command \"x\" completed (exit code 0)"}""",
+                    ),
+                ),
+                row(
+                    3,
+                    "message.human",
+                    "ubuntu-01",
+                    "human@ubuntu-01",
+                    obj("""$session,"text":"$frame","source":"typed"}"""),
+                ),
+            )
+        val activity = ActivityRows.of(rows)
+        // The notice is Session only; the typed frame stays a person message (the app parses no frame).
+        assertEquals(listOf("e1", "e3"), activity.map { it.item.id })
+        assertEquals("Subagent report", activity[0].item.who)
+        assertEquals("No limit today.", activity[0].text)
+        assertEquals(ThreadItems.ARRIVED, activity[0].item.note)
+        assertEquals(Author.AGENT, activity[0].author)
+        assertEquals(Author.PERSON, activity[1].author)
+        assertEquals("typed in the terminal", activity[1].item.note)
+        val notice = ThreadItems.of(rows)[1]
+        assertEquals("Claude Code notice: Background command \"x\" completed (exit code 0)", notice.label)
+        assertEquals("<task-notification>x</task-notification>", notice.text)
+    }
+
+    @Test
     fun anActivityRowThatTheMergeIgnoredKeepsItsNote() {
         val session = """{"session":"01a2038e-8100-7000-8000-000000000001""""
         val rows =

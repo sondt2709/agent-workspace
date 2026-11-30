@@ -3,7 +3,6 @@
 // The Session tab shows each event; the Activity tab shows the rows of the Activity rule
 // (activity-model.ts, openspec task-view-focus and proposal-and-discussion) in 3 row styles: a
 // message, the proposal card and a task line, with the gate card of another gate kind in its place.
-import { agentMessage } from "@aw/client/gates";
 import { Alert, Box, Button, Divider, Stack, TextField, Typography } from "@mui/material";
 import { useState, type ReactNode, type Ref } from "react";
 import { attachmentsOf } from "../../../shared/attachments.ts";
@@ -122,6 +121,8 @@ function MessageRow(props: {
   markdown?: boolean;
   /** The thumbnails of the images of the message. */
   images?: ReactNode;
+  /** The label of a text of the agent tool above the raw text, for example "Claude Code notice: …". */
+  label?: string | null;
 }) {
   const [all, setAll] = useState(false);
   const { head, cut } = props.clamp ? clampText(props.text) : { head: props.text, cut: false };
@@ -137,6 +138,11 @@ function MessageRow(props: {
       <Typography variant="caption" color="text.secondary">
         <b>{props.who}</b> · {props.meta}
       </Typography>
+      {props.label && (
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {props.label}
+        </Typography>
+      )}
       {props.markdown ? (
         <MarkdownText text={cut && !all ? head : props.text} />
       ) : (
@@ -184,6 +190,7 @@ function SessionRow({
       <MessageRow
         who={by}
         meta={`${str(d.source)}${delivery ? ` · delivered ${delivery.slice(0, 8)}` : ""} · ${when}`}
+        label={str(d.label) || null}
         text={str(d.text)}
         images={<RowImages ws={ws} row={row} />}
       />
@@ -240,16 +247,15 @@ function ActivityMessage({
   const when = ago(hlcMs(row.hlc), now);
   const by = row.event.by ?? row.dev;
   if (row.type === "message.human") {
-    // A message of another agent of the session reads as that agent, as Markdown; a person
-    // message as Markdown too (openspec task-review-layout, design decision 5).
-    const other = agentMessage(str(d.text));
-    if (other) {
+    // A message of another agent of the session reads as that agent, as Markdown, with the label
+    // and the body of the agent plugin (openspec prompt-origin); a person message as Markdown too.
+    if (d.source === "agent") {
       return (
         <MessageRow
-          who={other.kind === "subagent_report" ? "Subagent report" : "Agent message"}
+          who={str(d.label) || "Agent message"}
           tone="agent"
           meta={`arrived in the terminal · ${when}`}
-          text={other.body}
+          text={str(d.body) || str(d.text)}
           clamp
           markdown
         />

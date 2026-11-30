@@ -156,12 +156,22 @@ export const eventDataV1 = {
   // Thread (principle 8): raw text, never a summary.
   "message.human": z.looseObject({
     text,
-    /** `notice`: a text of AW itself, for example "Start implementing" (add-task-loop). */
-    source: z.enum(["first", "typed", "answer", "phone", "notice"]),
+    /**
+     * `notice`: a text of AW itself, for example "Start implementing" (add-task-loop). `system`: a
+     * text that the agent tool made, for example a task notification of Claude Code; `agent`: a
+     * message of another agent of the session (openspec prompt-origin).
+     */
+    source: z.enum(["first", "typed", "answer", "phone", "notice", "system", "agent"]),
     session: uuidv7,
     delivery_id: z.string().min(1).nullable().default(null),
     /** The images of the delivered message: a copy of the records of its message.sent or task.created. */
     attachments: attachments.optional(),
+    /** The label of a `system` or `agent` text from the agent plugin, for example "Subagent report". */
+    label: z.string().nullable().default(null),
+    /** The sender of an `agent` text (Claude Code: the agent id). */
+    from: z.string().nullable().default(null),
+    /** The text of an `agent` message without the frame of the agent tool; `text` stays raw. */
+    body: z.string().nullable().default(null),
   }),
   /**
    * `source` (openspec agent-pushes-updates): `turn` is the text of an agent turn (the Stop hook,

@@ -1,7 +1,6 @@
 // The thread line of a rekeyed task (docs/architecture.md 4.3.3 item 3, openspec offline-task-keys).
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import agentMessageJson from "../../../../../contracts/fixtures/activity/agent-message.json?raw";
 import type { EventRow } from "../../../shared/channels.ts";
 import { fixedClock, installBridge, makeTask, renderApp } from "../testing.tsx";
 import { Thread } from "./Thread.tsx";
@@ -181,8 +180,20 @@ describe("Thread", () => {
 });
 
 describe("Thread: person messages and agent messages (task-review-layout)", () => {
-  const FIXTURE = JSON.parse(agentMessageJson) as {
-    cases: { name: string; text: string; expected: { kind: string; body: string } | null }[];
+  // The raw prompt of a subagent report and the fields that the Claude plugin gives (prompt-origin).
+  const REPORT_TEXT =
+    '<agent-message from="a5190c65704fae25a">\n[Subagent hand-back] The report follows:\n  ## Gateway: what runs today\n\n  No limit today.\n</agent-message>';
+  const REPORT = {
+    source: "agent",
+    label: "Subagent report",
+    from: "a5190c65704fae25a",
+    body: "## Gateway: what runs today\n\nNo limit today.",
+  };
+  const NOTICE_TEXT =
+    '<task-notification>\n<task-id>b8nk4fd0m</task-id>\n<status>completed</status>\n<summary>Background command "pnpm test" completed (exit code 0)</summary>\n</task-notification>';
+  const NOTICE = {
+    source: "system",
+    label: 'Claude Code notice: Background command "pnpm test" completed (exit code 0)',
   };
   function personRow(task: string, type: string, data: Record<string, unknown>): EventRow {
     return {
@@ -208,6 +219,21 @@ describe("Thread: person messages and agent messages (task-review-layout)", () =
       delivery_id: null,
     });
   }
+  /** A `message.human` of the agent tool, with the actor of the agent. */
+  const originRow =
+    (fields: Record<string, unknown>) =>
+    (task: string, text: string): EventRow => {
+      const row = personRow(task, "message.human", {
+        text,
+        session: "s1",
+        delivery_id: null,
+        label: null,
+        from: null,
+        body: null,
+        ...fields,
+      });
+      return { ...row, event: { ...row.event, by: "claude@macbook-pro" } };
+    };
   function show(text: string, mode: "activity" | "session", row = humanRow) {
     const task = makeTask({ key: "AW-1" });
     installBridge({
@@ -254,8 +280,7 @@ describe("Thread: person messages and agent messages (task-review-layout)", () =
   });
 
   it("shows a subagent report with its label and the report as Markdown", async () => {
-    const report = FIXTURE.cases.find((c) => c.expected?.kind === "subagent_report")!;
-    const { container } = show(report.text, "activity");
+    const { container } = show(REPORT_TEXT, "activity", originRow(REPORT));
     expect(await screen.findByText("Subagent report")).toBeTruthy();
     expect(screen.getByText(/arrived in the terminal/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Gateway: what runs today" })).toBeTruthy();
@@ -263,11 +288,47 @@ describe("Thread: person messages and agent messages (task-review-layout)", () =
     expect(container.textContent).not.toContain("[Subagent hand-back]");
   });
 
-  it("keeps the raw text of a subagent report in the Session tab", async () => {
-    const report = FIXTURE.cases.find((c) => c.expected?.kind === "subagent_report")!;
-    show(report.text, "session");
+  it("keeps the raw text of a subagent report in the Session tab, below its label", async () => {
+    show(REPORT_TEXT, "session", originRow(REPORT));
     expect(await screen.findByText(/<agent-message from=/)).toBeTruthy();
+    expect(screen.getByText("Subagent report")).toBeTruthy();
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("shows a typed text with the agent-message frame as a person message (no parsing in the app)", async () => {
+    show(REPORT_TEXT, "activity");
+    expect(await screen.findByText(/typed in the terminal/)).toBeTruthy();
+    expect(screen.queryByText("Subagent report")).toBeNull();
+  });
+
+  it("leaves a Claude Code notice out of Activity", async () => {
+    const task = makeTask({ key: "AW-1" });
+    const notice = originRow(NOTICE)(task.id, NOTICE_TEXT);
+    const typed = { ...humanRow(task.id, "Use cents."), id: "row-typed" };
+    installBridge({
+      thread: () => ({
+        task: { id: task.id, key: task.key, title: task.title },
+        events: [notice, typed],
+        next: null,
+        ancestors: [],
+      }),
+    });
+    const clock = fixedClock(Date.parse("2026-11-23T10:01:00.000Z"));
+    const { container } = renderApp(<Thread ws="ws-1" task={task} mode="activity" />, { clock });
+    expect(await screen.findByText("Use cents.")).toBeTruthy();
+    expect(container.textContent).not.toContain("Claude Code notice");
+    expect(container.textContent).not.toContain("task-notification");
+  });
+
+  it("shows a Claude Code notice in the Session tab with its label and the raw text", async () => {
+    show(NOTICE_TEXT, "session", originRow(NOTICE));
+    expect(
+      await screen.findByText(
+        'Claude Code notice: Background command "pnpm test" completed (exit code 0)',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/<task-notification>/)).toBeTruthy();
+    expect(screen.getByText(/claude@macbook-pro/)).toBeTruthy();
   });
 });
 

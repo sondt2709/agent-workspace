@@ -25,6 +25,13 @@ data class ThreadItem(
     val applied: Boolean = true,
     /** The images of a message of a person (openspec image-attachments), paths in the task folder. */
     val attachments: List<Attachment> = emptyList(),
+    /**
+     * The label of a text of the agent tool (a `message.human` with the source `system` or `agent`),
+     * for example "Claude Code notice: …" (openspec prompt-origin). The Session view shows it above the text.
+     */
+    val label: String? = null,
+    /** The text of an agent message without the frame of the agent tool, else null. */
+    val body: String? = null,
 )
 
 /**
@@ -60,24 +67,28 @@ object ThreadItems {
     }
 
     /**
-     * The Activity row of a text typed in the terminal. A message of another agent shows in the agent
-     * style with the text of the agent (openspec task-review-layout, design decision 5); the Session
-     * view keeps the raw text.
+     * The Activity row of a text that arrived in the terminal. A message of another agent of the session
+     * (source `agent`) shows in the agent style with its label and body from the agent plugin (openspec
+     * task-review-layout, design decision 5; prompt-origin); the Session view keeps the raw text.
      */
     internal fun typed(
         item: ThreadItem,
         applied: Boolean,
+        source: String?,
     ): ThreadItem {
-        val agent = ActivityRule.agentMessage(item.text)
-        val note = if (agent == null) "typed in the terminal" else AgentMessage.ARRIVED
-        if (agent == null) return item.copy(note = if (applied) note else item.note)
+        if (source != "agent") return item.copy(note = if (applied) "typed in the terminal" else item.note)
         return item.copy(
             kind = ThreadKind.AGENT,
-            who = agent.kind.label,
-            text = agent.body,
-            note = if (applied) note else item.note,
+            who = item.label ?: AGENT_MESSAGE,
+            text = item.body ?: item.text,
+            note = if (applied) ARRIVED else item.note,
         )
     }
+
+    /** The note of an agent message row: the agent tool sent the text into the terminal of the session. */
+    const val ARRIVED = "arrived in the terminal"
+
+    private const val AGENT_MESSAGE = "Agent message"
 
     private data class Content(
         val kind: ThreadKind,
@@ -150,6 +161,8 @@ object ThreadItems {
             note = if (row.applied) note else "Ignored: ${row.reason ?: "not applied"}",
             applied = row.applied,
             attachments = if (row.type in ArtifactList.ATTACHMENT_TYPES) Attachment.listOf(data) else emptyList(),
+            label = if (row.type == "message.human") data.text("label") else null,
+            body = if (row.type == "message.human") data.text("body") else null,
         )
     }
 

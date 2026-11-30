@@ -3,7 +3,6 @@
 // and in which of the 3 row styles. Each event shows in the Session tab (principle 8). The phone
 // has the same rule (android/control Activity.kt): both tests read
 // contracts/fixtures/activity/cases.json.
-import { agentMessage } from "@aw/client/gates";
 import type { EventRow } from "../../shared/channels.ts";
 import { gateLabel } from "./model.ts";
 
@@ -88,7 +87,9 @@ const STOPS = new Set(["stopped", "crashed"]);
 
 /**
  * True when the row shows in Activity. A `message.human` is each input of the session: it shows
- * only when the person typed it in the terminal (source `typed` or `phone` with no delivery id).
+ * only when the person typed it in the terminal (source `typed` or `phone` with no delivery id),
+ * or when another agent of the session sent it (source `agent`). A text of the agent tool (source
+ * `system`, for example a task notification) shows only in Session (openspec prompt-origin).
  * Each other input repeats a text that Activity has: the first message (the description), an
  * answer (`gate.answered`), a notice of AW, or a delivered message (`message.sent`).
  * A `session.ended` shows only when the session stopped or crashed (decision 37); a done, moved or
@@ -108,6 +109,7 @@ export function inActivity(row: EventRow): boolean {
   if (row.type === "message.sent") return data.kind !== "nudge" && !isAw(row.event.by);
   if (row.type !== "message.human") return true;
   const { source, delivery_id: delivery } = data;
+  if (source === "agent") return true;
   return (
     (source === "typed" || source === "phone") && (delivery === null || delivery === undefined)
   );
@@ -165,7 +167,7 @@ export function rowStyle(row: EventRow): {
       // A subagent report or a teammate message reads as the agent (task-review-layout).
       return {
         style: "message",
-        author: agentMessage(str(row.event.data.text)) ? "agent" : "person",
+        author: row.event.data.source === "agent" ? "agent" : "person",
       };
     case "message.sent":
     case "comment.added":

@@ -345,6 +345,21 @@ export interface LocalTerminal {
   socket: string | null;
 }
 
+/** The origin fields of a prompt from the agent plugin; an adapter with no origin gives `person`. */
+function promptOrigin(prompt: Extract<AgentHookEvent, { kind: "prompt" }>): {
+  origin: "person" | "system" | "agent";
+  label: string | null;
+  from: string | null;
+  body: string | null;
+} {
+  return {
+    origin: prompt.origin ?? "person",
+    label: prompt.label ?? null,
+    from: prompt.from ?? null,
+    body: prompt.body ?? null,
+  };
+}
+
 function agentOf(assignee: string | null): string | null {
   if (assignee === null) return null;
   const at = assignee.indexOf("@");
@@ -2752,7 +2767,7 @@ export class SessionManager {
         return;
       }
       case "prompt":
-        return this.#prompt(record, parsed.text, write);
+        return this.#prompt(record, parsed, write);
       case "tool_start":
         if (denied !== null) {
           // The AW guard denied the call in the hook: no tool runs (openspec session-options).
@@ -2933,7 +2948,12 @@ export class SessionManager {
     });
   }
 
-  async #prompt(record: SessionRecord, text: string, write: HookWrite): Promise<void> {
+  async #prompt(
+    record: SessionRecord,
+    prompt: Extract<AgentHookEvent, { kind: "prompt" }>,
+    write: HookWrite,
+  ): Promise<void> {
+    const text = prompt.text;
     const task = record.task;
     const wasBusy = record.busy;
     record.busy = true;
@@ -2959,9 +2979,15 @@ export class SessionManager {
     const answer = /^\[AW answer ([0-9a-f-]{36})\]/.exec(text);
     const message = /^\[AW message ([0-9a-f-]{36}) from ([a-z0-9-]+)\]/.exec(text);
     const notice = /^\[AW notice ([0-9a-f-]{36})\]/.exec(text);
-    let source: "first" | "typed" | "answer" | "phone" | "notice" = "typed";
+    let source: "first" | "typed" | "answer" | "phone" | "notice" | "system" | "agent" = "typed";
     let delivery: string | null = null;
     let actor = `human@${this.#me}`;
+    // The origin of a text with no AW prefix comes from the agent plugin (openspec prompt-origin).
+    let origin: { label: string | null; from: string | null; body: string | null } = {
+      label: null,
+      from: null,
+      body: null,
+    };
     if (answer) {
       source = "answer";
       delivery = answer[1]!;
@@ -2977,15 +3003,27 @@ export class SessionManager {
       const role = this.service.view.devices.find((d) => d.slug === device)?.role;
       source = role === "mobile" ? "phone" : "typed";
       actor = `human@${device}`;
-    } else if (!record.first_seen) {
-      const file = sessionPaths(this.#settings.home, record.id).firstInput;
-      const first = await readFile(file, "utf8").catch(() => null);
-      // A long first input reaches the agent as a short text that names its file (aw-launch).
-      if (first !== null && (first === text || launchMessage(first, file) === text)) {
+    } else {
+      let first = false;
+      if (!record.first_seen) {
+        const file = sessionPaths(this.#settings.home, record.id).firstInput;
+        const input = await readFile(file, "utf8").catch(() => null);
+        // A long first input reaches the agent as a short text that names its file (aw-launch).
+        first = input !== null && (input === text || launchMessage(input, file) === text);
+      }
+      if (first) {
         source = "first";
+      } else {
+        const found = promptOrigin(prompt);
+        if (found.origin !== "person") {
+          source = found.origin;
+          actor = this.#agentActor(record);
+          origin = { label: found.label, from: found.from, body: found.body };
+        }
       }
     }
-    record.first_seen = true;
+    // A text of the agent tool is not the first input of the person.
+    if (source !== "system" && source !== "agent") record.first_seen = true;
     if (delivery) this.#attempts.delete(delivery);
     if (delivery && wasBusy) record.busy_deliveries = [...record.busy_deliveries, delivery];
     // The images of the delivered text: a copy of the records of its message.sent or task.created.
@@ -2998,6 +3036,7 @@ export class SessionManager {
         source,
         session: record.id,
         delivery_id: delivery,
+        ...origin,
         ...(images.length > 0 ? { attachments: images } : {}),
       },
       actor,

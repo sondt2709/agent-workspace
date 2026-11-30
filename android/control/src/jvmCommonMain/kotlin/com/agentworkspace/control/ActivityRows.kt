@@ -194,7 +194,7 @@ object ActivityRows {
             }
 
             "message.human" -> {
-                val typed = ThreadItems.typed(item, row.applied)
+                val typed = ThreadItems.typed(item, row.applied, data.text("source"))
                 val author = if (typed.kind == ThreadKind.AGENT) Author.AGENT else Author.PERSON
                 ActivityRow(typed, RowStyle.MESSAGE, author, text = typed.text)
             }

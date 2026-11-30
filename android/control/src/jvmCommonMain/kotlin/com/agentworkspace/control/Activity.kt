@@ -129,8 +129,9 @@ object ActivityRule {
             }
 
             type == "message.human" -> {
-                data.text("source") in setOf("typed", "phone") &&
-                    data.text("delivery_id") == null
+                // A message of another agent shows; a text of the agent tool (`system`) is Session only.
+                data.text("source") == "agent" ||
+                    (data.text("source") in setOf("typed", "phone") && data.text("delivery_id") == null)
             }
 
             else -> {
