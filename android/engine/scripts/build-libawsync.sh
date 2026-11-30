@@ -102,7 +102,9 @@ export GOCACHE="$WORK/gocache"
 export GOMODCACHE="$WORK/gopath/pkg/mod"
 export GOTOOLCHAIN=local
 export GOPROXY=off
-export GOFLAGS=-mod=vendor
+# -buildvcs=false: Go must not write the git commit of the AW repository (the work folder is inside it)
+# into the binary. Else each AW commit gives another sha256 (openspec release-pipeline).
+export GOFLAGS="-mod=vendor -buildvcs=false"
 export CGO_ENABLED=1
 export EXTRA_LDFLAGS=-checklinkname=0
 export SOURCE_DATE_EPOCH="$SYNCTHING_SOURCE_DATE_EPOCH"

@@ -23,6 +23,15 @@ val syncthingTag: String =
 /** The libawsync.so folder (jniLibs layout: <abi>/libawsync.so). */
 val engineLibsDir: String? = providers.gradleProperty("aw.engineLibsDir").orNull
 
+// The release version (openspec release-pipeline): the job `version` of .github/workflows/ci.yaml
+// computes it, and scripts/release.ts gives the version code. No release version is in git.
+val releaseVersionName: String? = providers.gradleProperty("aw.versionName").orNull
+val releaseVersionCode: Int? = providers.gradleProperty("aw.versionCode").orNull?.toInt()
+
+// The release key (openspec release-pipeline): CI writes the keystore from the repository secrets.
+// With no AW_ANDROID_KEYSTORE_PATH the release build is unsigned.
+val releaseKeystorePath: String? = providers.environmentVariable("AW_ANDROID_KEYSTORE_PATH").orNull
+
 android {
     namespace = "com.agentworkspace.android"
     compileSdk =
@@ -44,13 +53,30 @@ android {
             libs.versions.android.target.sdk
                 .get()
                 .toInt()
-        // CI owns the version fields (AGENTS.md): the release pipeline writes the release version here.
-        versionCode = 1
-        versionName = "0.0.0"
+        // CI owns the version fields (AGENTS.md): the release jobs set aw.versionName and aw.versionCode.
+        versionCode = releaseVersionCode ?: 1
+        versionName = releaseVersionName ?: "0.0.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
         resValue("string", "syncthing_tag", syncthingTag)
+    }
+
+    signingConfigs {
+        if (releaseKeystorePath != null) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = providers.environmentVariable("AW_ANDROID_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("AW_ANDROID_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("AW_ANDROID_KEY_PASSWORD").get()
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (releaseKeystorePath != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     sourceSets {
