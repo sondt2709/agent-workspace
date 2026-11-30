@@ -17,14 +17,15 @@ permissions:
   contents: read
 
 env:
-  # The exact semantic-release packages (docs/engineering-rules.md 10.2). Change them together, and run a
-  # dry-run against a local copy of the repository first.
+  # The exact semantic-release packages (docs/engineering-rules.md 10.2). Change them together, and run
+  # scripts/release-dry-run.sh first. Keep the preset at major 9: preset 10 needs conventional-changelog-writer 9,
+  # and release-notes-generator 14 loads writer 8.
   SEMANTIC_RELEASE_PKGS: >-
     -p semantic-release@26.0.1
     -p @semantic-release/commit-analyzer@13.0.1
     -p @semantic-release/release-notes-generator@14.1.1
     -p @semantic-release/github@12.0.11
-    -p conventional-changelog-conventionalcommits@10.4.1
+    -p conventional-changelog-conventionalcommits@9.3.1
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -155,7 +156,7 @@ jobs:
             fi
             # The packaging paths: a pull request that changes one builds the release files.
             if ! printf '%s\n' "$changed" |
-              grep -qE '^(\.github/workflows/ci\.yaml|\.releaserc\.json|desktop/electron-builder\.yaml|desktop/package\.json|desktop/scripts/|android/app/build\.gradle\.kts|android/engine/|scripts/release\.ts)$|^(desktop/scripts|android/engine)/'; then
+              grep -qE '^(\.github/workflows/ci\.yaml|\.releaserc\.json|desktop/electron-builder\.yaml|desktop/package\.json|desktop/scripts/|android/app/build\.gradle\.kts|android/engine/|scripts/release\.ts|scripts/release-dry-run\.sh)$|^(desktop/scripts|android/engine)/'; then
               release=false
             fi
           fi
@@ -205,6 +206,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      # A pull request that changes the packaging or the release config: the full dry-run with the
+      # release notes, on a local copy of the repository (the push to main runs the same packages).
+      - name: Release dry-run on a local copy
+        if: github.event_name == 'pull_request' && needs.changes.outputs.release == 'true'
+        run: scripts/release-dry-run.sh
       # A push to main: the next version of semantic-release, or none. A pull request that changes the
       # packaging, or a manual run: a prerelease version that is never published.
       - id: version
