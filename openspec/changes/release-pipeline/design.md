@@ -56,7 +56,8 @@ rules, node, audit, secrets, android ────────┘
 - On a push to `main`, the job fails with the names of the missing secrets. On a pull request with no secrets (a fork), it builds the unsigned APK.
 - `libawsync.so`: an `actions/cache` keyed on the hash of `engine-version.properties`. On a miss, `task android:engine-libs` builds it with NDK `30.0.16248370` from `sdkmanager`. On a hit, a step checks the sha256 of each cached file against the pins. The Gradle build gets the folder with `-Paw.engineLibsDir`.
 - The job checks the result with `apksigner verify --print-certs` and `aapt2 dump badging` (versionName and versionCode).
-- Found during apply: the old pins could not match a new build. Go wrote `vcs.revision` and `vcs.modified` of the AW repository into the file, because the work folder is inside it. The script now sets `-buildvcs=false`. 2 Linux builds in 2 folders gave the same sha256, and these are the new pins. A temporary job of the pull request builds the library on a macOS runner once, to compare a Mac build.
+- Found during apply (1): a build inside a git work tree did not match the pins. Go wrote `vcs.revision` and `vcs.modified` of the AW repository into the file. The script now sets `-buildvcs=false`.
+- Found during apply (2): the NDK clang of each host OS gives another file. A CI build on a macOS runner gave the old pins; Linux builds (local and CI) gave other values. So the pins file has one sha256 per host OS and ABI (`LIBAWSYNC_SHA256_<LINUX|DARWIN>_<ABI>`). The release APK is always built on Linux.
 
 ### 6. Publish
 - `publish` downloads the build artifacts into `release/`, writes `release/checksums.txt` with `sha256sum`, and runs semantic-release. `.releaserc.json` lists `release/*` as GitHub assets.

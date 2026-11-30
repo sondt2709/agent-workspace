@@ -114,10 +114,12 @@ export BUILD_HOST=aw
 status=0
 for abi in "${ABIS[@]}"; do
   case "$abi" in
-    arm64-v8a) GOARCH_ABI=arm64 TRIPLE=aarch64-linux-android PIN_NAME=LIBAWSYNC_SHA256_ARM64_V8A ;;
-    x86_64) GOARCH_ABI=amd64 TRIPLE=x86_64-linux-android PIN_NAME=LIBAWSYNC_SHA256_X86_64 ;;
+    arm64-v8a) GOARCH_ABI=arm64 TRIPLE=aarch64-linux-android PIN_ABI=ARM64_V8A ;;
+    x86_64) GOARCH_ABI=amd64 TRIPLE=x86_64-linux-android PIN_ABI=X86_64 ;;
     *) die "unsupported ABI $abi (arm64-v8a, x86_64)" ;;
   esac
+  # The NDK clang of each host OS gives another file, so each host OS has its own pin.
+  PIN_NAME="LIBAWSYNC_SHA256_$(echo "$GO_OS" | tr '[:lower:]' '[:upper:]')_$PIN_ABI"
   CC="$CLANG_DIR/$TRIPLE$ANDROID_API-clang"
   [ -x "$CC" ] || die "no NDK clang $CC"
   mkdir -p "$OUT/$abi"

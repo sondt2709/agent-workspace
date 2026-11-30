@@ -12,7 +12,7 @@ A merge to `main` makes no installable file today. People must build the Mac app
 - Each build gets the version from the job `version`. No version field in git changes.
 - `desktop/electron-builder.yaml` gets a `linux` target. The build takes the version from `AW_VERSION`.
 - `android/app/build.gradle.kts` gets a release signing config from environment variables, and the Gradle properties `aw.versionName` and `aw.versionCode` set the version.
-- `android/engine/scripts/build-libawsync.sh` builds with `-buildvcs=false`. Before, Go wrote the git commit of the AW repository into `libawsync.so`, so no new build matched the sha256 pins. `engine-version.properties` gets the new pins.
+- `android/engine/scripts/build-libawsync.sh` builds with `-buildvcs=false`. Before, Go wrote the git commit of the AW repository into `libawsync.so`, so a build in the repository did not match the sha256 pins. The NDK of each host OS also gives another file, so `engine-version.properties` gets one pin per host OS (Linux, macOS).
 - `.releaserc.json` configures semantic-release. The seed tag `v0.0.0` marks the start of the release history.
 - Not in this change: the Homebrew cask, the npm package publish, the Syncthing binary inside the Mac app, the Developer ID signature and the notarization of the Mac app (the build has an ad-hoc signature), Linux arm64 and Mac x64.
 

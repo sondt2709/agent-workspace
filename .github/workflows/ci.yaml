@@ -381,8 +381,8 @@ jobs:
         run: |
           set -euo pipefail
           . engine/engine-version.properties
-          echo "$LIBAWSYNC_SHA256_ARM64_V8A  $LIBS/arm64-v8a/libawsync.so" | sha256sum -c -
-          echo "$LIBAWSYNC_SHA256_X86_64  $LIBS/x86_64/libawsync.so" | sha256sum -c -
+          echo "$LIBAWSYNC_SHA256_LINUX_ARM64_V8A  $LIBS/arm64-v8a/libawsync.so" | sha256sum -c -
+          echo "$LIBAWSYNC_SHA256_LINUX_X86_64  $LIBS/x86_64/libawsync.so" | sha256sum -c -
       - name: Build the release APK
         working-directory: android
         env:
