@@ -4,7 +4,7 @@
 The release jobs of `.github/workflows/ci.yaml`: one version per run, the builds of the Mac app, the Linux app and the Android APK, and the GitHub release on `main`.
 ## Requirements
 ### Requirement: Release version
-The job `version` of `.github/workflows/ci.yaml` SHALL compute one version for all builds of a run. On a push to `main` it SHALL use `semantic-release --dry-run`; with no release type it SHALL skip the builds and the publish. On a pull request that changes a packaging path it SHALL use `0.0.0-pr.<number>.<run>` and SHALL not publish. On a pull request with no packaging path change it SHALL skip the builds. The semantic-release package versions SHALL be in the one variable `SEMANTIC_RELEASE_PKGS`.
+The job `version` of `.github/workflows/ci.yaml` SHALL compute one version for all builds of a run. On a push to `main` it SHALL use `semantic-release --dry-run`; with no release type it SHALL skip the builds and the publish. On a pull request that changes a packaging path it SHALL use `0.0.0-pr.<number>.<run>` and SHALL not publish. On a pull request with no packaging path change it SHALL skip the builds. The semantic-release package versions SHALL be in the one variable `SEMANTIC_RELEASE_PKGS`. On a pull request that changes a packaging path, the job SHALL run `scripts/release-dry-run.sh`. The script SHALL run the semantic-release dry-run with these packages on a local copy of the repository, and SHALL fail when semantic-release writes no release notes.
 
 #### Scenario: Merge with no release type
 - **WHEN** a `docs:` commit is pushed to `main`
@@ -13,6 +13,14 @@ The job `version` of `.github/workflows/ci.yaml` SHALL compute one version for a
 #### Scenario: Pull request that changes the packaging
 - **WHEN** a pull request changes `desktop/electron-builder.yaml`
 - **THEN** the 3 build jobs run with the version `0.0.0-pr.<number>.<run>`, upload their files as workflow artifacts, and `publish` is skipped
+
+#### Scenario: Pull request with a release package that cannot write notes
+- **WHEN** a pull request sets `conventional-changelog-conventionalcommits@10.4.1` in `SEMANTIC_RELEASE_PKGS`
+- **THEN** `scripts/release-dry-run.sh` fails in the step `generateNotes`, and the job `version` fails
+
+#### Scenario: Pull request with working release packages
+- **WHEN** a pull request changes `.releaserc.json` and the packages can write notes
+- **THEN** `scripts/release-dry-run.sh` prints `Release note for version` and exits with 0
 
 ### Requirement: Desktop app builds
 `build-mac` SHALL build the desktop app for macOS arm64 as DMG and zip on a macOS runner. `build-linux` SHALL build the desktop app for Linux x64 as AppImage and deb on a Linux runner. Both SHALL pass the version of the job `version` to electron-builder, and the file names SHALL be `agent-workspace-<version>-<arch>.<ext>`.
@@ -42,4 +50,3 @@ The job `publish` SHALL run only on a push to `main`, only after "CI OK" passes 
 #### Scenario: Version moved during the run
 - **WHEN** semantic-release creates `v0.2.0` but the job `version` computed `0.1.0`
 - **THEN** `publish` fails and names both versions
-

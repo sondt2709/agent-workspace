@@ -14,4 +14,4 @@
 
 - [x] 3.1 Run `actionlint` and `shellcheck` on the changed files, and `task scripts:check`
 - [x] 3.2 Run `task leakcheck`
-- [ ] 3.3 Open the PR and check that the job `version` runs the script and passes
+- [x] 3.3 Open the PR and check that the job `version` runs the script and passes
