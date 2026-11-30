@@ -17,11 +17,11 @@ permissions:
   contents: read
 
 env:
-  # The exact semantic-release packages (docs/engineering-rules.md 10.2). Change them together, and run
-  # scripts/release-dry-run.sh first. Keep the preset at major 9: preset 10 needs conventional-changelog-writer 9,
-  # and release-notes-generator 14 loads writer 8.
+  # The exact semantic-release packages (docs/engineering-rules.md 10.2): one set of stable releases. The
+  # plugins and the preset are in the lines that semantic-release declares. Change them together, and run
+  # scripts/release-dry-run.sh first.
   SEMANTIC_RELEASE_PKGS: >-
-    -p semantic-release@26.0.1
+    -p semantic-release@25.0.9
     -p @semantic-release/commit-analyzer@13.0.1
     -p @semantic-release/release-notes-generator@14.1.1
     -p @semantic-release/github@12.0.11
