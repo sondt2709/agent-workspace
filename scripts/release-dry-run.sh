@@ -37,8 +37,17 @@ fs.writeFileSync(process.argv[2], JSON.stringify(config, null, 2));
 ' "$ROOT/.releaserc.json" "$TMP/work/.releaserc.json"
 
 cd "$TMP/work"
+# semantic-release reads the branch from the CI variables (env-ci), also with --no-ci. In a pull
+# request it then sees refs/pull/<n>/merge and skips the notes. Remove these variables, so that it
+# reads the branch main of the copy.
+ci_vars=()
+while IFS='=' read -r name _; do
+  case "$name" in
+    CI | CI_* | GITHUB_* | RUNNER_* | BUILD_* | TRAVIS* | GITLAB_* | CIRCLE* | BUILDKITE* | JENKINS_*) ci_vars+=(-u "$name") ;;
+  esac
+done < <(env)
 # shellcheck disable=SC2086 # SEMANTIC_RELEASE_PKGS is a list of -p arguments.
-out="$(npx --yes $SEMANTIC_RELEASE_PKGS semantic-release --dry-run --no-ci \
+out="$(env "${ci_vars[@]}" npx --yes $SEMANTIC_RELEASE_PKGS semantic-release --dry-run --no-ci \
   --repository-url "file://$TMP/remote.git" 2>&1)" || {
   printf '%s\n' "$out"
   echo "release-dry-run: semantic-release failed" >&2

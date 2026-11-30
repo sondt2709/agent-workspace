@@ -19,7 +19,7 @@ The job `version` runs `semantic-release --dry-run` only on a push to `main`. A 
   1. Clone the checkout into a temporary bare repository, with `HEAD` as `main` and all tags.
   2. Add an empty `feat:` commit to the copy. Thus each run has a release type and runs `generateNotes`.
   3. Write a config from `.releaserc.json` without `@semantic-release/github`.
-  4. Run `npx $SEMANTIC_RELEASE_PKGS semantic-release --dry-run --no-ci` against the copy.
+  4. Run `npx $SEMANTIC_RELEASE_PKGS semantic-release --dry-run --no-ci` against the copy, without the CI variables (`CI`, `GITHUB_*`, `RUNNER_*`). env-ci reads them also with `--no-ci`: in a pull request semantic-release sees `refs/pull/<n>/merge` and skips the notes.
   5. Fail when the output has no `Release note for version`.
 - The script reads `SEMANTIC_RELEASE_PKGS` from the environment. The variable of `ci.yaml` stays the one source of the versions.
 - The job `version` runs the script on a pull request when `changes.outputs.release` is `true`. This filter already contains `ci.yaml` and `.releaserc.json`.
