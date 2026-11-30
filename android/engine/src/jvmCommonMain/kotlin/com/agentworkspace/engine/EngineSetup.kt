@@ -6,15 +6,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.serializer
 import java.nio.file.Files
 
 /** The values of the config step that the app can change while it runs. */
 data class SetupSettings(
-    /** The switch "Use community discovery and relay servers" (on by default, decision D18). */
-    val community: Boolean = true,
+    /**
+     * The Relay and Discovery choices of each workspace of the phone (openspec sync-relay-discovery).
+     * Empty: no relay and no global discovery, so only devices on the same network sync.
+     */
+    val networks: List<WorkspaceNetwork> = emptyList(),
 )
 
 /**
@@ -45,18 +47,11 @@ class EngineSetup(
 
     fun reconnectS(): Int = if (appOpen) EngineConfig.OPEN_RECONNECT_S else EngineConfig.PHONE_RECONNECT_S
 
-    fun wantedOptions(): JsonObject {
-        val community = setupSettings().community
-        return buildJsonObject {
-            put("localAnnounceEnabled", true)
-            put("globalAnnounceEnabled", community)
-            put("relaysEnabled", community)
-            put("natEnabled", false)
-            put("announceLANAddresses", community)
-            put("reconnectionIntervalS", reconnectS())
-            putJsonArray("listenAddresses") { add(JsonPrimitive(engineSettings().listen)) }
-        }
-    }
+    fun wantedOptions(): JsonObject =
+        JsonObject(
+            Network.options(engineSettings().listen, setupSettings().networks) +
+                ("reconnectionIntervalS" to JsonPrimitive(reconnectS())),
+        )
 
     /** Sends the options that differ from [current]; true when it sent a change. */
     suspend fun applyOptions(rest: EngineRest): Boolean {

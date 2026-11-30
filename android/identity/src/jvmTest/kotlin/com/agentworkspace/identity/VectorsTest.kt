@@ -65,6 +65,30 @@ class VectorsTest {
         }
     }
 
+    /** sync-relay-discovery: each routes file of the vectors passes the device key check as TypeScript says. */
+    @Test
+    fun verifiesEachRoutesFileAsTypeScript() {
+        val routes = Vectors.obj("routes")
+        val device = Encoding.fromBase64(Vectors.text(routes, "device_ed25519"))
+        val files = routes.getValue("files").jsonArray
+        assertTrue(files.size >= 5)
+        assertTrue(
+            files.any {
+                it.jsonObject
+                    .getValue("valid")
+                    .jsonPrimitive.boolean
+            },
+        )
+        for (file in files) {
+            val o = file.jsonObject
+            assertEquals(
+                o.getValue("valid").jsonPrimitive.boolean,
+                Records.verifyRoutes(o.getValue("raw"), device),
+                Vectors.text(o, "name"),
+            )
+        }
+    }
+
     @Test
     fun signsRecordsAsTypeScript() {
         val master = Vectors.obj("master")

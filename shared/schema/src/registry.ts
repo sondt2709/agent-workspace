@@ -12,6 +12,7 @@ import {
   workspaceV1,
 } from "./documents.ts";
 import { eventDataV1, eventSchemasV1, eventV1, heartbeatV1, type EventType } from "./events.ts";
+import { deviceRoutesV1 } from "./network.ts";
 
 /** The document schema of each kind and major version. */
 export const documentSchemas = {
@@ -124,6 +125,7 @@ export const schemaEntries: SchemaEntry[] = [
   { name: "bindings.v1", title: "AW bindings.yaml", schema: bindingsV1 },
   { name: "test-servers.v1", title: "AW test-servers.yaml", schema: testServersV1 },
   { name: "push.v1", title: "AW push.yaml", schema: pushV1 },
+  { name: "device-routes.v1", title: "AW routes.yaml", schema: deviceRoutesV1 },
   { name: "event.v1", title: "AW event (one JSON Lines line)", schema: eventV1 },
   { name: "heartbeat.v1", title: "AW heartbeat line", schema: heartbeatV1 },
 ];

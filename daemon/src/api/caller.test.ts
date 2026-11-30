@@ -76,7 +76,7 @@ describe("route access", () => {
       "PATCH /v1/workspaces/:ws/projects/:project",
       "GET /v1/workspaces/:ws/bindings",
       "PATCH /v1/workspaces/:ws/bindings",
-      "PUT /v1/sync/settings",
+      "PUT /v1/workspaces/:ws/sync/network",
     ]) {
       expect(access.get(route), route).toBe("person");
     }

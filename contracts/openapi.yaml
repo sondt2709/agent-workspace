@@ -196,6 +196,40 @@ components:
             required:
               - project
               - path
+    SyncNetworkChoicesInput:
+      type: object
+      properties:
+        relay:
+          type: object
+          properties:
+            choice:
+              type: string
+              enum:
+                - none
+                - syncthing
+                - own
+            address:
+              description: "Relay own: relay://<host>:<port>/?id=<relay id>, with no token"
+              type: string
+            token:
+              description: "Relay own: the token of the relay. Not set: keep the stored token"
+              type: string
+          required:
+            - choice
+        discovery:
+          type: object
+          properties:
+            choice:
+              type: string
+              enum:
+                - none
+                - syncthing
+                - own
+            address:
+              description: "Discovery own: https://<host>:<port>/?id=<server id>"
+              type: string
+          required:
+            - choice
     SetWorkspaceFolderInput:
       type: object
       properties:
@@ -3466,6 +3500,43 @@ components:
         - warnings
         - budget
       additionalProperties: {}
+    SyncNetworkChoices:
+      type: object
+      properties:
+        relay:
+          type: object
+          properties:
+            choice:
+              type: string
+              enum:
+                - none
+                - syncthing
+                - own
+            address:
+              description: "Relay own: relay://<host>:<port>/?id=<relay id>, with no token"
+              type: string
+            token:
+              description: "Relay own: the token of the relay. Not set: keep the stored token"
+              type: string
+          required:
+            - choice
+          additionalProperties: false
+        discovery:
+          type: object
+          properties:
+            choice:
+              type: string
+              enum:
+                - none
+                - syncthing
+                - own
+            address:
+              description: "Discovery own: https://<host>:<port>/?id=<server id>"
+              type: string
+          required:
+            - choice
+          additionalProperties: false
+      additionalProperties: false
     SetWorkspaceFolder:
       type: object
       properties:
@@ -3764,28 +3835,77 @@ components:
         - checkouts
         - resources
       additionalProperties: {}
-    SyncSettings:
+    SyncNetwork:
       type: object
       properties:
-        community:
+        workspace:
+          type: string
+        relay:
+          type: object
+          properties:
+            choice:
+              type: string
+              enum:
+                - none
+                - syncthing
+                - own
+            address:
+              type:
+                - string
+                - "null"
+            token_set:
+              type: boolean
+          required:
+            - choice
+            - address
+            - token_set
+          additionalProperties: {}
+        discovery:
+          type: object
+          properties:
+            choice:
+              type: string
+              enum:
+                - none
+                - syncthing
+                - own
+            address:
+              type:
+                - string
+                - "null"
+          required:
+            - choice
+            - address
+          additionalProperties: {}
+        env_override:
           type: boolean
-        source:
-          type: string
-          enum:
-            - env
-            - config
-            - default
-        text:
-          type: string
+        routes:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                  - syncthing
+                  - own
+              address:
+                type: string
+            required:
+              - kind
+              - address
+            additionalProperties: {}
         applied:
           type: string
           enum:
             - now
             - next_start
       required:
-        - community
-        - source
-        - text
+        - workspace
+        - relay
+        - discovery
+        - env_override
+        - routes
       additionalProperties: {}
 paths:
   /healthz:
@@ -11166,20 +11286,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-  /v1/sync/settings:
+  /v1/workspaces/{ws}/sync/network:
     get:
-      operationId: getSyncSettings
-      summary: The switch 'Use community discovery and relay servers', its source and
-        its text
+      operationId: getSyncNetwork
+      summary: The Relay and Discovery choices of this device for a workspace (never
+        the relay token)
       tags:
         - sync
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
       responses:
         "200":
           description: Default Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SyncSettings"
+                $ref: "#/components/schemas/SyncNetwork"
         "400":
           description: Default Response
           content:
@@ -11223,9 +11352,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
     put:
-      operationId: setSyncSettings
-      summary: Save the community switch in config.yaml and apply it to the engine.
-        409 when AW_SYNC_COMMUNITY sets it.
+      operationId: setSyncNetwork
+      summary: Save the Relay and Discovery choices of this device for a workspace and
+        apply them to the engine. The token goes to the keystore.
       tags:
         - sync
       requestBody:
@@ -11233,20 +11362,23 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                community:
-                  type: boolean
-                  description: '"Use community discovery and relay servers"'
-              required:
-                - community
+              $ref: "#/components/schemas/SyncNetworkChoicesInput"
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
       responses:
         "200":
           description: Default Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SyncSettings"
+                $ref: "#/components/schemas/SyncNetwork"
         "400":
           description: Default Response
           content:

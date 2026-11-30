@@ -2,6 +2,8 @@
 
 The Docker suite (`task e2e`, `src/*.docker.test.ts`) starts the 2 devices of `compose.yaml`. To run it next to another run on the same computer, set `AW_E2E_PROJECT` (the compose project name, default `aw-sync-e2e`) and `AW_E2E_IMAGE_TAG` (the image tag, default `local`). Example: `AW_E2E_PROJECT=aw-task-keys AW_E2E_IMAGE_TAG=task-keys pnpm --filter @aw/e2e test:docker`.
 
+`src/relay.docker.test.ts` adds `compose.relay.yaml`: a private relay (`syncthing/relaysrv`, pinned by digest) on 2 more networks. The devices pair on the LAN, select the own relay, and leave the LAN. A task then syncs only through the relay. No public server is used.
+
 The tests that need a local app are opt-in (`docs/engineering-rules.md` 7.1.7). Each one prints "skipped: <tool> not installed" when the tool is missing. The real-device check (7.5.15) runs them.
 
 | Test                                                                        | Needs                                        | How to run                                                                                                                                                                                                                                                                                                                                                                                              |

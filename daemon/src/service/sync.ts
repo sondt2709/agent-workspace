@@ -12,6 +12,8 @@ import {
   SYNC_NOW_TIMEOUT_MS,
   SyncthingTransport,
   type EngineState,
+  type RelayRoute,
+  type WorkspaceNetwork,
 } from "@aw/sync-syncthing";
 import { access, constants } from "node:fs/promises";
 import PQueue from "p-queue";
@@ -21,6 +23,9 @@ import { invalid, notFound, ServiceError } from "./errors.ts";
 import type { WorkspaceService } from "./workspace.ts";
 
 export type SyncState = EngineState | "not_installed";
+
+/** The path of a routes file in the tasks folder (openspec sync-relay-discovery). */
+const ROUTES_PATH = /^tasks\/devices\/[^/]+\/routes\.yaml$/;
 
 /**
  * The check of a missing engine binary: awd starts the engine when `aw engine install` placed it,
@@ -33,11 +38,6 @@ export interface SyncServiceOptions {
   log: Logger;
   clock: Clock;
   device: { slug: string; role: SyncDeviceRole };
-  /**
-   * "Use community discovery and relay servers" at the engine start (gap-setup): the value of
-   * `config.yaml`, else `settings.sync.community`. `AW_SYNC_COMMUNITY` wins (awd passes it then).
-   */
-  community?: boolean;
 }
 
 export interface AddPeerInput {
@@ -64,27 +64,38 @@ export class SyncService {
   #testPeers: PeerRecord[] = [];
   /** Each change of the peers runs alone, so an older peer list never replaces a newer one. */
   readonly #peerQueue = new PQueue({ concurrency: 1 });
-  #community: boolean;
+  /** The Relay and Discovery choices of each workspace, with the tokens (openspec sync-relay-discovery). */
+  #networks: WorkspaceNetwork[] = [];
+  /** Called when the relay listen addresses may have changed, or a routes file of a peer changed. */
+  readonly #routeListeners = new Set<(kind: "own" | "peer") => void>();
 
   constructor(options: SyncServiceOptions) {
     this.#o = options;
     this.#device = { ...options.device };
-    this.#community = options.community ?? options.settings.sync.community;
-  }
-
-  /** "Use community discovery and relay servers" now. */
-  get community(): boolean {
-    return this.#community;
   }
 
   /**
-   * Changes the community switch (gap-setup). Returns `now` when the running engine has the new
+   * Changes the Relay and Discovery choices. Returns `now` when the running engine has the new
    * options, `next_start` when the engine applies them at its next start.
    */
-  async setCommunity(on: boolean): Promise<"now" | "next_start"> {
-    this.#community = on;
-    const applied = (await this.#transport?.setCommunity(on)) ?? false;
+  async setNetwork(networks: WorkspaceNetwork[]): Promise<"now" | "next_start"> {
+    this.#networks = [...networks];
+    const applied = (await this.#transport?.setNetwork(this.#networks)) ?? false;
     return applied ? "now" : "next_start";
+  }
+
+  /** The relay routes of the engine now, with no token. */
+  relayRoutes(): Promise<RelayRoute[]> {
+    return this.#transport?.relayRoutes() ?? Promise.resolve([]);
+  }
+
+  /**
+   * Calls the listener with `own` when the relay listen addresses of this engine may have changed,
+   * and with `peer` when a routes file of another device changed. Returns the remove function.
+   */
+  onRoutes(listener: (kind: "own" | "peer") => void): () => void {
+    this.#routeListeners.add(listener);
+    return () => this.#routeListeners.delete(listener);
   }
 
   get #peers(): PeerRecord[] {
@@ -188,7 +199,8 @@ export class SyncService {
       home: settings.home,
       device,
       listen: settings.sync.listen,
-      community: this.#community,
+      networks: this.#networks,
+      noCommunity: settings.sync.noCommunity,
       clock,
       log: log.child({ module: "sync" }),
       files: (ws) => {
@@ -242,6 +254,14 @@ export class SyncService {
    * open issue 1).
    */
   onEvent(event: SyncEvent): void {
+    if (event.type === "routes" || (event.type === "engine" && event.state === "running")) {
+      for (const listener of this.#routeListeners) listener("own");
+      return;
+    }
+    if (event.type === "changed" && !event.local && ROUTES_PATH.test(event.path)) {
+      for (const listener of this.#routeListeners) listener("peer");
+      return;
+    }
     if (event.type !== "changed" || event.local || !event.path.startsWith("knowledge/")) return;
     for (const service of this.#workspaces.values()) {
       if (folderId(service.id, "knowledge") !== event.folder) continue;

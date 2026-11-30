@@ -1,7 +1,14 @@
 // The setup routes (openspec gap-setup): rename and remove a workspace, edit a project, the bindings
 // of this device and the community switch. awd checks each request with these schemas and
 // generates contracts/openapi.yaml from them. The reply types are in views.ts.
-import { deviceSlug, entryName, permissionMode, projectSlug, sessionHost } from "@aw/schema";
+import {
+  deviceSlug,
+  entryName,
+  networkChoice,
+  permissionMode,
+  projectSlug,
+  sessionHost,
+} from "@aw/schema";
 import { z } from "zod";
 import type { AwClient } from "./index.ts";
 import { projectView, workspaceSummary } from "./schemas.ts";
@@ -13,7 +20,8 @@ import type {
   EditWorkspaceInput,
   MoveWorkspaceInput,
   SetWorkspaceFolderInput,
-  SyncSettingsView,
+  SyncNetworkInput,
+  SyncNetworkView,
   WorkspaceFolderReply,
   WorkspaceRemoveReply,
 } from "./views.ts";
@@ -94,9 +102,33 @@ export const editBindingsBody = z
   })
   .meta({ id: "EditBindingsInput" });
 
-export const syncSettingsBody = z.object({
-  community: z.boolean().describe('"Use community discovery and relay servers"'),
-});
+/** The Relay and Discovery choices of this device for a workspace (openspec sync-relay-discovery). */
+export const syncNetworkBody = z
+  .object({
+    relay: z
+      .object({
+        choice: networkChoice,
+        address: z
+          .string()
+          .optional()
+          .describe("Relay own: relay://<host>:<port>/?id=<relay id>, with no token"),
+        token: z
+          .string()
+          .optional()
+          .describe("Relay own: the token of the relay. Not set: keep the stored token"),
+      })
+      .optional(),
+    discovery: z
+      .object({
+        choice: networkChoice,
+        address: z
+          .string()
+          .optional()
+          .describe("Discovery own: https://<host>:<port>/?id=<server id>"),
+      })
+      .optional(),
+  })
+  .meta({ id: "SyncNetworkChoices" });
 
 // ---- Replies ------------------------------------------------------------------------------
 
@@ -219,14 +251,23 @@ export const bindingsView = z
   })
   .meta({ id: "Bindings" });
 
-export const syncSettingsView = z
+export const syncNetworkView = z
   .looseObject({
-    community: z.boolean(),
-    source: z.enum(["env", "config", "default"]),
-    text: z.string(),
+    workspace: z.string(),
+    relay: z.looseObject({
+      choice: networkChoice,
+      address: z.string().nullable(),
+      /** True when the keystore has the token of the own relay. The token is never in a reply. */
+      token_set: z.boolean(),
+    }),
+    discovery: z.looseObject({ choice: networkChoice, address: z.string().nullable() }),
+    /** AW_SYNC_COMMUNITY=off: this device uses no Syncthing server. */
+    env_override: z.boolean(),
+    /** The relay routes of this engine now for this workspace (routes.yaml), with no token. */
+    routes: z.array(z.looseObject({ kind: z.enum(["syncthing", "own"]), address: z.string() })),
     applied: z.enum(["now", "next_start"]).optional(),
   })
-  .meta({ id: "SyncSettings" });
+  .meta({ id: "SyncNetwork" });
 
 // ---- Client -------------------------------------------------------------------------------
 
@@ -311,10 +352,17 @@ export class SetupClient {
       bindingsView,
       { body },
     );
-  syncSettings = () =>
-    this.#client.request<SyncSettingsView>("GET", "/v1/sync/settings", syncSettingsView);
-  setSyncSettings = (community: boolean) =>
-    this.#client.request<SyncSettingsView>("PUT", "/v1/sync/settings", syncSettingsView, {
-      body: { community },
-    });
+  syncNetwork = (ws: string) =>
+    this.#client.request<SyncNetworkView>(
+      "GET",
+      `/v1/workspaces/${encode(ws)}/sync/network`,
+      syncNetworkView,
+    );
+  setSyncNetwork = (ws: string, body: SyncNetworkInput) =>
+    this.#client.request<SyncNetworkView>(
+      "PUT",
+      `/v1/workspaces/${encode(ws)}/sync/network`,
+      syncNetworkView,
+      { body },
+    );
 }

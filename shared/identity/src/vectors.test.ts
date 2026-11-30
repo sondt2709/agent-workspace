@@ -13,6 +13,7 @@ import {
   PairingCodeError,
   recipientOf,
   verifyRecord,
+  verifyRoutes,
   type PairingOffer,
   type PairingRequest,
 } from "./index.ts";
@@ -27,6 +28,7 @@ interface AgeFile {
 const vectors = JSON.parse(readFileSync(vectorsPath, "utf8")) as {
   master: { public: string };
   records: { name: string; raw: unknown; valid: boolean }[];
+  routes: { device_ed25519: string; files: { name: string; raw: unknown; valid: boolean }[] };
   pairing: {
     offer: PairingOffer;
     code: string;
@@ -54,6 +56,14 @@ describe("identity vectors", () => {
     expect(vectors.records.length).toBeGreaterThan(5);
     for (const record of vectors.records) {
       expect(verifyRecord(record.raw, master), record.name).toBe(record.valid);
+    }
+  });
+
+  it("verifies each routes file with the device key as the vectors say", () => {
+    const key = fromBase64(vectors.routes.device_ed25519);
+    expect(vectors.routes.files.length).toBeGreaterThan(3);
+    for (const file of vectors.routes.files) {
+      expect(verifyRoutes(file.raw, key), file.name).toBe(file.valid);
     }
   });
 

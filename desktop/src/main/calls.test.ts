@@ -487,14 +487,14 @@ describe("openWorkspaceFile", () => {
 describe("setup calls (gap-setup)", () => {
   it("sends each setup call to the setup client with its arguments", async () => {
     const editBindings = vi.fn(() => Promise.resolve({ device: "macbook-pro" }));
-    const setSyncSettings = vi.fn(() => Promise.resolve({ community: false }));
+    const setSyncNetwork = vi.fn(() => Promise.resolve({ workspace: "w1" }));
     const initWorkspace = vi.fn(() => Promise.resolve({ created: true }));
     const d = deps(
       {},
       {
         setup: {
           editBindings,
-          setSyncSettings,
+          setSyncNetwork,
           initWorkspace,
         } as unknown as Partial<SetupCallClient>,
       },
@@ -505,8 +505,21 @@ describe("setup calls (gap-setup)", () => {
       value: { device: "macbook-pro" },
     });
     expect(editBindings).toHaveBeenCalledWith("-", body);
-    await dispatchCall({ method: "setSyncSettings", args: { community: false } }, d);
-    expect(setSyncSettings).toHaveBeenCalledWith(false);
+    const network = {
+      relay: { choice: "own" as const, address: "relay://203.0.113.10:22067/?id=X" },
+    };
+    await dispatchCall({ method: "setSyncNetwork", args: { workspace: "w1", body: network } }, d);
+    expect(setSyncNetwork).toHaveBeenCalledWith("w1", network);
+    // A body key that the contract does not know never reaches awd.
+    const extra = await dispatchCall(
+      {
+        method: "setSyncNetwork",
+        args: { workspace: "w1", body: { relay: { choice: "own", secret: "x" } } },
+      },
+      d,
+    );
+    expect(extra).toMatchObject({ ok: false });
+    expect(setSyncNetwork).toHaveBeenCalledTimes(1);
     await dispatchCall({ method: "initWorkspace", args: {} }, d);
     expect(initWorkspace).toHaveBeenCalledWith({});
     await dispatchCall(

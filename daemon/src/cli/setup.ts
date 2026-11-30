@@ -1,13 +1,14 @@
 // The setup commands (openspec gap-setup): `aw workspace rename|edit|remove`, `aw project
-// edit|archive|unarchive|remove` (remove: openspec project-remove), `aw binding show|set|remove|slot|orca` and `aw sync community`. They
-// call the local API; awd does the work.
+// edit|archive|unarchive|remove` (remove: openspec project-remove), `aw binding show|set|remove|slot|orca`, `aw sync relay` and `aw sync discovery`
+// (openspec sync-relay-discovery). They call the local API; awd does the work.
 import type { AwClient } from "@aw/client";
 import { SetupClient, type ProjectRemovalView, type RemoveProjectReply } from "@aw/client/setup";
 import type {
   BindingsView,
   EditProjectInput,
   EditWorkspaceInput,
-  SyncSettingsView,
+  NetworkChoice,
+  SyncNetworkView,
 } from "@aw/client/views";
 import { Option, type Command } from "@commander-js/extra-typings";
 
@@ -22,6 +23,8 @@ export interface SetupCommandContext {
   refusedError: (message: string) => Error;
   /** Sets exit code 1 (a preview with no `--yes`). */
   failed: () => void;
+  /** Reads stdin (the relay token of `aw sync relay own`). */
+  readText: (path: string) => Promise<string>;
 }
 
 /** The text of the preview of `aw project remove` (openspec project-remove). */
@@ -87,15 +90,40 @@ export function formatBindings(b: BindingsView): string {
   return lines.join("\n");
 }
 
-/** The text of `aw sync community`. */
-export function formatCommunity(s: SyncSettingsView): string {
-  const state = s.community
-    ? "on: community discovery and relay servers"
-    : "off: LAN and Tailscale only";
-  const source =
-    s.source === "env" ? " (set by AW_SYNC_COMMUNITY)" : s.source === "default" ? " (default)" : "";
-  const applied = s.applied === "next_start" ? "\nThe sync engine gets it at its next start." : "";
-  return `Community servers: ${state}${source}\n${s.text}${applied}`;
+const RELAY_LABEL: Record<NetworkChoice, string> = {
+  none: "None: only devices on the same network sync",
+  syncthing: "Syncthing relays",
+  own: "Own relay",
+};
+const DISCOVERY_LABEL: Record<NetworkChoice, string> = {
+  none: "None: devices find each other only on the same network",
+  syncthing: "Syncthing discovery",
+  own: "Own discovery server",
+};
+
+/** The text of `aw sync relay` and `aw sync discovery`. It never has the relay token. */
+export function formatNetwork(s: SyncNetworkView): string {
+  const relay = `${RELAY_LABEL[s.relay.choice]}${s.relay.address ? ` ${s.relay.address}` : ""}`;
+  const token =
+    s.relay.choice === "own" ? (s.relay.token_set ? " (token stored)" : " (no token)") : "";
+  const discovery = `${DISCOVERY_LABEL[s.discovery.choice]}${s.discovery.address ? ` ${s.discovery.address}` : ""}`;
+  const lines = [`Relay: ${relay}${token}`, `Discovery: ${discovery}`];
+  if (s.relay.choice !== "none") {
+    lines.push(
+      s.routes.length > 0
+        ? `Routes: ${s.routes.map((r) => r.address).join(", ")}`
+        : "Routes: none yet (the engine does not listen on the relay yet)",
+    );
+  }
+  if (s.env_override) lines.push("AW_SYNC_COMMUNITY=off: this device uses no Syncthing server.");
+  if (s.applied === "next_start") lines.push("The sync engine gets it at its next start.");
+  return lines.join("\n");
+}
+
+/** A choice argument: none, syncthing or own. */
+function choiceOf(value: string, inputError: (message: string) => Error): NetworkChoice {
+  if (value === "none" || value === "syncthing" || value === "own") return value;
+  throw inputError(`Use none, syncthing or own, not ${value}`);
 }
 
 function onOff(value: string, what: string, error: (message: string) => Error): boolean {
@@ -357,22 +385,76 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
       print(reply, () => formatBindings(reply));
     });
 
-  // ---- sync community ----
+  // ---- sync relay and sync discovery (openspec sync-relay-discovery) ----
+  const refuseInSession = (command: string) => {
+    // A read is fine for an agent; a change is a command of a person.
+    if (ctx.inSession) {
+      throw ctx.refusedError(
+        `aw sync ${command} with a value is a command of a person, and this is an agent session (AW_SESSION is set). Ask the human with aw ask.`,
+      );
+    }
+  };
   find(program, "sync")
-    .command("community")
-    .description("Show or set 'Use community discovery and relay servers' (on or off)")
-    .argument("[on|off]", "on or off; leave it out to show the value")
-    .action(async (value) => {
-      // A read is fine for an agent; a change is a command of a person (gap-setup L8).
-      if (value !== undefined && ctx.inSession) {
-        throw ctx.refusedError(
-          "aw sync community on|off is a command of a person, and this is an agent session (AW_SESSION is set). Ask the human with aw ask.",
+    .command("relay")
+    .description(
+      "Show or set the relay of this device for a workspace: none, syncthing, or own <address> (the token comes from stdin)",
+    )
+    .argument("[choice]", "none, syncthing or own; leave it out to show the choice")
+    .argument("[address]", "for own: relay://<host>:<port>/?id=<relay id>, with no token")
+    .option("--keep-token", "for own: keep the stored token, read no stdin")
+    .action(async (value, address, options) => {
+      if (value === undefined) {
+        const reply = await setup.syncNetwork(wsName());
+        print(reply, () => formatNetwork(reply));
+        return;
+      }
+      refuseInSession("relay");
+      const choice = choiceOf(value, ctx.inputError);
+      if (choice !== "own" && address !== undefined) {
+        throw ctx.inputError("Only own takes an address");
+      }
+      if (choice === "own" && address === undefined) {
+        throw ctx.inputError(
+          "Give the address: aw sync relay own relay://<host>:<port>/?id=<relay id>",
         );
       }
-      const reply =
-        value === undefined
-          ? await setup.syncSettings()
-          : await setup.setSyncSettings(onOff(value, "[on|off]", ctx.inputError));
-      print(reply, () => formatCommunity(reply));
+      const token =
+        choice === "own" && !options.keepToken ? (await ctx.readText("-")).trim() : undefined;
+      const reply = await setup.setSyncNetwork(wsName(), {
+        relay: {
+          choice,
+          ...(address === undefined ? {} : { address }),
+          ...(token === undefined ? {} : { token }),
+        },
+      });
+      print(reply, () => formatNetwork(reply));
+    });
+  find(program, "sync")
+    .command("discovery")
+    .description(
+      "Show or set the discovery server of this device for a workspace: none, syncthing, or own <address>",
+    )
+    .argument("[choice]", "none, syncthing or own; leave it out to show the choice")
+    .argument("[address]", "for own: https://<host>:<port>/?id=<server id>")
+    .action(async (value, address) => {
+      if (value === undefined) {
+        const reply = await setup.syncNetwork(wsName());
+        print(reply, () => formatNetwork(reply));
+        return;
+      }
+      refuseInSession("discovery");
+      const choice = choiceOf(value, ctx.inputError);
+      if (choice !== "own" && address !== undefined) {
+        throw ctx.inputError("Only own takes an address");
+      }
+      if (choice === "own" && address === undefined) {
+        throw ctx.inputError(
+          "Give the address: aw sync discovery own https://<host>:<port>/?id=<server id>",
+        );
+      }
+      const reply = await setup.setSyncNetwork(wsName(), {
+        discovery: { choice, ...(address === undefined ? {} : { address }) },
+      });
+      print(reply, () => formatNetwork(reply));
     });
 }

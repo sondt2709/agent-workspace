@@ -1,17 +1,18 @@
 // TanStack Query hooks of the setup screens (openspec gap-setup): workspaces, project settings, the
-// bindings of this device and the community switch.
+// bindings of this device and the Relay and Discovery choices (openspec sync-relay-discovery).
 import { useQuery } from "@tanstack/react-query";
 import type {
   EditBindingsInput,
   EditProjectInput,
   EditWorkspaceInput,
+  SyncNetworkInput,
 } from "../../shared/channels.ts";
 import { call } from "./bridge.ts";
 import { keys, useWrite } from "./queries.ts";
 
 export const setupKeys = {
   bindings: (ws: string) => ["aw", "ws", ws, "bindings"] as const,
-  syncSettings: () => ["aw", "sync-settings"] as const,
+  syncNetwork: (ws: string) => ["aw", "ws", ws, "sync-network"] as const,
 };
 
 export const useBindings = (ws: string | undefined) =>
@@ -21,8 +22,13 @@ export const useBindings = (ws: string | undefined) =>
     enabled: !!ws,
   });
 
-export const useSyncSettings = () =>
-  useQuery({ queryKey: setupKeys.syncSettings(), queryFn: () => call("syncSettings", {}) });
+/** The Relay and Discovery choices of this device for the workspace. */
+export const useSyncNetwork = (ws: string | undefined) =>
+  useQuery({
+    queryKey: setupKeys.syncNetwork(ws ?? ""),
+    queryFn: () => call("syncNetwork", { workspace: ws! }),
+    enabled: !!ws,
+  });
 
 export const useInitWorkspace = () =>
   useWrite(
@@ -96,8 +102,8 @@ export const useEditBindings = (ws: string) =>
     () => [setupKeys.bindings(ws), keys.sessionHosts(ws)],
   );
 
-export const useSetCommunity = () =>
+export const useSetSyncNetwork = (ws: string) =>
   useWrite(
-    (community: boolean) => call("setSyncSettings", { community }),
-    () => [setupKeys.syncSettings(), keys.sync()],
+    (body: SyncNetworkInput) => call("setSyncNetwork", { workspace: ws, body }),
+    () => [setupKeys.syncNetwork(ws), keys.sync()],
   );

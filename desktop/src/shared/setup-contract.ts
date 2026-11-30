@@ -13,7 +13,20 @@ const name = z
   .max(128);
 const link = z.string().min(1).max(2000);
 const host = z.enum(["tmux", "orca"]);
-const none = z.object({}).strict();
+const choice = z.enum(["none", "syncthing", "own"]);
+const address = z.string().trim().min(1).max(2000);
+
+// The Relay and Discovery choices (openspec sync-relay-discovery). awd checks the address forms.
+// No token: awd keeps the stored token of the own relay.
+const syncNetworkBody = z
+  .object({
+    relay: z
+      .object({ choice, address: address.optional(), token: z.string().min(1).max(512).optional() })
+      .strict()
+      .optional(),
+    discovery: z.object({ choice, address: address.optional() }).strict().optional(),
+  })
+  .strict();
 
 const editProjectBody = z
   .object({
@@ -116,6 +129,6 @@ export const setupCalls = [
   call("removeProject", z.object({ ws: id, project: slug }).strict()),
   call("bindings", z.object({ ws: id }).strict()),
   call("editBindings", z.object({ ws: id, body: editBindingsBody }).strict()),
-  call("syncSettings", none),
-  call("setSyncSettings", z.object({ community: z.boolean() }).strict()),
+  call("syncNetwork", z.object({ workspace: id }).strict()),
+  call("setSyncNetwork", z.object({ workspace: id, body: syncNetworkBody }).strict()),
 ] as const;

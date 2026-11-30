@@ -12,6 +12,7 @@ import {
   type EngineConfigInput,
   type EngineIdentity,
 } from "./config.ts";
+import { EngineLog, redactTokens } from "./engine-log.ts";
 import { EngineRest } from "./rest.ts";
 
 /** The health check period. */
@@ -278,21 +279,13 @@ export class EngineSupervisor {
     this.#stderr = "";
     const child = execa(
       binary,
-      [
-        "serve",
-        `--home=${config.home}`,
-        "--no-browser",
-        "--no-upgrade",
-        "--no-restart",
-        `--log-file=${logFile}`,
-        "--log-max-size=10485760",
-        "--log-max-old-files=3",
-      ],
+      ["serve", `--home=${config.home}`, "--no-browser", "--no-upgrade", "--no-restart"],
       {
         env: { STNOUPGRADE: "1", STNODEFAULTFOLDER: "1" },
         extendEnv: true,
         stdin: "ignore",
-        stdout: "ignore",
+        // awd writes the engine log itself, with no relay token (engine-log.ts).
+        stdout: "pipe",
         stderr: "pipe",
         reject: false,
         cleanup: true,
@@ -300,9 +293,14 @@ export class EngineSupervisor {
       },
     );
     this.#child = child;
+    const log = new EngineLog(logFile);
+    child.stdout?.on("data", (chunk: Buffer) => log.write(chunk.toString("utf8")));
     child.stderr?.on("data", (chunk: Buffer) => {
-      this.#stderr = (this.#stderr + chunk.toString("utf8")).slice(-2000);
+      const text = chunk.toString("utf8");
+      log.write(text);
+      this.#stderr = (this.#stderr + redactTokens(text)).slice(-2000);
     });
+    void child.finally(() => log.flush());
     const pid = child.pid;
     if (pid === undefined) throw new Error(`The sync engine ${binary} did not start`);
     this.#pids = [pid];

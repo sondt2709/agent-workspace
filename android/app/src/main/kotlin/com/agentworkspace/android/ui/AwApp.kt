@@ -365,6 +365,8 @@ private fun Panes(
                             onMobileData = vm::setMobileDataAllowed,
                             keyReplaced = vm.keyReplaced,
                             onKeyReplacedRead = vm::dismissKeyReplaced,
+                            network = remember(snapshot.workspace, vm.networkSaves) { vm.network(snapshot.workspace) },
+                            onNetwork = { vm.saveNetwork(snapshot.workspace, it) },
                         )
                     }
                     // A task of the Tasks list: next to the list from medium width, with "Open as page"; on a

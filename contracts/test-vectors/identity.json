@@ -209,6 +209,96 @@
       "valid": false
     }
   ],
+  "routes": {
+    "device_ed25519": "45orV5bd8SowQR2Sf8AoVN7h08/lHfI73gyxAgw/38k=",
+    "files": [
+      {
+        "name": "own relay",
+        "raw": {
+          "kind": "device-routes",
+          "schema": 1,
+          "slug": "macbook-pro",
+          "seq": 2,
+          "relays": [
+            {
+              "kind": "own",
+              "address": "relay://203.0.113.10:22067/?id=AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH"
+            }
+          ],
+          "updated_at": "2026-11-29T12:00:00.000Z",
+          "signature": "e26YCyJKJojvtghfDTXTwXY2fKcyHkSaRg6ENlzKVEcfg2VF94ONu3p6Fu4rHkROpKhfv4YKqOFRoGOcgtc3CA=="
+        },
+        "valid": true
+      },
+      {
+        "name": "changed address",
+        "raw": {
+          "kind": "device-routes",
+          "schema": 1,
+          "slug": "macbook-pro",
+          "seq": 2,
+          "relays": [],
+          "updated_at": "2026-11-29T12:00:00.000Z",
+          "signature": "e26YCyJKJojvtghfDTXTwXY2fKcyHkSaRg6ENlzKVEcfg2VF94ONu3p6Fu4rHkROpKhfv4YKqOFRoGOcgtc3CA=="
+        },
+        "valid": false
+      },
+      {
+        "name": "changed seq",
+        "raw": {
+          "kind": "device-routes",
+          "schema": 1,
+          "slug": "macbook-pro",
+          "seq": 3,
+          "relays": [
+            {
+              "kind": "own",
+              "address": "relay://203.0.113.10:22067/?id=AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH"
+            }
+          ],
+          "updated_at": "2026-11-29T12:00:00.000Z",
+          "signature": "e26YCyJKJojvtghfDTXTwXY2fKcyHkSaRg6ENlzKVEcfg2VF94ONu3p6Fu4rHkROpKhfv4YKqOFRoGOcgtc3CA=="
+        },
+        "valid": false
+      },
+      {
+        "name": "signed by another device key",
+        "raw": {
+          "kind": "device-routes",
+          "schema": 1,
+          "slug": "macbook-pro",
+          "seq": 2,
+          "relays": [
+            {
+              "kind": "own",
+              "address": "relay://203.0.113.10:22067/?id=AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH"
+            }
+          ],
+          "updated_at": "2026-11-29T12:00:00.000Z",
+          "signature": "C9hXeWB2lqpDXhgVgUO+zxuovXl5w3KjYkgRcaQxzEOJ5vK0LBtX5zxT4kWeZciLQ6P7Blk8Rg2LYSDH0bQsCA=="
+        },
+        "valid": false
+      },
+      {
+        "name": "record signature domain",
+        "raw": {
+          "kind": "device-routes",
+          "schema": 1,
+          "slug": "macbook-pro",
+          "seq": 2,
+          "relays": [
+            {
+              "kind": "own",
+              "address": "relay://203.0.113.10:22067/?id=AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH"
+            }
+          ],
+          "updated_at": "2026-11-29T12:00:00.000Z",
+          "signature": "sxnGdL/nEDh0tQY+8H1ks01IAL/D/LnDm2gUyBpPU4SvSOqf/DWC2EO22A7YCDHdpnYOSWvblvdmwcW7tCSnAQ=="
+        },
+        "valid": false
+      }
+    ]
+  },
   "pairing": {
     "offer": {
       "v": 1,

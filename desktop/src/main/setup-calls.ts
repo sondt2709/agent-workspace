@@ -19,8 +19,8 @@ export type SetupCallClient = Pick<
   | "removeProject"
   | "bindings"
   | "editBindings"
-  | "syncSettings"
-  | "setSyncSettings"
+  | "syncNetwork"
+  | "setSyncNetwork"
 >;
 
 export type SetupCallRequest = Extract<CallRequest, { method: SetupCallMethod }>;
@@ -58,9 +58,9 @@ export function runSetupCall(request: SetupCallRequest, setup: SetupCallClient):
       return setup.bindings(request.args.ws);
     case "editBindings":
       return setup.editBindings(request.args.ws, request.args.body);
-    case "syncSettings":
-      return setup.syncSettings();
-    case "setSyncSettings":
-      return setup.setSyncSettings(request.args.community);
+    case "syncNetwork":
+      return setup.syncNetwork(request.args.workspace);
+    case "setSyncNetwork":
+      return setup.setSyncNetwork(request.args.workspace, request.args.body);
   }
 }

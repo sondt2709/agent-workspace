@@ -1,11 +1,10 @@
 // Component tests of the setup screens (openspec gap-setup): the first workspace, the workspace
-// menu, the project Settings page and the community switch.
+// menu and the project Settings page.
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
-import type { BindingsView, SyncSettingsView, WorkspaceSummary } from "../../../shared/channels.ts";
+import type { BindingsView, WorkspaceSummary } from "../../../shared/channels.ts";
 import { installBridge, makeTask, PROJECT, renderApp } from "../testing.tsx";
-import { CommunityCard } from "./CommunityCard.tsx";
 import { lines, parseSlots, ProjectSettingsPage } from "./ProjectSettings.tsx";
 import { FirstWorkspace, WorkspaceSwitcher } from "./WorkspaceMenu.tsx";
 import { DialogsProvider } from "./dialogs.tsx";
@@ -358,34 +357,5 @@ describe("ProjectSettingsPage", () => {
     expect(parseSlots("k3d")).toContain("not name=capacity");
     expect(parseSlots("k3d=0")).toContain("not name=capacity");
     expect(lines(" a \n\n b ")).toEqual(["a", "b"]);
-  });
-});
-
-describe("CommunityCard", () => {
-  const settings: SyncSettingsView = {
-    community: true,
-    source: "default",
-    text: "Across networks, your devices use community Syncthing discovery and relay servers.",
-  };
-
-  it("shows the disclosure text and turns the community servers off", async () => {
-    const call = installBridge({
-      syncSettings: () => settings,
-      setSyncSettings: () => ({ ...settings, community: false, applied: "now" }),
-    });
-    renderApp(<CommunityCard />, { url: "/settings" });
-    expect(await screen.findByText(settings.text)).toBeTruthy();
-    await userEvent.click(screen.getByLabelText("Use community discovery and relay servers"));
-    await waitFor(() => expect(argsOf(call, "setSyncSettings")).toEqual([{ community: false }]));
-  });
-
-  it("is read-only when AW_SYNC_COMMUNITY sets it", async () => {
-    installBridge({ syncSettings: () => ({ ...settings, community: false, source: "env" }) });
-    renderApp(<CommunityCard />, { url: "/settings" });
-    expect(await screen.findByText(/AW_SYNC_COMMUNITY sets this switch/)).toBeTruthy();
-    expect(
-      screen.getByLabelText<HTMLInputElement>("Use community discovery and relay servers").disabled,
-    ).toBe(true);
-    expect(screen.getByText(/LAN and Tailscale only/)).toBeTruthy();
   });
 });
