@@ -680,11 +680,12 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
     },
   });
 
-  // ---- workspace, project, binding and sync community setup (gap-setup) ----
+  // ---- workspace, project, binding, sync relay and discovery setup ----
   addSetupCommands(program, {
     client,
     wsName,
     print,
+    readText,
     inputError: (message) => new InputError(message),
     resolvePath: (path) => resolve(cwd, path),
     inSession: settings.sessions.session !== null,

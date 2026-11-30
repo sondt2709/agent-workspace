@@ -629,9 +629,7 @@ export function CardDialog(props: {
             </Stack>
           </Stack>
           <Stack spacing={3} sx={{ px: 4, py: 3, overflowY: "auto" }}>
-            {card.summary && (
-              <Typography sx={{ color: "aw.text2", maxWidth: "68ch" }}>{card.summary}</Typography>
-            )}
+            {card.summary && <Typography sx={{ color: "aw.text2" }}>{card.summary}</Typography>}
             {card.category === "action" && (
               <TaskBox key={`task-${card.card}`} ws={ws} card={card} />
             )}
@@ -665,7 +663,7 @@ export function CardDialog(props: {
                     </Typography>
                   )}
                   {/* The words of the source as Markdown, like Mattermost shows them. */}
-                  <Box sx={{ color: "aw.text2", maxWidth: "68ch" }}>
+                  <Box sx={{ color: "aw.text2" }}>
                     <MarkdownText text={m.text} breaks />
                   </Box>
                 </Stack>

@@ -11,6 +11,7 @@ import type { Logger } from "../log.ts";
 import type { CredentialService } from "./credentials.ts";
 import { invalid, notFound, ServiceError } from "./errors.ts";
 import { newestRecords, type IdentityService } from "./identity.ts";
+import type { NetworkService } from "./network.ts";
 import { isRevoked, revokedIdentities } from "./revoked.ts";
 import type { SyncService } from "./sync.ts";
 import type { WorkspaceService } from "./workspace.ts";
@@ -60,6 +61,8 @@ export interface DeviceServiceDeps {
   workspaces: () => WorkspaceService[];
   /** Saves the name and the role of this device (`config.yaml`). */
   setDevice: (device: { slug: string; name: string; role: DeviceRole }) => Promise<void>;
+  /** The relay routes of the peers (openspec sync-relay-discovery). */
+  network?: () => NetworkService;
 }
 
 interface RecordCore {
@@ -190,40 +193,66 @@ export class DeviceService {
    * compared by `seq`. The peer rule and the revoke read the same sets (revoke-device review low 1).
    */
   async #recordSets(): Promise<DeviceDocument[][]> {
-    const perWorkspace: DeviceDocument[][] = [];
+    return (await this.#recordSetsWithService()).map((set) => set.records);
+  }
+
+  /** The record sets with the workspace service of an open workspace (null for a join). */
+  async #recordSetsWithService(): Promise<
+    { service: WorkspaceService | null; records: DeviceDocument[] }[]
+  > {
+    const sets: { service: WorkspaceService | null; records: DeviceDocument[] }[] = [];
     const open = new Set<string>();
     for (const service of this.#d.workspaces()) {
       if (!service.ready) continue;
       open.add(service.id);
-      perWorkspace.push(await this.recordsOf(service));
+      sets.push({ service, records: await this.recordsOf(service) });
     }
     for (const ws of this.#extra) {
-      if (!open.has(ws)) perWorkspace.push(newestRecords(await this.#d.identity.cachedRecords(ws)));
+      if (!open.has(ws)) {
+        sets.push({
+          service: null,
+          records: newestRecords(await this.#d.identity.cachedRecords(ws)),
+        });
+      }
     }
-    return perWorkspace;
+    return sets;
   }
 
   async #refreshPeersNow(): Promise<void> {
     const { identity } = this.#d;
     if (identity.masterPublic === null) return;
     const me = this.#d.device();
-    const perWorkspace = await this.#recordSets();
+    const sets = await this.#recordSetsWithService();
+    const perWorkspace = sets.map((set) => set.records);
     // A device that one workspace revoked is no peer: its device key and its engine id are out.
     // Exception: a device that a revoke of this awd still delivers its record to (at most
     // REVOKE_DELIVERY_MS).
     const revoked = revokedIdentities(perWorkspace.flat());
     const ownKey = identity.device.ed25519;
     const bySyncId = new Map<string, PeerRecord>();
-    for (const r of perWorkspace.flat()) {
-      if (r.slug === me.slug || r.keys.ed25519 === ownKey) continue;
-      if (isRevoked(r, revoked) && !this.#delivering.has(r.sync_device_id)) continue;
-      if (bySyncId.has(r.sync_device_id)) continue;
-      bySyncId.set(r.sync_device_id, {
-        device: r.slug,
-        sync_id: r.sync_device_id,
-        role: r.role,
-        addresses: [...r.addresses, "dynamic"],
-      });
+    const network = this.#d.network?.();
+    for (const { service, records } of sets) {
+      for (const r of records) {
+        if (r.slug === me.slug || r.keys.ed25519 === ownKey) continue;
+        if (isRevoked(r, revoked) && !this.#delivering.has(r.sync_device_id)) continue;
+        // The record addresses, dynamic and the allowed relay routes (openspec sync-relay-discovery).
+        const addresses =
+          service && network
+            ? await network.peerAddresses(service, r)
+            : [...new Set([...r.addresses, "dynamic"])];
+        const kept = bySyncId.get(r.sync_device_id);
+        if (kept) {
+          // A peer of 2 workspaces gets the addresses of both.
+          kept.addresses = [...new Set([...kept.addresses, ...addresses])];
+          continue;
+        }
+        bySyncId.set(r.sync_device_id, {
+          device: r.slug,
+          sync_id: r.sync_device_id,
+          role: r.role,
+          addresses,
+        });
+      }
     }
     const peers = [...bySyncId.values()].sort((a, b) => (a.device < b.device ? -1 : 1));
     await this.#d.sync().setPeers(peers);

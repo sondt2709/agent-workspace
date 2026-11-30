@@ -117,6 +117,12 @@ const rules: Rule[] = [
     info: (m) => ({ writer: device(m.d!), format: file }),
   },
   {
+    // The relay routes of a computer, signed with its device key (openspec sync-relay-discovery).
+    name: "device-routes",
+    pattern: new RegExp(`^tasks/devices/(?<d>${SLUG})/routes\\.yaml$`),
+    info: (m) => ({ writer: device(m.d!), format: file }),
+  },
+  {
     name: "device-heartbeat",
     pattern: new RegExp(`^tasks/devices/(?<d>${SLUG})/heartbeat/\\d{4}-\\d{2}-\\d{2}\\.jsonl$`),
     info: (m) => ({ writer: device(m.d!), format: log(m.d!, "heartbeat") }),

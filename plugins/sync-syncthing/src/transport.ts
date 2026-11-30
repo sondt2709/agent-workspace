@@ -17,6 +17,14 @@ import { dirname, join, relative, sep } from "node:path";
 import PQueue from "p-queue";
 import { sha256Hex, WriteJournal } from "./journal.ts";
 import {
+  networkOptions,
+  relayRoute,
+  SYNCTHING_RELAY_POOL,
+  type NetworkOptions,
+  type RelayRoute,
+  type WorkspaceNetwork,
+} from "./network.ts";
+import {
   isElected,
   PeerInputError,
   peerRecordSchema,
@@ -46,19 +54,6 @@ export const VERSIONS_KEEP = 10;
 /** The ignore pattern of each folder on each device (docs/phase-1.md 6.2). */
 export const DEFAULT_IGNORES = ["*.aw-tmp"];
 
-/**
- * The engine options of the switch "Use community discovery and relay servers" (decision D18).
- * Local discovery stays on in both cases.
- */
-export function communityOptions(on: boolean): Record<string, boolean> {
-  return {
-    localAnnounceEnabled: true,
-    globalAnnounceEnabled: on,
-    relaysEnabled: on,
-    announceLANAddresses: on,
-  };
-}
-
 /** The engine folder id of a workspace folder (docs/phase-1.md 3.1). */
 export function folderId(workspace: string, kind: SyncFolderKind): string {
   return `aw-${workspace}-${kind}`;
@@ -80,8 +75,13 @@ export interface SyncthingTransportOptions {
   device: { slug: string; role: SyncDeviceRole };
   /** The listen address, for example `tcp://0.0.0.0:22300`. */
   listen: string;
-  /** "Use community discovery and relay servers" (decision D18). */
-  community: boolean;
+  /**
+   * The Relay and Discovery choices of each workspace of this device (openspec
+   * sync-relay-discovery). awd changes them with `setNetwork()`. Default: no choice.
+   */
+  networks?: WorkspaceNetwork[];
+  /** `AW_SYNC_COMMUNITY=off`: no Syncthing server on this device. */
+  noCommunity?: boolean;
   clock: Clock;
   log: SyncLogger;
   /** The files layer of a workspace, for the conflict resolver. */
@@ -130,14 +130,14 @@ export class SyncthingTransport implements SyncTransport {
   #pairing = new Map<string, number>();
   #connected = new Set<string>();
   #paused = false;
-  #community: boolean;
+  #networks: WorkspaceNetwork[];
   #stopped = true;
   #pumps: Promise<void>[] = [];
 
   constructor(options: SyncthingTransportOptions) {
     this.#o = options;
     this.#device = { ...options.device };
-    this.#community = options.community;
+    this.#networks = [...(options.networks ?? [])];
     this.#journal = new WriteJournal(join(options.home, "journal"), () => options.clock.now());
     this.#supervisor = new EngineSupervisor({
       binary: options.binary,
@@ -176,40 +176,85 @@ export class SyncthingTransport implements SyncTransport {
     return this.#paused;
   }
 
-  /** "Use community discovery and relay servers" now. */
-  get community(): boolean {
-    return this.#community;
+  /** The engine options of the Relay and Discovery choices now. */
+  get networkOptions(): NetworkOptions {
+    return networkOptions({
+      listen: this.#o.listen,
+      networks: this.#networks,
+      noCommunity: this.#o.noCommunity ?? false,
+    });
   }
 
   /**
-   * Changes the community switch (gap-setup). A running engine gets the options through its REST
-   * API at once; else the next engine start applies them. Returns true when the engine has them now.
+   * Changes the Relay and Discovery choices (openspec sync-relay-discovery). A running engine gets
+   * the options through its REST API at once; else the next engine start applies them. Returns true
+   * when the engine has them now. No log line has a relay token.
    */
-  async setCommunity(on: boolean): Promise<boolean> {
-    this.#community = on;
+  async setNetwork(networks: WorkspaceNetwork[]): Promise<boolean> {
+    this.#networks = [...networks];
     const rest = this.#supervisor.restOrNull;
     if (!rest) return false;
+    const log = {
+      relays: this.#networks.map((n) => n.relay.choice),
+      discovery: this.#networks.map((n) => n.discovery.choice),
+    };
     try {
-      await rest.patchOptions(communityOptions(on));
+      await this.#patchChanged(rest, { ...this.networkOptions });
       // The options apply at once in the pinned engine; when it asks for a restart, the value
       // applies at the next engine start (gap-setup open issue 2).
       if (await rest.restartRequired()) {
         this.#o.log.warn(
-          { community: on },
-          "The engine applies the community switch at its next start",
+          log,
+          "The engine applies the relay and discovery choices at its next start",
         );
         return false;
       }
-    } catch (error) {
-      // config.yaml has the value: the next engine start applies it (gap-setup L5).
-      this.#o.log.warn(
-        { err: error, community: on },
-        "The engine did not take the community switch now",
-      );
+    } catch {
+      // The error can hold the listen addresses with a token: log no error text.
+      this.#o.log.warn(log, "The engine did not take the relay and discovery choices now");
       return false;
     }
-    this.#o.log.info({ community: on }, "Community discovery and relays changed");
+    this.#o.log.info(log, "Relay and discovery choices changed");
+    void this.#o.clock.sleep(5000).then(() => this.#emit({ type: "routes", at: this.#now() }));
     return true;
+  }
+
+  /** Sends each option that differs from the engine config. */
+  async #patchChanged(rest: EngineRest, wanted: Record<string, unknown>): Promise<void> {
+    const options = await rest.options();
+    const patch = Object.fromEntries(
+      Object.entries(wanted).filter(
+        ([key, value]) => JSON.stringify(options[key]) !== JSON.stringify(value),
+      ),
+    );
+    if (Object.keys(patch).length > 0) await rest.patchOptions(patch);
+  }
+
+  /**
+   * The relay routes of this engine now: each joined relay of a relay listener, with only its id
+   * (no token). A listener of the Syncthing pool gives routes of kind `syncthing`, an own relay
+   * listener routes of kind `own`.
+   */
+  async relayRoutes(): Promise<RelayRoute[]> {
+    const rest = this.#supervisor.restOrNull;
+    if (!rest) return [];
+    const listeners = await rest.listeners();
+    const routes: RelayRoute[] = [];
+    for (const [listen, status] of Object.entries(listeners)) {
+      const kind =
+        listen === SYNCTHING_RELAY_POOL
+          ? "syncthing"
+          : listen.startsWith("relay://")
+            ? "own"
+            : null;
+      if (!kind || status.error) continue;
+      for (const address of status.wanAddresses ?? []) {
+        const route = relayRoute(address);
+        if (route && !routes.some((r) => r.address === route))
+          routes.push({ kind, address: route });
+      }
+    }
+    return routes;
   }
 
   get journal(): WriteJournal {
@@ -249,19 +294,10 @@ export class SyncthingTransport implements SyncTransport {
 
   /** Applies the options, the devices and the folders after each engine start. */
   async #onEngineStart(rest: EngineRest): Promise<void> {
-    const options = await rest.options();
-    const wanted: Record<string, unknown> = {
-      ...communityOptions(this.#community),
-      natEnabled: false,
+    await this.#patchChanged(rest, {
+      ...this.networkOptions,
       reconnectionIntervalS: this.#pairing.size > 0 ? PAIRING_RECONNECT_S : NORMAL_RECONNECT_S,
-      listenAddresses: [this.#o.listen],
-    };
-    const patch = Object.fromEntries(
-      Object.entries(wanted).filter(
-        ([key, value]) => JSON.stringify(options[key]) !== JSON.stringify(value),
-      ),
-    );
-    if (Object.keys(patch).length > 0) await rest.patchOptions(patch);
+    });
     const me = this.#supervisor.deviceId!;
     const devices = await rest.devices();
     const self = devices.find((d) => d.deviceID === me);
@@ -599,7 +635,7 @@ export class SyncthingTransport implements SyncTransport {
       await rest.putDevice({
         deviceID: syncId,
         name,
-        addresses: addresses.length > 0 ? addresses : ["dynamic"],
+        addresses: [...new Set([...addresses, "dynamic"])],
         compression: "metadata",
         introducer: false,
         autoAcceptFolders: false,
@@ -996,6 +1032,9 @@ export class SyncthingTransport implements SyncTransport {
         }
         break;
       }
+      case "ListenAddressesChanged":
+        this.#emit({ type: "routes", at });
+        break;
       case "StateChanged":
         this.#emit({
           type: "folder",

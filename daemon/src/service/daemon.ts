@@ -25,6 +25,7 @@ import { CredentialService } from "./credentials.ts";
 import { DeviceService } from "./devices.ts";
 import { invalid, notFound, ServiceError } from "./errors.ts";
 import { IdentityService } from "./identity.ts";
+import { NetworkService } from "./network.ts";
 import { PairingService } from "./pairing.ts";
 import { readBindings } from "./setup.ts";
 import { SyncService } from "./sync.ts";
@@ -153,6 +154,7 @@ export class Daemon {
   #identity: IdentityService | null = null;
   #credentials: CredentialService | null = null;
   #devices: DeviceService | null = null;
+  #network: NetworkService | null = null;
   #pairing: PairingService | null = null;
   /** The engine start: awd does not wait for it (the engine state never changes the readiness). */
   #syncStart: Promise<void> | null = null;
@@ -302,6 +304,19 @@ export class Daemon {
       device,
       workspaces: open,
       setDevice: (next) => this.#setDevice(next),
+      network: () => this.network,
+    });
+    this.#network = new NetworkService({
+      identity,
+      sync: () => this.sync,
+      clock: this.clock,
+      log: this.log.child({ module: "network" }),
+      noCommunity: this.settings.sync.noCommunity,
+      config: () => this.config,
+      saveConfig: (config) => saveConfig(this.settings, config),
+      device,
+      workspaces: open,
+      refreshPeers: () => devices.refreshPeers(),
     });
     this.#pairing = new PairingService({
       identity,
@@ -389,8 +404,9 @@ export class Daemon {
       log: this.log,
       clock: this.clock,
       device: { slug: this.#config.device.slug, role: this.#config.device.role },
-      community: this.communitySetting().community,
     });
+    // The Relay and Discovery choices before the first engine start (openspec sync-relay-discovery).
+    await this.#sync.setNetwork(await this.network.networks());
     await this.#recoverMoves();
     for (const entry of this.#config.workspaces) await this.#open(entry);
     // After the open: the engine shares only folders of open workspaces. awd does not wait for
@@ -404,6 +420,7 @@ export class Daemon {
       // The own records need the engine device id.
       .then(() => this.#devices?.reconcile());
     this.#devices?.loop();
+    this.#network?.loop();
     this.inbox.start();
     this.#started = true;
     if (this.#heartbeat) void this.#heartbeatLoop();
@@ -690,6 +707,7 @@ export class Daemon {
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#devices?.stop();
+    this.#network?.stop();
     await this.#pairing?.stop().catch((error: unknown) => {
       this.log.error({ err: error }, "The pairing stop failed");
     });
@@ -1187,31 +1205,10 @@ export class Daemon {
     });
   }
 
-  /**
-   * "Use community discovery and relay servers" (gap-setup, decision D18): `AW_SYNC_COMMUNITY`
-   * when it is set, else `sync.community` of `config.yaml`, else on.
-   */
-  communitySetting(): { community: boolean; source: "env" | "config" | "default" } {
-    const sync = this.settings.sync;
-    if (sync.communityFromEnv) return { community: sync.community, source: "env" };
-    const saved = this.config.sync?.community;
-    if (saved !== undefined) return { community: saved, source: "config" };
-    return { community: true, source: "default" };
-  }
-
-  /** Saves the community switch in `config.yaml` and gives it to the engine. */
-  async setCommunity(on: boolean): Promise<"now" | "next_start"> {
-    if (this.settings.sync.communityFromEnv) {
-      throw new ServiceError(
-        "conflict",
-        "AW_SYNC_COMMUNITY sets the community switch on this device. Remove the variable from the awd environment to use the switch.",
-        { setting: "AW_SYNC_COMMUNITY" },
-      );
-    }
-    const config = this.config;
-    config.sync = { ...config.sync, community: on };
-    await saveConfig(this.settings, config);
-    return this.sync.setCommunity(on);
+  /** The Relay and Discovery choices of this device (openspec sync-relay-discovery). */
+  get network(): NetworkService {
+    if (!this.#network) throw new ServiceError("not_ready", "awd is starting");
+    return this.#network;
   }
 
   status() {

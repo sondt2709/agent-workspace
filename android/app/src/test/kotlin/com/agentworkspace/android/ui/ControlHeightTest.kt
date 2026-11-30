@@ -5,10 +5,13 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.control.SessionCard
+import com.agentworkspace.engine.NetworkChoice
+import com.agentworkspace.engine.WorkspaceNetwork
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -119,6 +122,37 @@ class ControlHeightTest {
         val top = send.getUnclippedBoundsInRoot().top
         assertEquals(top, attach.getUnclippedBoundsInRoot().top)
         assertEquals(top, field.getUnclippedBoundsInRoot().top)
+    }
+
+    /** The "Change" buttons of the Relay and Discovery rows (openspec sync-relay-discovery). */
+    @Test
+    fun theChangeButtonsOfTheNetworkRowsAre36Dp() {
+        compose.setContent { AwTheme { NetworkRows(WorkspaceNetwork(), onSave = {}) } }
+        val buttons = compose.onAllNodesWithText("Change")
+        assertEquals(2, buttons.fetchSemanticsNodes().size)
+        for (index in 0..1) buttons[index].assertHeightIsEqualTo(36.dp)
+    }
+
+    /** The Address field of the Discovery dialog is 36 dp (its body: no text field in a Robolectric dialog). */
+    @Test
+    fun theAddressFieldOfTheDiscoveryDialogIs36Dp() {
+        compose.setContent {
+            AwTheme {
+                NetworkDialogBody {
+                    DiscoveryChoices(NetworkChoice.OWN, {}, "https://203.0.113.10:8443/", {}, null)
+                }
+            }
+        }
+        compose.onNodeWithText("https://203.0.113.10:8443/").assertHeightIsEqualTo(36.dp)
+    }
+
+    /** "Cancel" and "Save" of the Relay dialog have one height. */
+    @Test
+    fun theButtonsOfTheRelayDialogAre36Dp() {
+        compose.setContent { AwTheme { RelayDialog(WorkspaceNetwork(), onClose = {}, onSave = {}) } }
+        for (label in listOf("Cancel", "Save")) {
+            compose.onNodeWithText(label).assertHeightIsEqualTo(36.dp)
+        }
     }
 
     @Test

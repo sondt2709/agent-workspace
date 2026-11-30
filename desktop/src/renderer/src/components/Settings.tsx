@@ -41,7 +41,6 @@ import {
   useWorkspaces,
 } from "../queries.ts";
 import { Empty, LoadingRows, PageHeader, PropertyRow, Section } from "./common.tsx";
-import { CommunityCard } from "./CommunityCard.tsx";
 import { ChangeFolderDialog } from "./FolderMissing.tsx";
 import { NewProjectsCard } from "./NewProjectsCard.tsx";
 import { RecoveryPhraseDialog, usePhraseScreenOpen } from "./Pairing.tsx";
@@ -281,7 +280,6 @@ export function SettingsPage() {
             </Section>
           )}
           {data && <Section title="Notifications" description={notificationText(data)} />}
-          <CommunityCard />
           <WorkspaceFolders />
           <Section
             title="Setup check"

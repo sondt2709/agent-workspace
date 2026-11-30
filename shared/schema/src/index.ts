@@ -8,4 +8,5 @@ export * from "./hlc.ts";
 export * from "./ids.ts";
 export * from "./inbox.ts";
 export * from "./legacy.ts";
+export * from "./network.ts";
 export * from "./registry.ts";

@@ -3,6 +3,8 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readConfigText } from "./config.ts";
+import { EngineRest } from "./rest.ts";
 import { ensureTestEngine, testNode, waitFor, type TestNode } from "./testing.ts";
 
 const WS = "0193a7c2-5b1e-7c3a-9f20-6d1e2a4b8c02";
@@ -54,6 +56,11 @@ describe("pairing through the engine", () => {
     await b.transport.addPairingDevice(a.transport.syncId!, "pairing", [
       `tcp://127.0.0.1:${a.port}`,
     ]);
+    // A pairing device gets its pairing addresses and dynamic (openspec sync-relay-discovery).
+    const config = readConfigText(await readFile(join(b.home, "sync", "config.xml"), "utf8"));
+    const restB = new EngineRest({ socket: config.socket!, apiKey: config.apiKey! });
+    const pairingDevice = (await restB.devices()).find((d) => d.deviceID === a.transport.syncId);
+    expect(pairingDevice?.addresses).toEqual([`tcp://127.0.0.1:${a.port}`, "dynamic"]);
     await b.transport.addPairingFolder(PAIR, pathB, a.transport.syncId!);
     expect(await b.transport.reconnectInterval()).toBe(5);
 

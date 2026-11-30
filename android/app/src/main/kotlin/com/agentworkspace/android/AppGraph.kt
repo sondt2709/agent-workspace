@@ -15,14 +15,17 @@ import com.agentworkspace.control.AttachmentWriter
 import com.agentworkspace.control.ControllerPairing
 import com.agentworkspace.control.CredentialOutbox
 import com.agentworkspace.control.MobileDataSetting
+import com.agentworkspace.control.NetworkChoiceStore
 import com.agentworkspace.control.PairingState
 import com.agentworkspace.control.PhoneActions
 import com.agentworkspace.control.PhoneIdentityStore
 import com.agentworkspace.control.PhonePairing
 import com.agentworkspace.control.ProposalTextSetting
 import com.agentworkspace.control.RecordPeers
+import com.agentworkspace.control.RelayRouteReader
 import com.agentworkspace.control.SealedOutboxCleanup
 import com.agentworkspace.control.WorkspaceModel
+import com.agentworkspace.control.WorkspaceRecords
 import com.agentworkspace.control.WorkspaceSelectionStore
 import com.agentworkspace.control.WorkspaceSwitcher
 import com.agentworkspace.engine.EnginePaths
@@ -30,6 +33,7 @@ import com.agentworkspace.engine.EnginePlatform
 import com.agentworkspace.engine.EngineSettings
 import com.agentworkspace.engine.LocalSocketConnector
 import com.agentworkspace.engine.ProcessEngineLauncher
+import com.agentworkspace.engine.SetupSettings
 import com.agentworkspace.engine.StaleEngines
 import com.agentworkspace.engine.SyncEngineController
 import com.agentworkspace.identity.DeviceKeyStore
@@ -103,7 +107,13 @@ class AppGraph(
      */
     private val workspaces = ConcurrentHashMap<String, WorkspaceGraph>()
 
-    val engine =
+    /** The Relay and Discovery choices of this phone, one file per workspace (openspec sync-relay-discovery). */
+    val networkChoices = NetworkChoiceStore(app.filesDir.toPath().resolve("sync-network"))
+
+    /** The signed relay routes of the peers (`tasks/devices/<slug>/routes.yaml`). */
+    private val routes = RelayRouteReader()
+
+    val engine: SyncEngineController =
         SyncEngineController(
             platform =
                 EnginePlatform(
@@ -122,6 +132,7 @@ class AppGraph(
                 ),
             scope = scope,
             engineSettings = { EngineSettings(name = deviceSlug()) },
+            setupSettings = { SetupSettings(networkChoices.all(engine.workspaces())) },
             artifactRequests = { workspace -> artifactRequests.read(workspace) },
         )
 
@@ -184,16 +195,32 @@ class AppGraph(
      */
     suspend fun updatePeers() {
         if (identity.identity() == null) return
-        val records =
+        val list =
             engine.workspaces().map { ws ->
-                index(ws)
-                    .documents()
-                    .filter { it.kind == "device" }
-                    .map { it.value }
-                    .ifEmpty { identity.records(ws) }
+                val records =
+                    index(ws)
+                        .documents()
+                        .filter { it.kind == "device" }
+                        .map { it.value }
+                        .ifEmpty { identity.records(ws) }
+                // The relay routes of each peer that the Relay choice of this workspace allows.
+                WorkspaceRecords(
+                    records,
+                    networkChoices.read(ws),
+                    routes.read(ws, NioWorkspaceFiles(paths.workspace(ws)), records),
+                )
             }
-        val peers = RecordPeers.plan(records, deviceSlug()) ?: return
+        val peers = RecordPeers.plan(list, deviceSlug()) ?: return
         runCatching { engine.setPeers(peers) }.onFailure { log.w(it) { "The peers of the records were not set" } }
+    }
+
+    /**
+     * A saved Relay or Discovery choice: the running engine gets the new options at once, and the
+     * peers get the relay routes that the new choice allows.
+     */
+    suspend fun applyNetwork() {
+        engine.applyOptions()
+        updatePeers()
     }
 
     /** The graph of a workspace of this phone (a folder of `<files>/aw/`). */

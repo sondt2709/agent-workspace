@@ -1,18 +1,13 @@
 // The setup of a workspace without a hand edit of a YAML file (openspec gap-setup): rename a
-// workspace, edit or archive a project, the bindings of this device and the community switch. The
+// workspace, edit or archive a project, the bindings of this device. The
 // local API and the CLI call only these functions. Each write is a read-modify-write in the write
 // queue of the workspace (WorkspaceService.write), so it never runs at the same time as another
 // write of the workspace.
 import type { BindingsDocument, ProjectDocument, WorkspaceDocument } from "@aw/schema";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, normalize, relative, sep } from "node:path";
-import type { Daemon } from "./daemon.ts";
 import { invalid, notFound, ServiceError } from "./errors.ts";
 import type { WorkspaceService } from "./workspace.ts";
-
-/** The disclosure text of prd SYN-06 (decision D18), the same on each screen. */
-export const COMMUNITY_TEXT =
-  "Across networks, your devices use community Syncthing discovery and relay servers. They see your IP address, your device ids and the traffic volume, not your data. Turn them off to use LAN and Tailscale only.";
 
 export interface EditProjectFields {
   name?: string | undefined;
@@ -298,15 +293,4 @@ export async function editBindings(service: WorkspaceService, fields: EditBindin
     await files.writeDocument(path, next);
   }, path);
   return readBindings(service);
-}
-
-/** The community switch with its source and the disclosure text. */
-export function syncSettings(daemon: Daemon) {
-  return { ...daemon.communitySetting(), text: COMMUNITY_TEXT };
-}
-
-/** Saves the community switch and applies it to the engine. */
-export async function setSyncSettings(daemon: Daemon, community: boolean) {
-  const applied = await daemon.setCommunity(community);
-  return { ...syncSettings(daemon), applied };
 }

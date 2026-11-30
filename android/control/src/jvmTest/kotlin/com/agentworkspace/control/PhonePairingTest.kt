@@ -576,6 +576,10 @@ class PhonePairingTest {
         val peers = RecordPeers.of(listOf(mine, mac, bad, noAddress), "pixel-9")
         assertEquals(listOf("macbook-pro", "ubuntu-01"), peers.map { it.device })
         assertEquals(listOf("dynamic"), peers.last().addresses)
+        // A record with addresses gets dynamic too (openspec sync-relay-discovery).
+        val recordAddresses = (mac["addresses"] as JsonArray).map { (it as JsonPrimitive).content }
+        assertTrue(recordAddresses.isNotEmpty())
+        assertEquals(recordAddresses + "dynamic", peers.first().addresses)
         assertNull(RecordPeers.plan(listOf(emptyList(), emptyList()), "pixel-9"))
         assertEquals(emptyList(), RecordPeers.plan(listOf(listOf(mine)), "pixel-9"))
     }

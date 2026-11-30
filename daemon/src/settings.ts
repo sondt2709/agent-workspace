@@ -86,12 +86,10 @@ export interface SyncSettings {
   /** The listen address of the engine: `AW_SYNC_LISTEN`, default `tcp://0.0.0.0:22300`. */
   listen: string;
   /**
-   * "Use community discovery and relay servers": `AW_SYNC_COMMUNITY` `on` (default) or `off`. When
-   * the variable is not set, `sync.community` of `config.yaml` wins (gap-setup).
+   * `AW_SYNC_COMMUNITY=off`: this device uses no Syncthing server, whatever the Relay and Discovery
+   * choices say. Own servers stay (openspec sync-relay-discovery). `on` or not set: false.
    */
-  community: boolean;
-  /** True when `AW_SYNC_COMMUNITY` is set: then the switch of the apps is read-only. */
-  communityFromEnv: boolean;
+  noCommunity: boolean;
   /**
    * `AW_SYNC_TEST_PEERS` `on` or `off` (default): allow `POST /v1/sync/peers` (`aw sync peer add`),
    * which shares each folder, `secure` too, with a device id that has no signed device record.
@@ -109,8 +107,7 @@ function syncSettings(env: Environment, home: string): SyncSettings {
   if (!/^tcp[46]?:\/\/\S+:\d+$/.test(listen)) {
     throw new Error(`AW_SYNC_LISTEN must be tcp://<address>:<port>, not ${listen}`);
   }
-  const communityFromEnv = (env.AW_SYNC_COMMUNITY ?? "") !== "";
-  const community = (communityFromEnv ? env.AW_SYNC_COMMUNITY! : "on").toLowerCase();
+  const community = (env.AW_SYNC_COMMUNITY || "on").toLowerCase();
   if (community !== "on" && community !== "off") {
     throw new Error(`AW_SYNC_COMMUNITY must be one of on, off, not ${community}`);
   }
@@ -122,8 +119,7 @@ function syncSettings(env: Environment, home: string): SyncSettings {
     engine: engine.length > 0 ? resolve(engine) : join(home, "engine", "syncthing"),
     engineFromEnv: engine.length > 0,
     listen,
-    community: community === "on",
-    communityFromEnv,
+    noCommunity: community === "off",
     testPeers: testPeers === "on",
   };
 }

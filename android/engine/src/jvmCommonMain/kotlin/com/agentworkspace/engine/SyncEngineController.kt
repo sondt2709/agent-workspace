@@ -218,6 +218,16 @@ class SyncEngineController(
     }
 
     /**
+     * Sends the engine options of a changed Relay or Discovery choice to the running engine at once
+     * (openspec sync-relay-discovery); true when it sent a change. With no running engine, the config
+     * step of the next start sends them.
+     */
+    suspend fun applyOptions(): Boolean {
+        val session = supervisor.session.value ?: return false
+        return setup.applyOptions(session.rest)
+    }
+
+    /**
      * Sends the ignore list of the tasks folder again after an artifact request (openspec
      * gate-full-context). With no running engine, the config step of the next start sends it.
      */
@@ -297,7 +307,7 @@ class SyncEngineController(
 
     private fun session(): EngineSession = checkNotNull(supervisor.session.value) { "The sync engine does not run" }
 
-    /** Adds the device of a pairing with no workspace folder; its addresses, or `dynamic`. */
+    /** Adds the device of a pairing with no workspace folder: its addresses, then `dynamic`. */
     suspend fun addPairingDevice(
         syncId: String,
         name: String,
@@ -310,7 +320,7 @@ class SyncEngineController(
                 EngineDevice(
                     deviceID = syncId,
                     name = name,
-                    addresses = addresses.ifEmpty { listOf("dynamic") },
+                    addresses = (addresses + Network.DYNAMIC).distinct(),
                     compression = "metadata",
                     introducer = false,
                     autoAcceptFolders = false,

@@ -1,6 +1,6 @@
 // Route and CLI tests of the setup routes (openspec gap-setup, workspace-setup): the default
 // workspace, rename and remove, project edit and archive, the bindings of this device and the
-// community switch.
+// Relay and Discovery choices.
 import { AwApiError } from "@aw/client";
 import { SetupClient } from "@aw/client/setup";
 import { mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
@@ -360,51 +360,126 @@ describe("bindings of this device", () => {
   });
 });
 
-describe("community switch", () => {
-  it("is on by default, saves off in config.yaml, and keeps it after a restart", async () => {
-    d = await startTestDaemon();
-    const shown = await d.aw(["sync", "community"]);
+describe("relay and discovery choices (openspec sync-relay-discovery)", () => {
+  const RELAY_ID = "AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH";
+  const RELAY = `relay://203.0.113.10:22067/?id=${RELAY_ID}`;
+  const DISCOVERY = `https://relay.example.com:8443/?id=${RELAY_ID}`;
+  const TOKEN = "test-relay-token-0001";
+
+  /** Each file under a folder, as text. */
+  async function textsOf(dir: string): Promise<string[]> {
+    const names = await readdir(dir, { recursive: true }).catch(() => [] as string[]);
+    const out: string[] = [];
+    for (const name of names) {
+      const path = join(dir, name);
+      if ((await stat(path)).isFile()) out.push(await readFile(path, "utf8"));
+    }
+    return out;
+  }
+
+  it("has no choice by default, keeps the token only in the keystore, and keeps the choice after a restart", async () => {
+    d = await startTestDaemon({ workspace: true });
+    const ws = d.server.daemon.config.workspaces[0]!.id;
+    const shown = await d.aw(["sync", "relay"]);
     expect(shown.code, shown.stderr).toBe(0);
-    expect(shown.stdout).toContain("on: community discovery and relay servers (default)");
-    expect(shown.stdout).toContain("They see your IP address");
-    const off = await d.aw(["sync", "community", "off"]);
-    expect(off.code, off.stderr).toBe(0);
-    expect(off.stdout).toContain("off: LAN and Tailscale only");
-    // No engine binary in the tests: the next engine start applies it.
-    expect(off.stdout).toContain("next start");
-    expect((await yamlOf(join(d.home, "config.yaml"))).sync).toEqual({ community: false });
-    expect(d.server.daemon.sync.community).toBe(false);
-    await d.restart();
-    expect(await new SetupClient(d.client).syncSettings()).toMatchObject({
-      community: false,
-      source: "config",
+    expect(shown.stdout).toContain("Relay: None: only devices on the same network sync");
+    expect(shown.stdout).toContain("Discovery: None");
+
+    const own = await d.aw(["sync", "relay", "own", RELAY], {
+      stdin: () => Promise.resolve(`${TOKEN}\n`),
     });
-    expect(d.server.daemon.sync.community).toBe(false);
+    expect(own.code, own.stderr).toBe(0);
+    expect(own.stdout).toContain(`Relay: Own relay ${RELAY} (token stored)`);
+    expect(own.stdout).not.toContain(TOKEN);
+    // No engine binary in the tests: the next engine start applies it.
+    expect(own.stdout).toContain("next start");
+    const config = await readFile(join(d.home, "config.yaml"), "utf8");
+    expect(config).not.toContain(TOKEN);
+    expect((parse(config) as { sync: unknown }).sync).toEqual({
+      workspaces: {
+        [ws]: {
+          relay: { choice: "own", address: RELAY },
+          discovery: { choice: "none", address: null },
+        },
+      },
+    });
+    expect(await readFile(join(d.home, "keys", `relay-token-${ws}`), "utf8")).toBe(TOKEN);
+    const setup = new SetupClient(d.client);
+    const view = await setup.syncNetwork("-");
+    expect(view).toMatchObject({ relay: { choice: "own", address: RELAY, token_set: true } });
+    expect(JSON.stringify(view)).not.toContain(TOKEN);
+    expect((await textsOf(d.folder)).some((text) => text.includes(TOKEN))).toBe(false);
+    expect(JSON.stringify(d.logLines())).not.toContain(TOKEN);
+
+    await d.restart();
+    expect((await new SetupClient(d.client).syncNetwork("-")).relay).toEqual({
+      choice: "own",
+      address: RELAY,
+      token_set: true,
+    });
+    // Own again with no token keeps the stored token.
+    const again = await d.aw(["sync", "relay", "own", RELAY, "--keep-token"]);
+    expect(again.code, again.stderr).toBe(0);
+    const none = await d.aw(["sync", "relay", "none"]);
+    expect(none.code, none.stderr).toBe(0);
+    await expect(stat(join(d.home, "keys", `relay-token-${ws}`))).rejects.toThrow(/ENOENT/);
   });
 
-  it("lets an agent session read the switch but not set it (gap-setup L8)", async () => {
-    d = await startTestDaemon();
+  it("saves an own discovery server and shows the override of AW_SYNC_COMMUNITY", async () => {
+    d = await startTestDaemon({ workspace: true, env: { AW_SYNC_COMMUNITY: "off" } });
+    const set = await d.aw(["sync", "discovery", "own", DISCOVERY]);
+    expect(set.code, set.stderr).toBe(0);
+    expect(set.stdout).toContain(`Discovery: Own discovery server ${DISCOVERY}`);
+    expect(set.stdout).toContain("AW_SYNC_COMMUNITY=off: this device uses no Syncthing server.");
+    expect(await new SetupClient(d.client).syncNetwork("-")).toMatchObject({
+      discovery: { choice: "own", address: DISCOVERY },
+      env_override: true,
+    });
+  });
+
+  it("refuses a bad address, an own relay with no token and a bad choice", async () => {
+    d = await startTestDaemon({ workspace: true });
+    const setup = new SetupClient(d.client);
+    const bad = await apiError(
+      setup.setSyncNetwork("-", {
+        relay: { choice: "own", address: "https://203.0.113.10:22067", token: TOKEN },
+      }),
+    );
+    expect(bad.status).toBe(400);
+    expect(bad.message).toContain("relay://<host>:<port>/?id=<relay id>");
+    const noToken = await apiError(
+      setup.setSyncNetwork("-", { relay: { choice: "own", address: RELAY } }),
+    );
+    expect(noToken.status).toBe(400);
+    expect(noToken.message).toContain("needs its token");
+    const badDiscovery = await apiError(
+      setup.setSyncNetwork("-", {
+        discovery: { choice: "own", address: "tcp://203.0.113.10:8443" },
+      }),
+    );
+    expect(badDiscovery.status).toBe(400);
+    expect((await setup.syncNetwork("-")).relay.choice).toBe("none");
+    expect((await d.aw(["sync", "relay", "maybe"])).code).toBe(2);
+  });
+
+  it("lets an agent session read the choices but not set them", async () => {
+    d = await startTestDaemon({ workspace: true });
     const env = {
       AW_HOME: d.home,
-      HOME: d.home,
+      HOME: d.userHome,
       AW_SESSION: "0198a5c3-0000-7000-8000-000000000001",
     };
-    const read = await d.aw(["sync", "community"], { env });
+    const read = await d.aw(["sync", "relay"], { env });
     expect(read.code, read.stderr).toBe(0);
-    const set = await d.aw(["sync", "community", "off"], { env });
-    expect(set.code).toBe(1);
-    expect(set.stderr).toContain("aw sync community on|off is a command of a person");
-    expect(d.server.daemon.sync.community).toBe(true);
-  });
-
-  it("refuses a change when AW_SYNC_COMMUNITY sets it", async () => {
-    d = await startTestDaemon({ env: { AW_SYNC_COMMUNITY: "off" } });
-    const setup = new SetupClient(d.client);
-    expect(await setup.syncSettings()).toMatchObject({ community: false, source: "env" });
-    const error = await apiError(setup.setSyncSettings(true));
-    expect(error.status).toBe(409);
-    expect(error.message).toContain("AW_SYNC_COMMUNITY");
-    expect((await d.aw(["sync", "community", "maybe"])).code).toBe(2);
+    for (const argv of [
+      ["sync", "relay", "syncthing"],
+      ["sync", "discovery", "syncthing"],
+    ]) {
+      const set = await d.aw(argv, { env });
+      expect(set.code).toBe(1);
+      expect(set.stderr).toContain("is a command of a person");
+    }
+    expect((await new SetupClient(d.client).syncNetwork("-")).relay.choice).toBe("none");
   });
 });
 

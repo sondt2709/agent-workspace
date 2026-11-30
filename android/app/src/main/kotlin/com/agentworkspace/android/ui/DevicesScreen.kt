@@ -32,10 +32,12 @@ import com.agentworkspace.android.R
 import com.agentworkspace.control.DeviceRowState
 import com.agentworkspace.control.PushState
 import com.agentworkspace.engine.EngineState
+import com.agentworkspace.engine.WorkspaceNetwork
 
 /**
- * Devices: this phone (engine state, battery mode, push), then each device with its role, presence
- * and sync state, and the sync engine license with the third-party notices (raw resource).
+ * Devices: this phone (engine state, battery mode, push, the Relay and Discovery choices), then each
+ * device with its role, presence and sync state, and the sync engine license with the third-party
+ * notices (raw resource).
  */
 @Composable
 fun DevicesScreen(
@@ -55,6 +57,8 @@ fun DevicesScreen(
     onMobileData: (Boolean) -> Unit = {},
     keyReplaced: Boolean = false,
     onKeyReplacedRead: () -> Unit = {},
+    network: WorkspaceNetwork? = null,
+    onNetwork: (WorkspaceNetwork) -> Unit = {},
 ) {
     val uri = LocalUriHandler.current
     var notices by remember { mutableStateOf(false) }
@@ -101,6 +105,8 @@ fun DevicesScreen(
                 Switch(checked = mobileData, onCheckedChange = null)
             }
         }
+        // The Relay and Discovery choices of this phone for the shown workspace (openspec sync-relay-discovery).
+        if (network != null) item { NetworkRows(network, onNetwork) }
         item {
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onAddCredential) { Text("Add credential") }

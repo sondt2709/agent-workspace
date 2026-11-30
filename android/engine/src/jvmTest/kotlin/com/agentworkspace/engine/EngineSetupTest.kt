@@ -21,13 +21,13 @@ class EngineSetupTest {
 
     private fun setup(
         paths: EnginePaths,
-        community: Boolean = true,
+        networks: List<WorkspaceNetwork> = listOf(WorkspaceNetwork(NetworkChoice.OWN, NetworkChoice.SYNCTHING)),
     ) = EngineSetup(
         paths = paths,
         peers = PeerStore(paths.peers),
         workspaces = { listOf("ws1") },
         engineSettings = { EngineSettings("pixel-9") },
-        setupSettings = { SetupSettings(community) },
+        setupSettings = { SetupSettings(networks) },
     )
 
     @Test
@@ -160,12 +160,12 @@ class EngineSetupTest {
         }
 
     @Test
-    fun setsTheReconnectIntervalAndTheCommunitySwitch() =
+    fun setsTheReconnectIntervalAndNoServerWithNoChoice() =
         runBlocking<Unit> {
             withTempDir { dir ->
                 val paths = EnginePaths(dir)
                 val api = FakeEngineApi()
-                val s = setup(paths, community = false)
+                val s = setup(paths, networks = emptyList())
                 s.apply(api.client(), Ids.PHONE)
                 assertEquals("20", api.options["reconnectionIntervalS"]!!.jsonPrimitive.content)
                 assertEquals("false", api.options["globalAnnounceEnabled"]!!.jsonPrimitive.content)
@@ -180,6 +180,58 @@ class EngineSetupTest {
                 )
             }
         }
+
+    /** sync-relay-discovery: the phone dials through the chosen servers and never listens on a relay. */
+    @Test
+    fun setsTheServersOfTheChoices() =
+        runBlocking<Unit> {
+            withTempDir { dir ->
+                val paths = EnginePaths(dir)
+                val api = FakeEngineApi()
+                val own = "https://relay.example.com:8443/?id=${Ids.SERVER}"
+                setup(
+                    paths,
+                    networks =
+                        listOf(
+                            WorkspaceNetwork(NetworkChoice.SYNCTHING, NetworkChoice.SYNCTHING),
+                            WorkspaceNetwork(NetworkChoice.OWN, NetworkChoice.OWN, own),
+                        ),
+                ).apply(api.client(), Ids.PHONE)
+                assertEquals("true", api.options["globalAnnounceEnabled"]!!.jsonPrimitive.content)
+                assertEquals(
+                    JsonArray(listOf(JsonPrimitive(Network.SYNCTHING_DISCOVERY), JsonPrimitive(own))),
+                    api.options["globalAnnounceServers"],
+                )
+                assertEquals("true", api.options["relaysEnabled"]!!.jsonPrimitive.content)
+                assertEquals("true", api.options["announceLANAddresses"]!!.jsonPrimitive.content)
+                assertEquals("false", api.options["natEnabled"]!!.jsonPrimitive.content)
+                assertEquals(
+                    JsonArray(listOf(JsonPrimitive(EngineConfig.DEFAULT_LISTEN))),
+                    api.options["listenAddresses"],
+                )
+                assertEquals("default", Network.SYNCTHING_DISCOVERY)
+            }
+        }
+
+    @Test
+    fun givesEachPeerDynamicAndTheAllowedRelayRoutes() {
+        val routes =
+            listOf(
+                RelayRoute(NetworkChoice.SYNCTHING, "relay://198.51.100.7:443/?id=${Ids.SERVER}"),
+                RelayRoute(NetworkChoice.OWN, "relay://203.0.113.10:22067/?id=${Ids.SERVER}"),
+            )
+        val record = listOf("tcp://192.0.2.10:22300")
+        assertEquals(
+            record + "dynamic" + routes[1].address,
+            Network.peerAddresses(record, routes, listOf(WorkspaceNetwork(relay = NetworkChoice.OWN))),
+        )
+        assertEquals(
+            record + "dynamic" + routes[0].address,
+            Network.peerAddresses(record, routes, listOf(WorkspaceNetwork(relay = NetworkChoice.SYNCTHING))),
+        )
+        assertEquals(record + "dynamic", Network.peerAddresses(record, routes, listOf(WorkspaceNetwork())))
+        assertEquals(listOf("dynamic"), Network.peerAddresses(listOf("dynamic"), routes, emptyList()))
+    }
 
     @Test
     fun removesAnEngineDeviceThatIsNotAPeer() =
