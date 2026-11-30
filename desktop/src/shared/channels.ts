@@ -243,6 +243,16 @@ export interface CallMap extends SetupCallMap {
   kbRead: { args: Ws & { path: string; version?: string }; result: KnowledgeVersion };
   kbHistory: { args: Ws & { path: string }; result: HistoryEntry[] };
   kbUndo: { args: Ws & { change: string }; result: ChangeResult };
+  /** The instructions file of a project, or null when it does not exist. */
+  projectInstructions: {
+    args: Ws & { project: string };
+    result: { content: string; hash: string } | null;
+  };
+  /** base: the hash that the form loaded; null: the file must not exist. */
+  writeProjectInstructions: {
+    args: Ws & { project: string; content: string; base: string | null };
+    result: ChangeResult;
+  };
   kbSuggestions: { args: Ws & { state?: "pending" | "all" }; result: Suggestion[] };
   kbAccept: {
     args: Ws & { suggestion: string; force?: boolean; comment?: string };

@@ -171,3 +171,22 @@ describe("task paths named in the task (agent-learning)", () => {
     expect(namedPaths("a/1 a/2 a/3", 2)).toEqual(["a/1", "a/2"]);
   });
 });
+
+describe("buildContext and the project instructions", () => {
+  it("does not list the instructions file of the project (project-instructions)", () => {
+    const ctx = buildContext({
+      folder: "/w/knowledge",
+      task,
+      files: [
+        file("projects/billing-api/rules/instructions.md", 500, { apply: "always" }),
+        file("projects/billing-api/rules/naming.md", 200, { apply: "always" }),
+        file("shared/rules/instructions.md", 100, { apply: "always" }),
+      ],
+    });
+    expect(ctx.files.map((f) => f.path)).toEqual([
+      "projects/billing-api/rules/naming.md",
+      "shared/rules/instructions.md",
+    ]);
+    expect(ctx.text).not.toContain("projects/billing-api/rules/instructions.md");
+  });
+});

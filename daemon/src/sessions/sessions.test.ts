@@ -137,6 +137,38 @@ describe("session texts", () => {
     );
   });
 
+  it("puts the project instructions word for word before the knowledge (project-instructions)", () => {
+    const knowledge =
+      "# AW knowledge for AW-7 (project billing-api)\n\n## Read now\n- shared/rules/style.md (120 characters; rule)";
+    const text = "Use the test server ubuntu-01.\n\n- Run `task check` before a push.";
+    const ctx = sessionContext(task(), knowledge, text);
+    expect(ctx).toContain(`\n\n## Project instructions\n${text}\n\n# AW knowledge for AW-7`);
+    expect(ctx.indexOf("## Open gates")).toBeLessThan(ctx.indexOf("## Project instructions"));
+    // No instructions: no section, and the rest of the context does not change.
+    expect(sessionContext(task(), knowledge, null)).toBe(sessionContext(task(), knowledge));
+    expect(sessionContext(task(), knowledge)).not.toContain("Project instructions");
+  });
+
+  it("keeps 6,000 characters of instructions and cuts the knowledge list first", () => {
+    const head = "# AW knowledge for AW-7 (project billing-api)\n\n## Read now";
+    const many = [
+      head,
+      ...Array.from({ length: 2000 }, (_, i) => `- projects/billing-api/file-${i}.md: file ${i}`),
+    ].join("\n");
+    const text = "i".repeat(6_000);
+    const ctx = sessionContext(task(), many, text);
+    expect(ctx.length).toBeLessThanOrEqual(MAX_CONTEXT_CHARS);
+    expect(ctx).toContain(`## Project instructions\n${text}\n\n# AW knowledge`);
+    expect(ctx.split("\n").at(-1)).toContain("more knowledge files: run `aw kb context AW-7`");
+    // A longer text (an editor wrote it) is cut and names the file.
+    const long = sessionContext(task(), many, "j".repeat(12_000));
+    expect(long.length).toBeLessThanOrEqual(MAX_CONTEXT_CHARS);
+    expect(long).toContain(
+      "[AW cut the project instructions here. Read the full text in knowledge/projects/billing-api/rules/instructions.md.]",
+    );
+    expect(long).not.toContain("j".repeat(6_000));
+  });
+
   it("names the interrupted step in the continue message", () => {
     expect(continueMessage("2026-11-22T10:41:40.000Z", { tool: "Bash", summary: "sleep 40" })).toBe(
       "[AW resume] A person resumed this session after the agent process stopped at 10:41:40 UTC. The interrupted step was Bash: sleep 40. Check its result before you run it again.",

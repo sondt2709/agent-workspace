@@ -2,6 +2,7 @@
 // context (9.2.2, at most 10,000 characters) and the continue message of a resume (docs/architecture.md
 // 4.6.4). They are plain functions of the task, so the tests check them directly.
 import type { TaskView } from "@aw/core";
+import { INSTRUCTIONS_LIMIT, instructionsPath } from "@aw/kb-files";
 
 export const MAX_CONTEXT_CHARS = 10_000;
 export const RESUME_PREFIX = "[AW resume]";
@@ -72,10 +73,29 @@ export function knowledgeUnavailable(task: TaskView, cause: string): string {
 }
 
 /**
- * The SessionStart context: the task fields, the gates, the rules, and the knowledge context of
- * the knowledge store (its short header and file list, `KnowledgeService.context`).
+ * The section of the project instructions (openspec project-instructions): the body word for word,
+ * at most INSTRUCTIONS_LIMIT characters and at most `room` characters. A cut text ends with a line
+ * that names the file.
  */
-export function sessionContext(task: TaskView, knowledge: string): string {
+function instructionsSection(project: string, body: string, room: number): string {
+  const title = "## Project instructions\n";
+  const more = `\n[AW cut the project instructions here. Read the full text in knowledge/${instructionsPath(project)}.]`;
+  const fits = Math.min(INSTRUCTIONS_LIMIT, room - title.length);
+  if (body.length <= fits) return `${title}${body}`;
+  const cut = body.slice(0, Math.max(0, fits - more.length));
+  return `${title}${cut}${more}`;
+}
+
+/**
+ * The SessionStart context: the task fields, the gates, the rules, the project instructions word
+ * for word, and the knowledge context of the knowledge store (its short header and file list,
+ * `KnowledgeService.context`). Over MAX_CONTEXT_CHARS, the knowledge list is cut first.
+ */
+export function sessionContext(
+  task: TaskView,
+  knowledge: string,
+  instructions: string | null = null,
+): string {
   const key = task.key ?? task.id;
   const open = task.gates.filter((g) => g.state === "open");
   const lines = [
@@ -111,13 +131,19 @@ export function sessionContext(task: TaskView, knowledge: string): string {
     ...(open.length === 0
       ? ["- none"]
       : open.map((g) => `- ${g.gate} (${g.kind}, version ${g.version}): ${g.title}`)),
-    "",
-    knowledge.trimEnd(),
   ];
-  let text = lines.join("\n");
+  const tail = `\n- ... more knowledge files: run \`aw kb context ${key}\`. ${readThreadLine(key)}`;
+  const head = lines.join("\n");
+  const parts = [head];
+  if (instructions && task.project) {
+    // The room keeps the cut of the knowledge list below in the knowledge part.
+    const room = MAX_CONTEXT_CHARS - head.length - tail.length - 2;
+    parts.push(instructionsSection(task.project, instructions, room));
+  }
+  parts.push(knowledge.trimEnd());
+  let text = parts.join("\n\n");
   if (text.length > MAX_CONTEXT_CHARS) {
     // Cut at a line end, so no file path is cut in two.
-    const tail = `\n- ... more knowledge files: run \`aw kb context ${key}\`. ${readThreadLine(key)}`;
     const cut = text.slice(0, MAX_CONTEXT_CHARS - tail.length);
     const end = cut.lastIndexOf("\n");
     text = `${end > 0 ? cut.slice(0, end) : cut}${tail}`;

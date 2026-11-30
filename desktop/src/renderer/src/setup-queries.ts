@@ -13,6 +13,8 @@ import { keys, useWrite } from "./queries.ts";
 export const setupKeys = {
   bindings: (ws: string) => ["aw", "ws", ws, "bindings"] as const,
   syncNetwork: (ws: string) => ["aw", "ws", ws, "sync-network"] as const,
+  instructions: (ws: string, project: string) =>
+    ["aw", "ws", ws, "kb", "instructions", project] as const,
 };
 
 export const useBindings = (ws: string | undefined) =>
@@ -79,6 +81,21 @@ export const useEditProject = (ws: string, project: string) =>
   useWrite(
     (body: EditProjectInput) => call("editProject", { ws, project, body }),
     () => [keys.projects(ws), keys.workspaces()],
+  );
+
+/** The instructions file of a project, or null (openspec project-instructions). */
+export const useProjectInstructions = (ws: string, project: string) =>
+  useQuery({
+    queryKey: setupKeys.instructions(ws, project),
+    queryFn: () => call("projectInstructions", { ws, project }),
+  });
+
+/** Writes the instructions with the hash that the form loaded (null: no file yet). */
+export const useWriteProjectInstructions = (ws: string, project: string) =>
+  useWrite(
+    (args: { content: string; base: string | null }) =>
+      call("writeProjectInstructions", { ws, project, ...args }),
+    () => [keys.kb(ws)],
   );
 
 /** What a remove of the project stops (openspec project-remove); read when the dialog opens. */

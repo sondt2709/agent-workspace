@@ -2,6 +2,7 @@
 // and a warning for each dropped file (docs/architecture.md 4.8.1, prd KB-09, design decision 11).
 // The agent reads the files itself: the text is a short header and a list, below the hook limit.
 import type { ContextFile, ContextWarning, KnowledgeFile, SessionContext } from "@aw/plugin-api";
+import { instructionsPath } from "@aw/schema";
 import { matchesGlob } from "node:path";
 
 /** The default size of the "Read now" files, in characters. */
@@ -85,8 +86,11 @@ export function buildContext(input: ContextInput): SessionContext {
   const paths = [
     ...new Set([...(task.paths ?? []), ...namedPaths(`${task.title}\n${task.first_message}`)]),
   ];
+  // The project instructions are in the session context word for word: not in the list.
+  const instructions = instructionsPath(task.project).toLowerCase();
   const files = input.files
     .filter((f) => f.scope === "shared" || f.project === task.project)
+    .filter((f) => f.path.normalize("NFKC").toLowerCase() !== instructions)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const warnings: ContextWarning[] = [];
   const candidates: Candidate[] = [];

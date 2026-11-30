@@ -6,6 +6,7 @@ import type { DesktopClient } from "@aw/client/desktop";
 import type { DoctorClient } from "@aw/client/doctor";
 import type { IdentityClient } from "@aw/client/identity";
 import type { InboxClient } from "@aw/client/inbox-api";
+import { instructionsPath } from "@aw/client/instructions";
 import type { KnowledgeClient } from "@aw/client/knowledge";
 import { z } from "zod";
 import {
@@ -72,7 +73,7 @@ export type IdentityCallClient = Pick<
 
 export type KnowledgeCallClient = Pick<
   KnowledgeClient,
-  "list" | "read" | "history" | "undo" | "suggestions" | "accept" | "reject" | "digest"
+  "list" | "read" | "write" | "history" | "undo" | "suggestions" | "accept" | "reject" | "digest"
 >;
 
 export type DesktopCallClient = Pick<
@@ -368,6 +369,20 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
       return deps.knowledge.history(request.args.ws, request.args.path);
     case "kbUndo":
       return deps.knowledge.undo(request.args.ws, request.args.change);
+    case "projectInstructions": {
+      const { ws, project } = request.args;
+      try {
+        const file = await deps.knowledge.read(ws, instructionsPath(project));
+        return { content: file.content, hash: file.hash };
+      } catch (error) {
+        if (error instanceof AwApiError && error.code === "not_found") return null;
+        throw error;
+      }
+    }
+    case "writeProjectInstructions": {
+      const { ws, project, content, base } = request.args;
+      return deps.knowledge.write(ws, { path: instructionsPath(project), content, base });
+    }
     case "kbSuggestions":
       return deps.knowledge.suggestions(request.args.ws, request.args.state);
     case "kbAccept": {

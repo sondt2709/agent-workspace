@@ -317,6 +317,57 @@ describe("calls of the devices, knowledge and files screens", () => {
     expect(accept).toHaveBeenCalledWith("-", "s1", { force: true, comment: "ok" });
   });
 
+  it("reads the instructions file of a project, or null when it does not exist", async () => {
+    const read = vi.fn((_ws: string, path: string) =>
+      path.startsWith("projects/billing-api/")
+        ? Promise.resolve({ path, content: "Use ubuntu-01.\n", hash: "h1" })
+        : Promise.reject(
+            new AwApiError(
+              404,
+              { error: { code: "not_found", message: "no file" }, trace_id: "t1" },
+              "x",
+            ),
+          ),
+    );
+    const d = deps({}, { knowledge: { read } as unknown as Partial<KnowledgeCallClient> });
+    const call = (project: string) =>
+      dispatchCall({ method: "projectInstructions", args: { ws: "-", project } }, d);
+    expect(await call("billing-api")).toMatchObject({
+      ok: true,
+      value: { content: "Use ubuntu-01.\n", hash: "h1" },
+    });
+    expect(read).toHaveBeenCalledWith("-", "projects/billing-api/rules/instructions.md");
+    expect(await call("other-app")).toMatchObject({ ok: true, value: null });
+  });
+
+  it("writes only the instructions file of a project (project-instructions)", async () => {
+    const write = vi.fn(() => Promise.resolve({ change: null, suggestion: null, unchanged: true }));
+    const d = deps({}, { knowledge: { write } });
+    const base = "a".repeat(64);
+    await dispatchCall(
+      {
+        method: "writeProjectInstructions",
+        args: { ws: "-", project: "billing-api", content: "Use ubuntu-01.\n", base },
+      },
+      d,
+    );
+    expect(write).toHaveBeenCalledExactlyOnceWith("-", {
+      path: "projects/billing-api/rules/instructions.md",
+      content: "Use ubuntu-01.\n",
+      base,
+    });
+    // No free path, and the base is a sha256 or null.
+    for (const args of [
+      { ws: "-", project: "billing-api", content: "x", base: null, path: "shared/x.md" },
+      { ws: "-", project: "../shared", content: "x", base: null },
+      { ws: "-", project: "billing-api", content: "x", base: "abc" },
+    ]) {
+      const result = await dispatchCall({ method: "writeProjectInstructions", args }, d);
+      expect(result, JSON.stringify(args)).toMatchObject({ ok: false });
+    }
+    expect(write).toHaveBeenCalledOnce();
+  });
+
   it("passes the Sync now timeout and checks the pairing id and check code", async () => {
     const syncNow = vi.fn(() => Promise.resolve({ at: "x", pending: [] }));
     await dispatchCall(

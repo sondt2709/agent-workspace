@@ -4,7 +4,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { BindingsView, WorkspaceSummary } from "../../../shared/channels.ts";
-import { installBridge, makeTask, PROJECT, renderApp } from "../testing.tsx";
+import { FakeCallError, installBridge, makeTask, PROJECT, renderApp } from "../testing.tsx";
 import { lines, parseSlots, ProjectSettingsPage } from "./ProjectSettings.tsx";
 import { FirstWorkspace, WorkspaceSwitcher } from "./WorkspaceMenu.tsx";
 import { DialogsProvider } from "./dialogs.tsx";
@@ -265,6 +265,78 @@ describe("ProjectSettingsPage", () => {
         permission_mode: "skip",
       },
     });
+  });
+
+  it("edits the project instructions and saves them with the loaded hash (project-instructions)", async () => {
+    const H1 = "1".repeat(64);
+    const H2 = "2".repeat(64);
+    const call = installBridge({
+      bindings: () => BINDINGS,
+      devices: () => [],
+      projectInstructions: () => ({ content: "Use ubuntu-01.", hash: H1 }),
+      writeProjectInstructions: () => ({
+        change: { hash: H2 },
+        suggestion: null,
+        unchanged: false,
+      }),
+    });
+    renderApp(<ProjectSettingsPage />, route);
+    const field = await screen.findByRole("textbox", { name: "Instructions" });
+    expect((field as HTMLTextAreaElement).value).toBe("Use ubuntu-01.");
+    const save = screen.getByRole("button", { name: "Save instructions" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.type(field, " Run task check.");
+    expect(screen.getByText("30 of 6,000 characters", { exact: false })).toBeTruthy();
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(argsOf(call, "writeProjectInstructions")).toEqual([
+        { ws: "ws-1", project: "billing-api", content: "Use ubuntu-01. Run task check.", base: H1 },
+      ]),
+    );
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    // The next save uses the hash of the saved version.
+    await userEvent.type(field, "!");
+    await userEvent.click(save);
+    await waitFor(() => expect(argsOf(call, "writeProjectInstructions")).toHaveLength(2));
+    expect(argsOf(call, "writeProjectInstructions")[1]).toMatchObject({ base: H2 });
+  });
+
+  it("keeps the text at a conflict, and refuses a text over the limit", async () => {
+    const NEWER = "3".repeat(64);
+    let calls = 0;
+    const call = installBridge({
+      bindings: () => BINDINGS,
+      devices: () => [],
+      writeProjectInstructions: () => {
+        calls += 1;
+        if (calls === 1) {
+          throw new FakeCallError("conflict", "The file changed", 409, { current: NEWER });
+        }
+        return { change: { hash: "4".repeat(64) }, suggestion: null, unchanged: false };
+      },
+    });
+    renderApp(<ProjectSettingsPage />, route);
+    const field = await screen.findByRole("textbox", { name: "Instructions" });
+    expect((field as HTMLTextAreaElement).value).toBe("");
+    await userEvent.type(field, "Use mac-mini-lab.");
+    const save = screen.getByRole("button", { name: "Save instructions" });
+    await userEvent.click(save);
+    expect(
+      await screen.findByText(
+        "Another device changed the instructions after this page loaded them. Save instructions again to replace them with your text.",
+      ),
+    ).toBeTruthy();
+    expect((field as HTMLTextAreaElement).value).toBe("Use mac-mini-lab.");
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(
+        argsOf(call, "writeProjectInstructions").map((a) => (a as { base: unknown }).base),
+      ).toEqual([null, NEWER]),
+    );
+    await userEvent.click(field);
+    await userEvent.paste("x".repeat(6_000));
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
   });
 
   it("binds the checkout of this device with its host, and archives the project", async () => {

@@ -168,6 +168,7 @@ export function installBridge(handlers: Handlers = {}) {
       }),
       connection: () => ({ state: "online", version: "0.0.0", device: "macbook-pro" }),
       syncNetwork: () => NETWORK,
+      projectInstructions: () => null,
       ...handlers,
     };
     const handler = all[method] as ((a: unknown) => unknown) | undefined;

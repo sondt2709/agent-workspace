@@ -38,6 +38,8 @@ This document tells what happens from "the human has a task" to "the task is don
 
 The description is a view of these fields. AW builds it when it sends the task to another platform (phase 2).
 
+Project instructions: a free text of the project that each task needs, so the person does not write it in each first message. A person edits it in the desktop Project settings ("Instructions"). Each agent session of the project gets it word for word in its SessionStart context (`phase-1.md` 9.2).
+
 ## 3. Stages and gates
 | Stage | The task enters when | The task leaves when |
 |---|---|---|

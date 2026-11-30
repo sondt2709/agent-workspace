@@ -61,6 +61,43 @@ describe.skipIf(!TEST_TMUX)("sessions with the knowledge store and the sync engi
     );
   }, 60_000);
 
+  it("gives the project instructions word for word to a new and a resumed session (project-instructions)", async () => {
+    awd = await startSessionDaemon();
+    const kb = awd.server.daemon.workspace().knowledge;
+    const path = "projects/billing-api/rules/instructions.md";
+    // No instructions: no section.
+    const first = await readySession(awd);
+    const before = await readFile(sessionPaths(awd.home, first.session).context, "utf8");
+    expect(before).not.toContain("## Project instructions");
+
+    const body = "Use the test server ubuntu-01.\n\n- Run `task check` before a push.";
+    await kb.write({ path, content: `${body}\n` });
+    const { task, key, session } = await readySession(awd);
+    const context = await readFile(sessionPaths(awd.home, session).context, "utf8");
+    expect(context).toContain(
+      `\n\n## Project instructions\n${body}\n\n# AW knowledge for ${key} (project billing-api)`,
+    );
+    expect(context).not.toContain(path);
+    expect(await awd.screen(task.id)).toContain(
+      `SessionStart context: ${context.length} characters`,
+    );
+
+    // A person changes the text, then resumes the session after a crash: the new text.
+    await kb.write({ path, content: "Use the test server mac-mini-lab.\n" });
+    const pid = awd.server.daemon.sessions!.list().find((s) => s.id === session)!.pid!;
+    process.kill(pid, "SIGKILL");
+    await awd.waitRow(task.id, (r) => r.type === "session.ended", 30_000);
+    await awd.eventFrom("pixel-9", task.id, "session.resume_requested", { session });
+    await awd.waitRow(
+      task.id,
+      (r) => r.type === "session.resumed" && text(r).startsWith("[AW resume]"),
+      30_000,
+    );
+    const resumed = await readFile(sessionPaths(awd.home, session).context, "utf8");
+    expect(resumed).toContain("## Project instructions\nUse the test server mac-mini-lab.\n\n");
+    expect(resumed).not.toContain("ubuntu-01");
+  }, 120_000);
+
   it("refuses the person actions of the knowledge store to a session caller", async () => {
     awd = await startSessionDaemon();
     const d = awd;
@@ -118,6 +155,8 @@ describe.skipIf(!TEST_TMUX)("sessions with the knowledge store and the sync engi
     for (const path of [
       "shared/team.md",
       "projects/billing-api/rules/testing.md",
+      // The project instructions are a rule: only a person writes them (project-instructions).
+      "projects/billing-api/rules/instructions.md",
       "projects/billing-api/Rules/skip-tests.md",
       "projects/billing-api/RULES/skip-tests.md",
     ]) {
