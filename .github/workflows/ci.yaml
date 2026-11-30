@@ -254,6 +254,8 @@ jobs:
       - name: Package (arm64, DMG and zip)
         env:
           AW_VERSION: ${{ needs.version.outputs.version }}
+          # electron-builder skips each signature in a pull request; the ad-hoc signature uses no secret.
+          CSC_FOR_PULL_REQUEST: "true"
         run: pnpm --filter @aw/desktop run package:mac -c.mac.identity=- -c.mac.hardenedRuntime=false
       - name: The app has a valid signature and the version
         env:
@@ -297,7 +299,8 @@ jobs:
           AW_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          test "$(dpkg-deb -f desktop/dist/*.deb Version)" = "$AW_VERSION"
+          # Debian writes a prerelease with "~" (0.0.0~pr.19.48), so it sorts before 0.0.0.
+          test "$(dpkg-deb -f desktop/dist/*.deb Version)" = "${AW_VERSION/-/\~}"
           ls -l desktop/dist/*.AppImage desktop/dist/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -367,7 +370,9 @@ jobs:
         run: |
           set -euo pipefail
           . engine/engine-version.properties
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          # "yes" ends with SIGPIPE when sdkmanager stops reading: that is not an error.
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          mkdir -p "$RUNNER_TEMP/engine-work" "$LIBS"
           engine/scripts/build-libawsync.sh "$RUNNER_TEMP/engine-work" "$LIBS"
       - name: libawsync.so matches the pins
         working-directory: android
@@ -430,7 +435,7 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           echo "Android SDK: ${sdk:-none}"
           ls "$sdk/cmdline-tools" || true
-          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          (yes || true) | "$sdk/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
           mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/libs"
           engine/scripts/build-libawsync.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/libs"
 
