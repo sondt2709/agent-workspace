@@ -7,4 +7,4 @@
 
 - [x] 2.1 Run `scripts/release-dry-run.sh` with the new set, locally and with the GitHub variables
 - [x] 2.2 Run actionlint, pre-commit on the changed files and `task leakcheck`
-- [ ] 2.3 Check that the CI of the PR passes
+- [x] 2.3 Check that the CI of the PR passes
