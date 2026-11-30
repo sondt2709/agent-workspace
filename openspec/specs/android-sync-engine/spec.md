@@ -4,7 +4,7 @@
 The built-in Syncthing engine of the Android app: the pins and the build of `libawsync.so`, the config before the first start, the REST client, the supervision, the folders and peers of the phone, Sync now, the index refresh, and the foreground service.
 ## Requirements
 ### Requirement: Android engine pins and build
-The repository SHALL keep one version file `android/engine/engine-version.properties` with the Syncthing tag (the same tag as `plugins/sync-syncthing/engine/engine.json`), the sha256 of the source tarball `syncthing-source-<tag>.tar.gz`, the Go version and the sha256 of each supported Go host archive, the NDK version, and the sha256 of `libawsync.so` for arm64-v8a and x86_64. The script `android/engine/scripts/build-libawsync.sh` SHALL build `libawsync.so` for both ABIs with `go run build.go -goos android -no-upgrade`, `CGO_ENABLED=1`, the NDK clang of the pinned NDK and `EXTRA_LDFLAGS=-checklinkname=0`. It SHALL refuse a Go archive or a source tarball whose sha256 differs from the pin, and an NDK whose version differs from the pin. When a `libawsync.so` sha256 pin is set and the built file differs, the script SHALL fail. The built files SHALL NOT be in git.
+The repository SHALL keep one version file `android/engine/engine-version.properties` with the Syncthing tag (the same tag as `plugins/sync-syncthing/engine/engine.json`), the sha256 of the source tarball `syncthing-source-<tag>.tar.gz`, the Go version and the sha256 of each supported Go host archive, the NDK version, and the sha256 of `libawsync.so` for arm64-v8a and x86_64, one per build host OS (Linux and macOS). The script `android/engine/scripts/build-libawsync.sh` SHALL build `libawsync.so` for both ABIs with `go run build.go -goos android -no-upgrade`, `CGO_ENABLED=1`, the NDK clang of the pinned NDK and `EXTRA_LDFLAGS=-checklinkname=0`, and with `-buildvcs=false`, so that the built file does not depend on the work folder or the git commit of the repository. It SHALL refuse a Go archive or a source tarball whose sha256 differs from the pin, and an NDK whose version differs from the pin. When the `libawsync.so` sha256 pin of the host OS is set and the built file differs, the script SHALL fail. The built files SHALL NOT be in git.
 
 #### Scenario: Wrong source tarball
 - **WHEN** the downloaded source tarball has a sha256 that differs from the pin
@@ -17,6 +17,10 @@ The repository SHALL keep one version file `android/engine/engine-version.proper
 #### Scenario: Same tag as the computers
 - **WHEN** the JVM tests run
 - **THEN** a test fails if the Android tag differs from the tag in `plugins/sync-syncthing/engine/engine.json`
+
+#### Scenario: Build in another folder at another commit
+- **WHEN** the script builds both ABIs in a new work folder outside the repository, at a commit after the pins were recorded
+- **THEN** each built `libawsync.so` matches the sha256 pin of the host OS
 
 ### Requirement: Phone engine config before the first start
 When `<filesDir>/sync/config.xml` does not exist or is not an AW config, the app SHALL run `libawsync.so generate` and `device-id`, and SHALL write `config.xml` from the AW template before the first `serve`. The template SHALL have the same values as the awd template, with these phone values: the phone slug as the device name, the REST API on the Unix socket `<filesDir>/run/sync.sock` (or the loopback fallback address with TLS), a new random API key, the listen address `tcp://0.0.0.0:22300` and a reconnect interval of 20 s. An existing config SHALL count as the AW config only when its REST address is the socket or a loopback address of the fallback, it has an API key, and NAT traversal, usage reports, crash reports and automatic upgrades are off.
@@ -129,3 +133,4 @@ The controller SHALL start the engine for a pairing when the phone has no worksp
 #### Scenario: Pairing ends
 - **WHEN** the pairing ends and the showing device is not a peer
 - **THEN** the pairing folder and the pairing device are not in the engine config
+
