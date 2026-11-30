@@ -418,29 +418,6 @@ jobs:
           path: release/*.apk
           if-no-files-found: error
 
-  # TEMPORARY (openspec release-pipeline task 6.3): build libawsync.so once on a macOS host and compare
-  # it with the pins of a Linux build. Remove this job before the merge.
-  engine-mac-check:
-    name: Engine build on macOS (temporary)
-    needs: version
-    if: needs.version.outputs.version != ''
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build libawsync.so and compare with the pins
-        working-directory: android
-        run: |
-          set -euo pipefail
-          . engine/engine-version.properties
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          echo "Android SDK: ${sdk:-none}"
-          ls "$sdk/cmdline-tools" || true
-          (yes || true) | "$sdk/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
-          mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/libs"
-          ANDROID_NDK_HOME="$sdk/ndk/$NDK_VERSION" engine/scripts/build-libawsync.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/libs"
-
   ci-ok:
     name: CI OK
     needs:

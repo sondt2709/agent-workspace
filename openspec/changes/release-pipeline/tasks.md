@@ -33,4 +33,4 @@
 - [x] 6.1 Run `task check` (or the checks of `scripts`, `desktop` and `android`)
 - [ ] 6.2 Push the branch and check the "build only" run of the pull request: download the files, install the CI APK on the emulator, start the CI AppImage
 - [x] 6.3 Build libawsync.so once on a macOS runner in a temporary job of the pull request, compare the sha256 with the pins (result: macOS gives other values than Linux)
-- [ ] 6.4 Pin the sha256 per host OS, see the macOS job and the Linux job match their pins, then remove the temporary job
+- [x] 6.4 Pin the sha256 per host OS, see the macOS job and the Linux job match their pins, then remove the temporary job
