@@ -21,7 +21,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.agentworkspace.control.LinkRule
+import com.mikepenz.markdown.compose.components.MarkdownComponents
+import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.State
@@ -57,6 +60,7 @@ fun MarkdownText(
         Markdown(
             state = state,
             modifier = modifier.fillMaxWidth(),
+            components = Components,
             // No size animation: the text has its full height at once.
             animations = markdownAnimations(animateTextSize = { this }),
             colors =
@@ -117,6 +121,16 @@ private fun scaled(
         titleSmall = type.titleSmall.at(body + 2),
     )
 }
+
+/**
+ * The renderer parts: the check box of Material 3 (the default) and our table, which sizes each column
+ * to its text and wraps a long cell (openspec fix-mobile-md-table).
+ */
+private val Components: MarkdownComponents =
+    markdownComponents(
+        checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
+        table = { MarkdownTable(it.content, it.node, it.typography.table) },
+    )
 
 /** The size of inline code, as a factor of the body size (12.5 of 14, as on the desktop). */
 private const val INLINE_CODE_SCALE = 0.9f
