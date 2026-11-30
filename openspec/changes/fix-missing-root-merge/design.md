@@ -9,11 +9,13 @@ A third path runs first in a race. The file watcher sees the deleted files of th
 ## Goals / Non-Goals
 
 **Goals:**
+
 - A move of the workspace folder never stops a running session.
 - `aw workspace set-folder` works by name in the state "folder missing".
 - The 2 CI tests are stable on Linux and macOS.
 
 **Non-Goals:**
+
 - No change of the decision that sessions continue in tmux during "folder missing".
 - No change of the upload route or its limit.
 
@@ -23,7 +25,8 @@ A third path runs first in a race. The file watcher sees the deleted files of th
    - Alternative: a folder check in `#mergeNow` before the merge. It does not cover a move during the read, and it puts the rule in only one caller of the engine.
 2. **Start "folder missing" at once.** `#mergeNow` calls `onRootMissing` for that error. The daemon runs its folder check, which detaches the session manager.
 3. **Name lookup with the slot name.** `#slot()` matches `slot.service.name ?? slot.name`. The error "more than one workspace" uses the same name.
-4. **Deterministic 413 test.** The test opens the Unix socket, sends the request headers with `Content-Length` = limit + 1 and no body, and reads the reply. Fastify checks `Content-Length` before it reads a body, so it answers 413 on each OS.
+4. **Close only what the problem found, and open after the close.** `#folderMissing` keeps the service and the path at its start and closes and pauses only those. The slot keeps the running close in `closing`, and each open attempt waits for it. Before, the close read `slot.service` after an await: when "Change folder" opened a new service during the detach of the sessions, the close closed the new service. A check that started before "Change folder" and ends after it changes nothing. Decision 2 runs more checks without a wait, so this race came more often (4 of 60 test runs).
+5. **Deterministic 413 test.** The test opens the Unix socket, sends the request headers with `Content-Length` = limit + 1 and no body, and reads the reply. Fastify checks `Content-Length` before it reads a body, so it answers 413 on each OS.
 
 ## Risks / Trade-offs
 

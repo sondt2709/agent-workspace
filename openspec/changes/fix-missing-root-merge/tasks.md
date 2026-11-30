@@ -10,6 +10,7 @@
 - [x] 2.1 `shared/core/src/merge/source.ts`: `findSources` throws `WorkspaceRootMissingError` when the root does not exist.
 - [x] 2.2 `daemon/src/service/workspace.ts`: `#mergeNow` calls `onRootMissing` on that error.
 - [x] 2.3 `daemon/src/service/daemon.ts`: `#slot()` matches `service.name ?? slot.name`.
+- [x] 2.4 `daemon/src/service/daemon.ts`: `#folderMissing` closes its own service and path, an open waits for that close, and a stale `#checkFolder` changes nothing (found by task 3.1: 4 of 60 runs failed).
 
 ## 3. Verify
 
