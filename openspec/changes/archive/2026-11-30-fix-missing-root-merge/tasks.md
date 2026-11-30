@@ -19,4 +19,4 @@
 - [x] 3.1 Run the workspace-move test 60 times serially with no failure.
 - [x] 3.2 Run the 413 test 50 times; break the route limit once and see it fail.
 - [x] 3.3 `cd daemon && task check` and the `shared/core` tests pass.
-- [ ] 3.4 CI of PR 18 passes on Ubuntu and macOS.
+- [x] 3.4 CI of PR 18 passes on Ubuntu and macOS.
