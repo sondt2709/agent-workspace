@@ -1,0 +1,4 @@
+{
+  "description": "A task notification of Claude Code 2.1.332 as the UserPromptSubmit prompt (openspec prompt-origin), captured on 2026-11-29 on a Linux device. The path, the task id and the tool-use id are replaced; the tags and the HTML escapes of the summary are kept.",
+  "notification": "<task-notification>\n<task-id>b8nk4fd0m</task-id>\n<tool-use-id>toolu_01HHoc1o61ta4RZu7fPoPUTA</tool-use-id>\n<output-file>/tmp/claude-1000/-home-user-project/0193a7d1-0000-7000-8000-000000000001/tasks/b8nk4fd0m.output</output-file>\n<status>completed</status>\n<summary>Background command \"pnpm test &gt; test.log 2&gt;&amp;1\" completed (exit code 0)</summary>\n</task-notification>"
+}

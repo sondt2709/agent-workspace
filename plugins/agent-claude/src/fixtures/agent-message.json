@@ -1,5 +1,5 @@
 {
-  "description": "The rule agentMessage of shared/client/src/gates.ts (openspec task-review-layout, design decision 5): a typed message.human that is a message of another agent of the session. expected null: a person message. The frame line and the note are the real text of Claude Code 2.1.331 (UserPromptSubmit prompt as awd stored it, and the transcript form), captured on 2026-11-25; the ids are kept because they are random; the report bodies are synthetic. The desktop and the phone (android/control) run the same cases.",
+  "description": "The rule agentMessage of plugins/agent-claude/src/prompts.ts (openspec task-review-layout, design decision 5; moved by prompt-origin): a prompt that is a message of another agent of the session. expected null: a person message. The frame line and the note are the real text of Claude Code 2.1.331 (UserPromptSubmit prompt as awd stored it, and the transcript form), captured on 2026-11-25; the ids are kept because they are random; the report bodies are synthetic.",
   "cases": [
     {
       "name": "hand-back as awd stores it (UserPromptSubmit prompt)",

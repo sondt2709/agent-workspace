@@ -140,10 +140,28 @@ export type ToolGate =
     }
   | { kind: "approve_proposal"; title: string; plan: string };
 
+/** The origin of one prompt of the agent (openspec prompt-origin). */
+export type PromptOrigin = "person" | "system" | "agent";
+
 /** One hook event, parsed from the payload of the agent. */
 export type AgentHookEvent =
   | { kind: "session_start"; source: string; sessionId: string | null; transcript: string | null }
-  | { kind: "prompt"; text: string }
+  | {
+      kind: "prompt";
+      text: string;
+      /**
+       * Who made the prompt (openspec prompt-origin): `person` (also a text that AW delivers),
+       * `system` (the agent tool, for example a task notification) or `agent` (another agent of the
+       * session). An adapter that cannot tell leaves it out: awd then treats it as `person`.
+       */
+      origin?: PromptOrigin;
+      /** The label of a `system` or `agent` prompt, for example "Subagent report". */
+      label?: string | null;
+      /** The sender of an `agent` prompt. */
+      from?: string | null;
+      /** The text of an `agent` prompt without the frame of the agent tool. */
+      body?: string | null;
+    }
   | {
       kind: "tool_start";
       tool: string;

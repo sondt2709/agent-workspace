@@ -71,7 +71,7 @@ The hook command SHALL write each hook event as one JSON file in `~/.aw/sessions
 - **THEN** after the restart the log of the device has one line with that `message.agent`
 
 ### Requirement: Thread from hooks
-awd SHALL write `message.human` with the raw prompt for each UserPromptSubmit, with the source `first`, `answer`, `phone` or `typed` and the delivery id of a delivered text, and `message.agent` with `last_assistant_message` and the source `turn` for each Stop. A prompt that starts with `[AW resume]` SHALL be written as `session.resumed` with the text. A Stop text that ends with a question mark SHALL open the gate `reply`, unless a gate `question`, `approve_proposal` or `reply` of the session that opened after its last `message.human` is open.
+awd SHALL write `message.human` with the raw prompt for each UserPromptSubmit, with the source `first`, `answer`, `phone`, `typed`, `notice`, `system` or `agent` and the delivery id of a delivered text, and `message.agent` with `last_assistant_message` and the source `turn` for each Stop. A prompt that starts with `[AW resume]` SHALL be written as `session.resumed` with the text. awd SHALL take the origin of each other prompt from the agent adapter: an origin `system` SHALL give the source `system`, an origin `agent` the source `agent`, both with the `label` of the adapter, the `from` and `body` of an agent message, and the agent of the session as the actor. The AW prefixes (`[AW answer …]`, `[AW message …]`, `[AW notice …]`) and the first input SHALL keep their sources. A Stop text that ends with a question mark SHALL open the gate `reply`, unless a gate `question`, `approve_proposal` or `reply` of the session that opened after its last `message.human` is open.
 
 #### Scenario: Agent ends with a question
 - **WHEN** the agent ends its turn with "Do you want the 1000/min limit?" and no gate is open
@@ -84,6 +84,18 @@ awd SHALL write `message.human` with the raw prompt for each UserPromptSubmit, w
 #### Scenario: Turn text has the source turn
 - **WHEN** the agent ends a turn with a text of 3,000 characters
 - **THEN** the thread has `message.agent` with that text word for word and the source `turn`
+
+#### Scenario: Task notification is not typed
+- **WHEN** a background command of the agent ends and Claude Code sends `<task-notification>` with the summary `Background command "pnpm test" completed (exit code 0)` to the hook
+- **THEN** the thread has `message.human` with the raw text, the source `system`, the label `Claude Code notice: Background command "pnpm test" completed (exit code 0)` and the actor `claude@<device>`
+
+#### Scenario: Subagent report has the source agent
+- **WHEN** Claude Code sends a subagent report `<agent-message from="a5190c65704fae25a">` to the hook
+- **THEN** the thread has `message.human` with the raw text, the source `agent`, the label "Subagent report", `from` `a5190c65704fae25a`, the body without the frame and the actor `claude@<device>`
+
+#### Scenario: Typed text stays typed
+- **WHEN** the person types "Use cents." in the terminal
+- **THEN** the thread has `message.human` "Use cents." with the source `typed` and the actor `human@<device>`
 
 ### Requirement: Gates from tools
 PreToolUse of `AskUserQuestion` SHALL open a gate `question` that keeps each question of the tool input with its header, its multiSelect value and each option with its label and description in `questions`. With one question and multiSelect false, `options` SHALL be the labels of that question; else `options` SHALL be `[]`. The title SHALL be the first question, and the text SHALL list each question with its option labels. PreToolUse of `ExitPlanMode` SHALL write the plan as `proposal/v<n>.md`, `proposal.proposed` and a gate `approve_proposal`. The hook SHALL make the gate id and deny the tool with a text that names the gate id and tells the agent to end its turn.

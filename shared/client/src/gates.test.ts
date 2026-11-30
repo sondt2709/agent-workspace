@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  agentMessage,
   changeProposalTextSize,
   gateContext,
   gateHasBody,
@@ -13,7 +12,6 @@ import {
   questionAnswer,
   questionMode,
   recommendedOption,
-  type AgentMessage,
   type ContextEvent,
   type GateQuestion,
 } from "./gates.ts";
@@ -116,19 +114,5 @@ describe("proposal text size (contracts/fixtures/gates/proposal-text-size.json)"
   });
   it.each(f.change)("$action from $size is $size_after", ({ size, action, size_after }) => {
     expect(changeProposalTextSize(size, action)).toBe(size_after);
-  });
-});
-
-describe("agent messages (contracts/fixtures/activity/agent-message.json)", () => {
-  const f = JSON.parse(
-    readFileSync(
-      fileURLToPath(
-        new URL("../../../contracts/fixtures/activity/agent-message.json", import.meta.url),
-      ),
-      "utf8",
-    ),
-  ) as { cases: { name: string; text: string; expected: AgentMessage | null }[] };
-  it.each(f.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
-    expect(agentMessage(c.text)).toEqual(c.expected);
   });
 });

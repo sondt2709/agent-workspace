@@ -834,7 +834,10 @@
           "type": "object",
           "properties": {
             "text": { "type": "string" },
-            "source": { "type": "string", "enum": ["first", "typed", "answer", "phone", "notice"] },
+            "source": {
+              "type": "string",
+              "enum": ["first", "typed", "answer", "phone", "notice", "system", "agent"]
+            },
             "session": {
               "type": "string",
               "format": "uuid",
@@ -865,7 +868,10 @@
                 "required": ["path", "size", "sha256", "type"],
                 "additionalProperties": {}
               }
-            }
+            },
+            "label": { "default": null, "type": ["string", "null"] },
+            "from": { "default": null, "type": ["string", "null"] },
+            "body": { "default": null, "type": ["string", "null"] }
           },
           "required": ["text", "source", "session"],
           "additionalProperties": {}

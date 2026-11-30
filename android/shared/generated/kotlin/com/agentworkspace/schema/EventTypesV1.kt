@@ -28,7 +28,7 @@ private val VALUES_13 = setOf("title", "first_message", "priority")
 private val VALUES_14 = setOf("backlog", "discuss", "ready", "implement", "review", "done")
 private val VALUES_15 = setOf("usage_limit", "usage_limit_weekly", "continue_cap", "device_offline", "device_restart", "device_revoked", "network_lost", "waiting_for_sync", "task_moving", "agent_error", "login_expired")
 private val PATTERN_16 = Regex("^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))\\z")
-private val VALUES_17 = setOf("first", "typed", "answer", "phone", "notice")
+private val VALUES_17 = setOf("first", "typed", "answer", "phone", "notice", "system", "agent")
 private val VALUES_18 = setOf("turn", "tool")
 private val VALUES_19 = setOf("nudge")
 private val VALUES_20 = setOf("start_failed")
@@ -365,6 +365,9 @@ data class MessageHumanV1(
     @SerialName("session") val session: String,
     @SerialName("delivery_id") val deliveryId: String? = null,
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("attachments") val attachments: List<AttachmentsItem>? = null,
+    @SerialName("label") val label: String? = null,
+    @SerialName("from") val from: String? = null,
+    @SerialName("body") val body: String? = null,
 ) : EventDataV1 {
     init {
         AwChecks.oneOf(source, VALUES_17, "source")

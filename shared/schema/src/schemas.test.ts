@@ -111,6 +111,35 @@ describe("event samples", () => {
     expect(effectiveAgentOptions(parsed.data.session_options)).toEqual({ agent_teams: true });
   });
 
+  it("reads the prompt origin of message.human, with null defaults for an old event", () => {
+    const system = eventV1.parse(
+      event("message.human", {
+        text: "<task-notification>…</task-notification>",
+        source: "system",
+        session: SESSION,
+        label: 'Claude Code notice: Background command "x" completed (exit code 0)',
+      }),
+    );
+    if (system.type !== "message.human") throw new Error(system.type);
+    expect(system.data).toMatchObject({ source: "system", from: null, body: null });
+    const old = eventV1.parse(
+      event("message.human", { text: "Use cents.", source: "typed", session: SESSION }),
+    );
+    if (old.type !== "message.human") throw new Error(old.type);
+    expect(old.data).toMatchObject({ label: null, from: null, body: null });
+    const agent = event("message.human", {
+      text: "<agent-message …",
+      source: "agent",
+      session: SESSION,
+      label: "Subagent report",
+      from: "a5190c65704fae25a",
+      body: "Done.",
+    });
+    expect(check("event.v1", agent)).toMatchObject({ zod: true, json: true });
+    const bad = event("message.human", { text: "x", source: "robot", session: SESSION });
+    expect(check("event.v1", bad)).toMatchObject({ zod: false, json: false });
+  });
+
   it("lets agent_options win over the older agent_teams field", () => {
     const options = sessionOptions.parse({
       agent_teams: true,

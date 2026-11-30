@@ -19,6 +19,7 @@ import type {
 import { execa } from "execa";
 import { access, realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { promptFields } from "./prompts.ts";
 import { trustWorktree } from "./trust.ts";
 
 /** The plugin name in `.claude-plugin/plugin.json`. The MCP tools are `mcp__plugin_aw_aw__*`. */
@@ -167,8 +168,11 @@ export function parseHook(event: string, payload: unknown): AgentHookEvent {
         sessionId: text(p.session_id) || null,
         transcript: text(p.transcript_path) || null,
       };
-    case "UserPromptSubmit":
-      return { kind: "prompt", text: text(p.prompt) };
+    case "UserPromptSubmit": {
+      // The origin from the tags of Claude Code (openspec prompt-origin).
+      const prompt = text(p.prompt);
+      return { kind: "prompt", text: prompt, ...promptFields(prompt) };
+    }
     case "PreToolUse": {
       const tool = text(p.tool_name);
       const input = record(p.tool_input);
