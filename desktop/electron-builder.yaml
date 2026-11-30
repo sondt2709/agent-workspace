@@ -15,6 +15,8 @@ extraResources:
   - from: out/THIRD_PARTY_NOTICES
     to: THIRD_PARTY_NOTICES
 asar: true
+# The file names of the release (openspec release-pipeline): no space, the version and the CPU.
+artifactName: agent-workspace-${version}-${arch}.${ext}
 mac:
   category: public.app-category.developer-tools
   # The app icon: a 1024 px PNG of the AW mark (scripts/icons.ts); electron-builder makes the .icns.
@@ -29,6 +31,17 @@ mac:
   extendInfo:
     # The action buttons of the notifications show only with the alert style (docs/phase-1.md 10.5).
     NSUserNotificationAlertStyle: alert
+linux:
+  # The Linux app (openspec release-pipeline): x64 only. "Open the terminal" uses osascript and
+  # works on macOS only. The deb needs a home page: package:linux takes it from AW_HOMEPAGE.
+  icon: icon.png
+  category: Development
+  executableName: agent-workspace
+  synopsis: Manage the work of AI coding agents
+  maintainer: Agent Workspace maintainers
+  target:
+    - AppImage
+    - deb
 afterSign: scripts/notarize.mjs
 # The release pipeline (task release-pipeline) publishes the files: no upload from this build.
 publish: null

@@ -26,6 +26,7 @@ Phase 1 is complete. The repository has these parts:
 - `desktop/`: the Electron main process with the notifications, the menu bar Tray and the login item, and the preload bridge.
 - The React + MUI renderer of `desktop/`: the Inbox of cards with the card dialog, Tasks (Needs you, Working, All) with the project filter, Projects, Sources, the Board, the List, the task detail, the gate cards, New task and Start session with the section "Agent session", Devices & sync, pairing, Knowledge, Files, Credentials, Settings, the project Settings and the workspace menu.
 - The Docker e2e setup (`e2e/compose.yaml`).
+- The release jobs of `.github/workflows/ci.yaml`: each release merge on `main` publishes a GitHub release with the Mac app (arm64 DMG and zip, ad-hoc signature), the Linux app (x64 AppImage and deb), the signed Android APK and `checksums.txt`. The Developer ID signature, the notarization, the Homebrew cask and the npm publish are not built yet.
 - `android/shared`: the Kotlin shared module of the Android app.
 - `android/engine`: the Android sync engine build and controller.
 - `android/identity`: the identity formats of the phone (canonical JSON, the pairing code and request, the check code, the device record check, the device key, the age sealer).

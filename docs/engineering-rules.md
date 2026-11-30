@@ -176,6 +176,8 @@ The fake agent behaves like `claude`: launch flags, `--resume`, hooks, the statu
 6. CI checks the sha256 and the PGP signature of each engine binary before it packs it. After signing, it runs `codesign --verify --deep --strict` on the app and the engine, and `spctl --assess` after notarization.
 7. CI updates the Homebrew cask in `Casks/` through a pull request that it merges.
 8. npm uses trusted publishing (OIDC) and no token. It publishes after the GitHub release. The trusted publisher names the workflow file: update it on npmjs.com before you rename the file.
+9. Status (openspec release-pipeline): the release jobs are in `.github/workflows/ci.yaml`. They build the Mac app (arm64, ad-hoc signature), the Linux app (x64 AppImage and deb) and the Android APK (signed with the secrets `AW_ANDROID_KEYSTORE_BASE64`, `AW_ANDROID_KEYSTORE_PASSWORD`, `AW_ANDROID_KEY_ALIAS`, `AW_ANDROID_KEY_PASSWORD`). Not built yet: the Developer ID signature and the notarization, the nested engine, the cask, the npm publish, the Android App Bundle, the Ed25519 signature of `checksums.txt`.
+10. A pull request that changes a packaging file builds the release files as workflow artifacts. It makes no tag and no release.
 
 ## 11. Compatibility
 1. Version each document type and each event type. awd and the phone read the current and the previous major schema version.

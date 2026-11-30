@@ -2,7 +2,10 @@ name: ci
 
 # Runs on each pull request and on each push to main.
 # The ruleset of main requires one check only: "CI OK".
-# This workflow has checks only. The task release-pipeline adds the release job.
+# The release jobs (openspec release-pipeline, docs/engineering-rules.md 10): "Release version" computes
+# one version; the 3 build jobs make the Mac app, the Linux app and the Android APK; "Publish release"
+# makes the tag and the GitHub release, only on main and only after "CI OK". A pull request that changes
+# the packaging builds the files in "build only" mode: workflow artifacts, no tag and no release.
 # Pin each third-party action by its commit SHA, with the tag in a comment (engineering-rules 6.9).
 on:
   pull_request:
@@ -12,6 +15,16 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The exact semantic-release packages (docs/engineering-rules.md 10.2). Change them together, and run a
+  # dry-run against a local copy of the repository first.
+  SEMANTIC_RELEASE_PKGS: >-
+    -p semantic-release@26.0.1
+    -p @semantic-release/commit-analyzer@13.0.1
+    -p @semantic-release/release-notes-generator@14.1.1
+    -p @semantic-release/github@12.0.11
+    -p conventional-changelog-conventionalcommits@10.4.1
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -119,6 +132,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       android: ${{ steps.filter.outputs.android }}
+      release: ${{ steps.filter.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,13 +146,21 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           android=true
+          release=true
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            if ! git diff --name-only "$BASE" HEAD |
+            changed="$(git diff --name-only "$BASE" HEAD)"
+            if ! printf '%s\n' "$changed" |
               grep -qE '^(android/|shared/schema/|contracts/|plugins/sync-syncthing/engine/|\.github/workflows/ci\.yaml$)'; then
               android=false
             fi
+            # The packaging paths: a pull request that changes one builds the release files.
+            if ! printf '%s\n' "$changed" |
+              grep -qE '^(\.github/workflows/ci\.yaml|\.releaserc\.json|desktop/electron-builder\.yaml|desktop/package\.json|desktop/scripts/|android/app/build\.gradle\.kts|android/engine/|scripts/release\.ts)$|^(desktop/scripts|android/engine)/'; then
+              release=false
+            fi
           fi
           echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android shared module (JVM)
@@ -165,9 +187,250 @@ jobs:
       # The same Gradle tasks as `task android:check` (docs/engineering-rules.md 5.1).
       - run: ./gradlew --no-daemon spotlessCheck :shared:detektAll :shared:jvmTest :identity:detektAll :identity:jvmTest :engine:detektAll :engine:jvmTest :control:detektAll :control:jvmTest :app:detektAll
 
+  version:
+    name: Release version
+    needs: changes
+    runs-on: ubuntu-latest
+    # The dry-run of semantic-release checks that the token can push the tag.
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # A push to main: the next version of semantic-release, or none. A pull request that changes the
+      # packaging, or a manual run: a prerelease version that is never published.
+      - id: version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          RELEASE_PATHS: ${{ needs.changes.outputs.release }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          version=""
+          publish=false
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            # shellcheck disable=SC2086
+            out="$(npx --yes $SEMANTIC_RELEASE_PKGS semantic-release --dry-run)"
+            printf '%s\n' "$out"
+            version="$(printf '%s\n' "$out" | sed -nE 's/.*The next release version is ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
+            [ -n "$version" ] && publish=true
+          elif [ "$EVENT" = pull_request ] && [ "$RELEASE_PATHS" = true ]; then
+            version="0.0.0-pr.$PR.$RUN"
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            version="0.0.0-dev.$RUN"
+          fi
+          echo "version: ${version:-none}, publish: $publish"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  build-mac:
+    name: Build the Mac app
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # No Developer ID yet: an ad-hoc signature, which macOS needs to start an arm64 app. The hardened
+      # runtime with an ad-hoc signature refuses the Electron frameworks, so it is off for this build.
+      - name: Package (arm64, DMG and zip)
+        env:
+          AW_VERSION: ${{ needs.version.outputs.version }}
+          # electron-builder skips each signature in a pull request; the ad-hoc signature uses no secret.
+          CSC_FOR_PULL_REQUEST: "true"
+        run: pnpm --filter @aw/desktop run package:mac -c.mac.identity=- -c.mac.hardenedRuntime=false
+      - name: The app has a valid signature and the version
+        env:
+          AW_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          app="desktop/dist/mac-arm64/Agent Workspace.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$AW_VERSION"
+          ls -l desktop/dist/*.dmg desktop/dist/*.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-mac
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+          if-no-files-found: error
+
+  build-linux:
+    name: Build the Linux app
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Package (x64, AppImage and deb)
+        env:
+          AW_VERSION: ${{ needs.version.outputs.version }}
+          AW_HOMEPAGE: ${{ github.server_url }}/${{ github.repository }}
+        run: pnpm --filter @aw/desktop run package:linux
+      - name: The deb has the version
+        env:
+          AW_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Debian writes a prerelease with "~" (0.0.0~pr.19.48), so it sorts before 0.0.0.
+          test "$(dpkg-deb -f desktop/dist/*.deb Version)" = "${AW_VERSION/-/\~}"
+          ls -l desktop/dist/*.AppImage desktop/dist/*.deb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          if-no-files-found: error
+
+  build-android:
+    name: Build the Android app
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    env:
+      AW_VERSION: ${{ needs.version.outputs.version }}
+      LIBS: ${{ github.workspace }}/../libawsync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Gradle wrapper jar is the published jar
+        working-directory: android
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+      # A push to main signs with the release key. A pull request with no secrets (a fork) builds an
+      # unsigned APK.
+      - name: Release key
+        env:
+          EVENT: ${{ github.event_name }}
+          AW_ANDROID_KEYSTORE_BASE64: ${{ secrets.AW_ANDROID_KEYSTORE_BASE64 }}
+          AW_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AW_ANDROID_KEYSTORE_PASSWORD }}
+          AW_ANDROID_KEY_ALIAS: ${{ secrets.AW_ANDROID_KEY_ALIAS }}
+          AW_ANDROID_KEY_PASSWORD: ${{ secrets.AW_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in AW_ANDROID_KEYSTORE_BASE64 AW_ANDROID_KEYSTORE_PASSWORD AW_ANDROID_KEY_ALIAS AW_ANDROID_KEY_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            if [ "$EVENT" = push ]; then
+              echo "::error::Set the repository secrets of the Android release key:$missing"
+              exit 1
+            fi
+            echo "No release key ($missing ): the APK is unsigned."
+            exit 0
+          fi
+          printf '%s' "$AW_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "AW_ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+      # libawsync.so (docs/phase-1.md 6.7): the build is reproducible, so the cache key is the pins file.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: libawsync
+        with:
+          path: ${{ github.workspace }}/../libawsync
+          key: libawsync-${{ hashFiles('android/engine/engine-version.properties', 'android/engine/scripts/build-libawsync.sh') }}
+      - name: Build libawsync.so with the pinned Go and NDK
+        if: steps.libawsync.outputs.cache-hit != 'true'
+        working-directory: android
+        run: |
+          set -euo pipefail
+          . engine/engine-version.properties
+          # "yes" ends with SIGPIPE when sdkmanager stops reading: that is not an error.
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          mkdir -p "$RUNNER_TEMP/engine-work" "$LIBS"
+          # The runner sets ANDROID_NDK_HOME to its default NDK: use the pinned one.
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION" \
+            engine/scripts/build-libawsync.sh "$RUNNER_TEMP/engine-work" "$LIBS"
+      - name: libawsync.so matches the pins
+        working-directory: android
+        run: |
+          set -euo pipefail
+          . engine/engine-version.properties
+          echo "$LIBAWSYNC_SHA256_LINUX_ARM64_V8A  $LIBS/arm64-v8a/libawsync.so" | sha256sum -c -
+          echo "$LIBAWSYNC_SHA256_LINUX_X86_64  $LIBS/x86_64/libawsync.so" | sha256sum -c -
+      - name: Build the release APK
+        working-directory: android
+        env:
+          AW_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AW_ANDROID_KEYSTORE_PASSWORD }}
+          AW_ANDROID_KEY_ALIAS: ${{ secrets.AW_ANDROID_KEY_ALIAS }}
+          AW_ANDROID_KEY_PASSWORD: ${{ secrets.AW_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          code="$(node ../scripts/release.ts android-version-code "$AW_VERSION")"
+          echo "AW_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon :app:assembleRelease -Paw.engineLibsDir="$LIBS" \
+            -Paw.versionName="$AW_VERSION" -Paw.versionCode="$code"
+          rm -f "$RUNNER_TEMP/release.keystore"
+      - name: The APK has the version and the signature
+        run: |
+          set -euo pipefail
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          mkdir -p release
+          if [ -n "${AW_ANDROID_KEYSTORE_PATH:-}" ]; then
+            apk=android/app/build/outputs/apk/release/app-release.apk
+            "$tools/apksigner" verify --print-certs "$apk"
+            cp "$apk" "release/agent-workspace-$AW_VERSION.apk"
+          else
+            apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+            cp "$apk" "release/agent-workspace-$AW_VERSION-unsigned.apk"
+          fi
+          badging="$("$tools/aapt2" dump badging "$apk" | head -n 1)"
+          echo "$badging"
+          printf '%s' "$badging" | grep -q "versionCode='$AW_VERSION_CODE' versionName='$AW_VERSION'"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android
+          path: release/*.apk
+          if-no-files-found: error
+
   ci-ok:
     name: CI OK
-    needs: [rules, node, audit, secrets, changes, android]
+    needs:
+      - rules
+      - node
+      - audit
+      - secrets
+      - changes
+      - android
+      - version
+      - build-mac
+      - build-linux
+      - build-android
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -181,3 +444,49 @@ jobs:
               *) exit 1 ;;
             esac
           done
+
+  # The release (docs/engineering-rules.md 10.3 and 10.4): only on main, only after "CI OK", with the
+  # files that the build jobs made for the version of "Release version".
+  publish:
+    name: Publish release
+    needs: [version, ci-ok]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Checksums
+        working-directory: release
+        run: |
+          set -euo pipefail
+          sha256sum -- * > checksums.txt
+          cat checksums.txt
+      - name: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # shellcheck disable=SC2086
+        run: npx --yes $SEMANTIC_RELEASE_PKGS semantic-release
+      - name: The release has the version of "Release version"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="$(git ls-remote --tags origin "refs/tags/v$VERSION" | cut -f2)"
+          if [ "$tag" != "refs/tags/v$VERSION" ] || ! gh release view "v$VERSION" --json assets --jq '.assets[].name'; then
+            latest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName')"
+            echo "::error::semantic-release published $latest, but Release version computed v$VERSION"
+            exit 1
+          fi

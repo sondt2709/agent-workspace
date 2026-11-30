@@ -34,6 +34,35 @@ describe("electron-builder.yaml", () => {
     expect(config.afterSign).toBe("scripts/notarize.mjs");
     expect(config.publish).toBeNull();
   });
+
+  it("builds the Linux app as AppImage and deb, with release file names", async () => {
+    const config = parse(await readFile(join(desktop, "electron-builder.yaml"), "utf8")) as {
+      artifactName: string;
+      linux: { target: string[]; maintainer: string; executableName: string };
+    };
+    expect(config.artifactName).toBe("agent-workspace-${version}-${arch}.${ext}");
+    expect(config.linux.target).toEqual(["AppImage", "deb"]);
+    expect(config.linux.executableName).toBe("agent-workspace");
+    expect(config.linux.maintainer).not.toBe("");
+  });
+
+  it("takes the version of a package build from AW_VERSION, not from package.json", async () => {
+    const manifest = JSON.parse(await readFile(join(desktop, "package.json"), "utf8")) as {
+      version: string;
+      scripts: Record<string, string>;
+    };
+    expect(manifest.version).toBe("0.0.0");
+    for (const name of ["package:mac", "package:linux"]) {
+      expect(manifest.scripts[name]).toContain(
+        "${AW_VERSION:+-c.extraMetadata.version=$AW_VERSION}",
+      );
+    }
+    expect(manifest.scripts["package:mac"]).toContain("--mac --arm64");
+    expect(manifest.scripts["package:linux"]).toContain("--linux --x64");
+    expect(manifest.scripts["package:linux"]).toContain(
+      "${AW_HOMEPAGE:+-c.extraMetadata.homepage=$AW_HOMEPAGE}",
+    );
+  });
 });
 
 describe("notarize hook", () => {

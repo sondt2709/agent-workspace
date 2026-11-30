@@ -18,7 +18,9 @@
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
     "electron:fetch": "install-electron",
-    "package": "electron-vite build && node scripts/notices.ts && electron-builder --config electron-builder.yaml --mac"
+    "package": "electron-vite build && node scripts/notices.ts && electron-builder --config electron-builder.yaml --mac",
+    "package:mac": "electron-vite build && node scripts/notices.ts && electron-builder --config electron-builder.yaml --mac --arm64 ${AW_VERSION:+-c.extraMetadata.version=$AW_VERSION}",
+    "package:linux": "electron-vite build && node scripts/notices.ts && electron-builder --config electron-builder.yaml --linux --x64 ${AW_VERSION:+-c.extraMetadata.version=$AW_VERSION} ${AW_HOMEPAGE:+-c.extraMetadata.homepage=$AW_HOMEPAGE}"
   },
   "dependencies": {
     "@aw/client": "workspace:*",

@@ -102,7 +102,9 @@ export GOCACHE="$WORK/gocache"
 export GOMODCACHE="$WORK/gopath/pkg/mod"
 export GOTOOLCHAIN=local
 export GOPROXY=off
-export GOFLAGS=-mod=vendor
+# -buildvcs=false: Go must not write the git commit of the AW repository (the work folder is inside it)
+# into the binary. Else each AW commit gives another sha256 (openspec release-pipeline).
+export GOFLAGS="-mod=vendor -buildvcs=false"
 export CGO_ENABLED=1
 export EXTRA_LDFLAGS=-checklinkname=0
 export SOURCE_DATE_EPOCH="$SYNCTHING_SOURCE_DATE_EPOCH"
@@ -112,10 +114,12 @@ export BUILD_HOST=aw
 status=0
 for abi in "${ABIS[@]}"; do
   case "$abi" in
-    arm64-v8a) GOARCH_ABI=arm64 TRIPLE=aarch64-linux-android PIN_NAME=LIBAWSYNC_SHA256_ARM64_V8A ;;
-    x86_64) GOARCH_ABI=amd64 TRIPLE=x86_64-linux-android PIN_NAME=LIBAWSYNC_SHA256_X86_64 ;;
+    arm64-v8a) GOARCH_ABI=arm64 TRIPLE=aarch64-linux-android PIN_ABI=ARM64_V8A ;;
+    x86_64) GOARCH_ABI=amd64 TRIPLE=x86_64-linux-android PIN_ABI=X86_64 ;;
     *) die "unsupported ABI $abi (arm64-v8a, x86_64)" ;;
   esac
+  # The NDK clang of each host OS gives another file, so each host OS has its own pin.
+  PIN_NAME="LIBAWSYNC_SHA256_$(echo "$GO_OS" | tr '[:lower:]' '[:upper:]')_$PIN_ABI"
   CC="$CLANG_DIR/$TRIPLE$ANDROID_API-clang"
   [ -x "$CC" ] || die "no NDK clang $CC"
   mkdir -p "$OUT/$abi"
