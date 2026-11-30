@@ -249,6 +249,23 @@ describe("Claude adapter", () => {
     expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
   });
 
+  it("allows reads in the image folder of the task, and no write (image-attachments)", () => {
+    const plain = JSON.parse(
+      sessionSettings({
+        permissionMode: "default",
+        agentTeams: false,
+        personCommands: [],
+        statusLine: null,
+        readDirs: ["/srv/aw/tasks/t1/artifacts"],
+      }),
+    ) as { permissions: { allow: string[] } };
+    expect(plain.permissions.allow).toEqual([
+      ...ALLOWED_TOOLS,
+      "Read(//srv/aw/tasks/t1/artifacts/**)",
+    ]);
+    expect(plain.permissions.allow.some((rule) => rule.startsWith("Write("))).toBe(false);
+  });
+
   it("writes the session settings of each option (session-options)", () => {
     const input = {
       permissionMode: "default",

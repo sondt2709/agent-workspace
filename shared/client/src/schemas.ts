@@ -5,6 +5,7 @@
 import {
   absolutePath,
   agentRef,
+  attachmentType,
   deviceSlug,
   entryName,
   keyPrefix,
@@ -15,6 +16,7 @@ import {
   workIn,
 } from "@aw/schema";
 import { z } from "zod";
+import { attachmentIds } from "./attachments.ts";
 
 // ---- Common -------------------------------------------------------------------------------
 
@@ -378,6 +380,20 @@ export const sessionChoicesReply = z
   })
   .meta({ id: "SessionChoices" });
 
+export { attachmentIds } from "./attachments.ts";
+
+/** The query of the attachment upload: the file name. The body is the raw image. */
+export const uploadQuery = z.object({ name: z.string().max(255).default("image") });
+
+export const uploadReply = z
+  .looseObject({
+    upload: z.string(),
+    size: z.int(),
+    sha256: z.string(),
+    type: attachmentType,
+  })
+  .meta({ id: "UploadReply" });
+
 export const createTaskBody = z.object({
   project: projectSlug,
   title: z.string().min(1).max(500),
@@ -392,6 +408,7 @@ export const createTaskBody = z.object({
     .optional()
     .describe("The session host of the session: tmux (default) or orca (add-orca-session-host)."),
   session_options: sessionOptionsBody.optional(),
+  attachments: attachmentIds.optional(),
 });
 
 export const editTaskBody = z.object({
@@ -412,14 +429,18 @@ export const archiveBody = z
   })
   .optional();
 
-export const sendMessageBody = z.object({
-  text: z
-    .string()
-    .min(1)
-    .max(60_000)
-    .refine((text) => text.trim().length > 0, "The message is empty")
-    .describe("The raw text. The session device delivers it as the next input of the session."),
-});
+export const sendMessageBody = z
+  .object({
+    text: z
+      .string()
+      .max(60_000)
+      .describe("The raw text. The session device delivers it as the next input of the session."),
+    attachments: attachmentIds.optional(),
+  })
+  .refine((body) => body.text.trim().length > 0 || (body.attachments?.length ?? 0) > 0, {
+    message: "The message is empty",
+    path: ["text"],
+  });
 
 export const answerBody = z.object({
   answer: z.string().min(1),

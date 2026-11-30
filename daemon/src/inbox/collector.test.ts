@@ -2,7 +2,8 @@
 // session" and spec inbox-sources "Move to the remote device"): a move stops the session, and a
 // session that stops by itself waits for a person Resume (openspec agent-session-link).
 import { FakeClock, type CardView, type SourceView } from "@aw/core";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -113,7 +114,12 @@ function start() {
   const sessions: FakeTriage[] = [];
   const pushes: string[] = [];
   const view = { sources: [SOURCE], cards: [] as unknown[] };
-  const service = { device: { slug: "macbook-pro" }, view, clock } as unknown as WorkspaceService;
+  const service = {
+    device: { slug: "macbook-pro" },
+    view,
+    clock,
+    root: dir,
+  } as unknown as WorkspaceService;
   const collector = new Collector({
     service,
     clock,
@@ -336,6 +342,54 @@ describe("Collector asks", () => {
     expect(sessions[0]!.opened[0]!.text).toBe(
       "[AW inbox ask a1 card c1] Partner limit: Make it shorter",
     );
+  });
+});
+
+describe("Collector asks with images (openspec image-attachments)", () => {
+  const BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 5, 5, 5]);
+  const IMAGE = {
+    path: "artifacts/pixel-9/error.jpg",
+    size: BYTES.length,
+    sha256: createHash("sha256").update(BYTES).digest("hex"),
+    type: "image/jpeg",
+  };
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "aw-collector-"));
+  });
+
+  function cardWithImage() {
+    return {
+      card: "c1",
+      source: "mattermost",
+      conversation: { id: "dm-lan", name: "@lan.pham", kind: "direct" },
+      title: "Partner limit",
+      messages: [{ id: "m1" }],
+      chat: [{ kind: "ask", id: "a1", text: "Same error?", answered: false, attachments: [IMAGE] }],
+      replies: [],
+    };
+  }
+
+  it("adds one image part to the ask line when the image is here", async () => {
+    const { sessions, view, collector } = start();
+    view.cards = [cardWithImage()];
+    await mkdir(join(dir, "tasks", "inbox", "artifacts", "pixel-9"), { recursive: true });
+    await writeFile(join(dir, "tasks", "inbox", "artifacts", "pixel-9", "error.jpg"), BYTES);
+    await collector.tick();
+    expect(sessions[0]!.opened[0]!.text).toBe(
+      `[AW inbox ask a1 card c1] Partner limit: Same error? [AW image ${join(dir, "tasks", "inbox", "artifacts", "pixel-9", "error.jpg")}]`,
+    );
+  });
+
+  it("does not send the ask while its image is not here", async () => {
+    const { sessions, view, collector } = start();
+    view.cards = [cardWithImage()];
+    await collector.tick();
+    const asks = () => sessions.flatMap((t) => t.opened).filter((o) => o.text.includes("ask a1"));
+    expect(asks()).toEqual([]);
+    await mkdir(join(dir, "tasks", "inbox", "artifacts", "pixel-9"), { recursive: true });
+    await writeFile(join(dir, "tasks", "inbox", "artifacts", "pixel-9", "error.jpg"), BYTES);
+    await collector.tick();
+    expect(asks()).toHaveLength(1);
   });
 });
 

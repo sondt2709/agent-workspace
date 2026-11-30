@@ -251,8 +251,10 @@ fun GateCardView(
 
 /**
  * The message box (openspec phone-desktop-parity): one row with a field of one line that grows to 5
- * lines and the Send button, then one line with the [label] (the recipient) and the [hint]. It is
- * about 70 dp high, so Activity keeps the height. Enter sends; Shift+Enter is a new line.
+ * lines, "Attach" and the Send button, then one line with the [label] (the recipient) and the [hint].
+ * It is about 70 dp high, so Activity keeps the height. Enter sends; Shift+Enter is a new line. The
+ * chosen images show as chips above the row (openspec image-attachments); a message with images can
+ * have no text.
  */
 @Composable
 fun MessageField(
@@ -267,8 +269,13 @@ fun MessageField(
     focusRequester: FocusRequester? = null,
     /** The line under the field, for example "Your message answers the question “…”". */
     hint: String? = null,
+    /** The images of the message, or null: the box has no "Attach" (an answer to a question). */
+    images: ImageBox? = null,
 ) {
+    val hasImages = images != null && images.draft.images.isNotEmpty()
+    val canSend = enabled && (value.isNotBlank() || hasImages)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        images?.let { AttachmentChips(it.draft) }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ControlField(
                 value = value,
@@ -279,11 +286,13 @@ fun MessageField(
                 modifier =
                     Modifier
                         .weight(1f)
+                        // The space of the 48 dp touch target of the buttons: the bottoms are on one line.
+                        .padding(vertical = (TouchHeight - ControlHeight) / 2)
                         .then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester))
                         .semantics { contentDescription = label }
-                        .sendOnEnter { if (value.isNotBlank()) onSend() },
+                        .sendOnEnter { if (canSend) onSend() },
             )
-            val canSend = enabled && value.isNotBlank()
+            images?.let { AttachButton(it, enabled) }
             if (canSend) {
                 Button(onClick = onSend) { Text("Send") }
             } else {

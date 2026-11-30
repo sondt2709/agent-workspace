@@ -11,6 +11,7 @@ import com.agentworkspace.android.push.GateNotifications
 import com.agentworkspace.android.push.PushRegistrar
 import com.agentworkspace.control.AgeCredentialSealer
 import com.agentworkspace.control.ArtifactRequests
+import com.agentworkspace.control.AttachmentWriter
 import com.agentworkspace.control.ControllerPairing
 import com.agentworkspace.control.CredentialOutbox
 import com.agentworkspace.control.MobileDataSetting
@@ -148,6 +149,9 @@ class AppGraph(
 
     val artifactOpener = ArtifactOpener(app)
 
+    /** The bitmap work of the images of a message (openspec image-attachments). */
+    val imageReader = ImageReader(app)
+
     val battery = BatteryCheck(app)
 
     val push = PushRegistrar(app, this)
@@ -260,6 +264,7 @@ class AppGraph(
                 snapshot = { model.snapshot.value },
                 afterWrite = { path -> afterWrite(path) },
                 time = time,
+                images = AttachmentWriter(writer, files, deviceSlug()) { path -> engine.wrote(id, path) },
             )
 
         init {

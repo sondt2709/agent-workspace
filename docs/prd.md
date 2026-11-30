@@ -7,7 +7,7 @@
 | Version | 0.14 (follows `principles.md`) |
 | Date | 2026-11-29 |
 | Readers | Stakeholders, product manager, designers |
-| Status | For review. Section 13 lists the decisions for the owner. The owner's answers to Q1–Q5 and D6 are in `decisions/2026-11-22-task-model.md` §5. Section 14 lists the changes in v0.9 to v0.14. |
+| Status | For review. Section 13 lists the decisions for the owner. The owner's answers to Q1–Q5 and D6 are in `decisions/2026-11-22-task-model.md` §5. Section 14 lists the changes in v0.9 to v0.15. |
 | Related | `principles.md`, `workflow.md`, `decisions/2026-11-22-phases.md`, `decisions/2026-11-22-device-sync.md`, `decisions/2026-11-22-task-model.md`, `decisions/2026-11-23-manual-move.md`, `decisions/2026-11-29-agent-session-link.md`, `decisions/2026-11-22-relay-transport.md`, `architecture.md`, `phase-1.md`, `feasibility.md` |
 | Prototypes | Destination: the clickable prototype v0.4 and later (all phases, mock data). Phase 1: a separate, simple prototype with the phase 1 scope only. |
 
@@ -164,6 +164,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 | TSK-16 | Each device creates task keys with no other device online. On a collision, the task of the higher-priority device (local > remote > mobile) keeps the key. The other task gets the next free number, and its thread shows the change. Folders and links use the internal id. | P1 |
 | TSK-17, TSK-26 | Agents on local and remote devices can create tasks and subtasks. A task with no assignee, from a human or an agent, must show "Needs you: start a session" (gate "Start session"). AW never assigns it and never starts a session alone. An agent never sets an assignee: `task_create` ignores it (`decisions/2026-11-29-agent-session-link.md`). | P1 |
 | TSK-27 | A subtask must start at Ready with the approved proposal of its parent. The agent can copy fields from the parent: proposal, test server, credential names, links. Its workflow can still open "Approve proposal" for its own proposal. | P1 |
+| TSK-29 | A person must attach images to a new task, a task message and an Inbox ask, from the desktop (drop, paste, Attach) and the phone (Attach with the photo picker). At most 5 images of at most 2.5 MiB; the app makes a larger image smaller with no question. The agent gets the path of each image. The thread shows thumbnails, and a click opens the image large (openspec image-attachments). | P1 |
 
 ### 8.2 Continuity (principle 2)
 `architecture.md` 4.6.5 lists the pause causes and their texts.
@@ -440,9 +441,10 @@ This is the master list. `architecture.md` and `feasibility.md` use the same D-n
 
 The owner's answers to the questions Q1–Q5 of the verification are in `decisions/2026-11-22-task-model.md` §5.
 
-## 14. Changes in v0.9 to v0.14
+## 14. Changes in v0.9 to v0.15
 | Version | Change |
 |---|---|
+| v0.15 | Images in messages (TSK-29): a new task, a task message and an Inbox ask can have images. The agent reads them from the `[AW image <path>]` lines. |
 | v0.14 | Agent session link (`decisions/2026-11-29-agent-session-link.md`): only a person starts, resumes or stops a session (AGT-20). A stop shows its cause and sends a push; "Resume session" resumes it. The gate "Assign task" is now "Start session"; the gate "Continue after usage limit", the nudge and the subtask switch are removed. Agent and host plugins describe themselves (AGT-21). New term "Session link" (G8, G11, TSK-26, CNT-04 to CNT-23, AGT-03, AGT-04, AGT-06, AGT-19, journeys 7.3 and 7.4, D5, D10). |
 | v0.13 | Manual move (`decisions/2026-11-23-manual-move.md`): AW never changes the agent or the device of a task. Removed: the gate "Continue on another device", the move of queued tasks after 10 min offline, the "Close laptop" flow. A paused task offers "Assign to another device…"; the desktop button is "Sync" (AGT-06, AGT-07, DEV-05, SYN-04, journey 7.4, D10). |
 | v0.12 | Section 13 lists 6 new decisions for the owner (D22 to D27): libraries, the router, the library exceptions, two panes at medium width and the languages. |

@@ -69,6 +69,18 @@ describe("session texts", () => {
     expect(firstInput(task(), null)).toBe("/opsx:explore The invoice test fails 1 time in 5.");
   });
 
+  it("puts the image lines right after the first message (openspec image-attachments)", () => {
+    const line = "[AW image /w/tasks/t/artifacts/pixel-9/sketch.jpg]";
+    expect(firstInput(task(), null, [line])).toBe(
+      `/opsx:explore The invoice test fails 1 time in 5.\n${line}`,
+    );
+    expect(firstInput(task(), "1. Retry.", [line])).toMatch(
+      new RegExp(
+        `^/opsx:explore The invoice test fails 1 time in 5\\.\\n\\[AW image .*\\]\\n\\nApproved proposal:`,
+      ),
+    );
+  });
+
   it("puts the first message first, then the proposal word for word, then the thread line", () => {
     const text = firstInput(task(), "1. Retry the call.\n2. Add a test.");
     expect(text).toBe(

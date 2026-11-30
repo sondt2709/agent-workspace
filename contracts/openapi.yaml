@@ -1369,6 +1369,30 @@ components:
         - test_server
         - credentials
       additionalProperties: {}
+    UploadReply:
+      type: object
+      properties:
+        upload:
+          type: string
+        size:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        sha256:
+          type: string
+        type:
+          type: string
+          enum:
+            - image/png
+            - image/jpeg
+            - image/webp
+            - image/gif
+      required:
+        - upload
+        - size
+        - sha256
+        - type
+      additionalProperties: {}
     ThreadPage:
       type: object
       properties:
@@ -4601,6 +4625,15 @@ paths:
                     - orca
                 session_options:
                   $ref: "#/components/schemas/SessionOptionsInputInput"
+                attachments:
+                  maxItems: 5
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$
+                  description: The ids of POST /v1/workspaces/{ws}/attachments. awd moves each
+                    image to the task.
               required:
                 - project
                 - title
@@ -6812,10 +6845,18 @@ paths:
               properties:
                 text:
                   type: string
-                  minLength: 1
                   maxLength: 60000
                   description: The raw text. The session device delivers it as the next input of
                     the session.
+                attachments:
+                  maxItems: 5
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$
+                  description: The ids of POST /v1/workspaces/{ws}/attachments. awd moves each
+                    image to the task.
               required:
                 - text
       parameters:
@@ -6861,6 +6902,78 @@ paths:
                   - reason
                   - task
                 additionalProperties: {}
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/attachments:
+    post:
+      operationId: uploadAttachment
+      summary: Keep one image for 1 h (PNG, JPEG, WebP or GIF, at most 2.5 MiB).
+        Create task, send message and Inbox ask take its id
+      tags:
+        - tasks
+      parameters:
+        - schema:
+            default: image
+            type: string
+            maxLength: 255
+          in: query
+          name: name
+          required: false
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadReply"
         "400":
           description: Default Response
           content:
@@ -11812,6 +11925,15 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 8000
+                attachments:
+                  maxItems: 5
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$
+                  description: The ids of POST /v1/workspaces/{ws}/attachments. awd moves each
+                    image to the task.
               required:
                 - text
               additionalProperties: false

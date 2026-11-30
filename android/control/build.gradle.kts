@@ -75,6 +75,8 @@ kotlin {
 tasks.withType<Test>().configureEach {
     systemProperty("aw.schema.dir", contractsDir.path)
     inputs.dir(contractsDir.resolve("fixtures"))
+    // AttachmentsTest reads the attachment limits of the event schema.
+    inputs.dir(contractsDir.resolve("schemas"))
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

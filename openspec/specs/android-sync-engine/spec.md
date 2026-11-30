@@ -134,3 +134,9 @@ The controller SHALL start the engine for a pairing when the phone has no worksp
 - **WHEN** the pairing ends and the showing device is not a peer
 - **THEN** the pairing folder and the pairing device are not in the engine config
 
+### Requirement: The phone sends its own artifacts
+The ignore list of the `tasks` folder on the phone SHALL have `!/*/artifacts/<phone>` and `!/inbox/artifacts/<phone>` before `/*/artifacts`. The download requests SHALL also accept `inbox/artifacts/<device>/<name>`.
+
+#### Scenario: Ignore list of Pixel 9
+- **WHEN** the engine of pixel-9 starts with no download request
+- **THEN** the ignore list has `!/*/artifacts/pixel-9`, `!/inbox/artifacts/pixel-9` and then `/*/artifacts`

@@ -250,6 +250,8 @@ All buttons have `r-sm`, a 13 px label (510), no uppercase and no elevation.
 1. 32 px high, `surface` fill (so it stands out on a raised card and on a dialog), `lineStrong` border, `r-sm`, 6 × 10 px padding.
 2. Focus: a 2 px `focus` ring outside the border. No color change of the fill.
 3. An error shows a red border and the error text under the field.
+4. Images (openspec image-attachments): New task, the task message box and the Inbox "Ask the agent" box accept images. Desktop: a drop on the box (an `accent` outline during the drag), a paste, or the icon button "Attach". Phone: the icon button "Attach" opens the photo picker. Each chosen image is a chip with a thumbnail and "Remove image". At most 5 images. The errors are "At most 5 images", "Only PNG, JPEG, WebP or GIF images" and "Image too large".
+5. Thumbnails of the images of a message: at most 160 × 120 px on the desktop and 96 dp on the phone, with the aspect ratio kept. A click opens the image in the app: a dialog at most 90 % of the window width and 85 % of its height (Esc or a click outside closes it); on the phone, full screen (Back closes it). An image that is not on the device yet shows "Waiting for the image" on the desktop, and "Download" on the phone.
 
 ### 8.13 Empty states and loading
 1. An empty screen has one line that says what is missing, and one button for the next step ("Add a project", "New task"). Use `Empty` of `common.tsx` with its `action`. Tasks › Needs you of a workspace with no project shows "No projects yet" and "Add a project"; with a project and no task, "No tasks yet" and "New task". The Board and the List of a project with no task show "No tasks yet" and "New task". An empty Board column shows the line "No tasks" in `text3`.

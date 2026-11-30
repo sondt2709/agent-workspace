@@ -81,6 +81,7 @@ const REDACTED_RULES = new Set([
   "task-proposal",
   "task-approach",
   "task-artifact",
+  "inbox-artifact",
 ]);
 
 export type WriteHook = (path: string, content: string | Uint8Array | null) => void;

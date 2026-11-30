@@ -113,7 +113,12 @@ export function registerInboxRoutes(api: ZodApi, daemon: Daemon): void {
       },
     },
     async (request) =>
-      (await askCard(ws(request.params.ws), request.params.card, request.body.text)) as never,
+      (await askCard(
+        ws(request.params.ws),
+        request.params.card,
+        request.body.text,
+        request.body.attachments,
+      )) as never,
   );
 
   api.post(

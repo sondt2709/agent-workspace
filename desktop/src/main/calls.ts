@@ -23,6 +23,7 @@ import { openTaskArtifact } from "./artifacts.ts";
 import { OpenFileError, selectWorkspace } from "./files.ts";
 import type { CopyPhraseResult, SavePhraseResult } from "./phrase-backup.ts";
 import { isSetupCall, runSetupCall, type SetupCallClient } from "./setup-calls.ts";
+import { taskImage } from "./task-image.ts";
 import { openTerminal, type TerminalLauncher } from "./terminal.ts";
 
 /** The parts of `AwClient` that the calls use. */
@@ -46,6 +47,7 @@ export type CallClient = Pick<
   | "stopTaskSession"
   | "answerGate"
   | "sendMessage"
+  | "uploadAttachment"
   | "stopSession"
   | "syncStatus"
   | "syncNow"
@@ -255,7 +257,26 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
     case "answerGate":
       return client.answerGate(request.args.ws, request.args.gate, request.args.body);
     case "sendMessage":
-      return client.sendMessage(request.args.ws, request.args.task, request.args.text);
+      return client.sendMessage(
+        request.args.ws,
+        request.args.task,
+        request.args.text,
+        request.args.attachments,
+      );
+    case "uploadAttachment":
+      return client.uploadAttachment(
+        request.args.ws,
+        request.args.bytes,
+        request.args.type,
+        request.args.name,
+      );
+    case "taskImage":
+      return taskImage(
+        { workspaces: () => client.workspaces() },
+        request.args.ws,
+        request.args.owner,
+        request.args.path,
+      );
     case "stopSession":
       return client.stopSession(request.args.session);
     case "openExternal":
@@ -288,7 +309,12 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
     case "setCardState":
       return deps.inbox.setState(request.args.ws, request.args.card, request.args.body);
     case "askCard":
-      return deps.inbox.ask(request.args.ws, request.args.card, request.args.text);
+      return deps.inbox.ask(
+        request.args.ws,
+        request.args.card,
+        request.args.text,
+        request.args.attachments,
+      );
     case "replyCard":
       return deps.inbox.reply(
         request.args.ws,

@@ -5,9 +5,11 @@
 // message, the proposal card and a task line, with the gate card of another gate kind in its place.
 import { agentMessage } from "@aw/client/gates";
 import { Alert, Box, Button, Divider, Stack, TextField, Typography } from "@mui/material";
-import { useState, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
+import { attachmentsOf } from "../../../shared/attachments.ts";
 import type { EventRow, Task, ThreadPage } from "../../../shared/channels.ts";
 import { activityRows, clampText, QUESTION_KINDS, type ActivityRow } from "../activity-model.ts";
+import { useAttachments } from "../attachments.ts";
 import { errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
 import {
@@ -20,6 +22,7 @@ import {
   stageLabel,
 } from "../model.ts";
 import { useAnswerGate, useGateNotice, useSendMessage, useThread } from "../queries.ts";
+import { AttachButton, AttachmentBox, AttachmentThumbs } from "./Attachments.tsx";
 import { MarkdownText, RawText } from "./common.tsx";
 import { GateCard, QuestionMessage } from "./GateCard.tsx";
 import { LearnedLine, learnedText } from "./LearnedLine.tsx";
@@ -95,6 +98,20 @@ export function systemLine(row: EventRow): string | null {
 
 type Mode = "session" | "activity";
 
+/**
+ * The thumbnails of the images of a message row. A `message.human` that delivered a `message.sent`
+ * or the first message copies its images: only the original row shows them.
+ */
+function RowImages({ ws, row }: { ws: string; row: EventRow }) {
+  const d = row.event.data;
+  if (row.type === "message.human" && (typeof d.delivery_id === "string" || d.source === "first")) {
+    return null;
+  }
+  const images = attachmentsOf(d.attachments);
+  if (!row.task || images.length === 0) return null;
+  return <AttachmentThumbs ws={ws} owner={row.task} attachments={images} />;
+}
+
 function MessageRow(props: {
   who: string;
   meta: string;
@@ -103,6 +120,8 @@ function MessageRow(props: {
   clamp?: boolean;
   /** Activity shows the text of a message as Markdown; the Session tab shows the raw text. */
   markdown?: boolean;
+  /** The thumbnails of the images of the message. */
+  images?: ReactNode;
 }) {
   const [all, setAll] = useState(false);
   const { head, cut } = props.clamp ? clampText(props.text) : { head: props.text, cut: false };
@@ -128,6 +147,7 @@ function MessageRow(props: {
           {all ? "Show less" : "Show more"}
         </Button>
       )}
+      {props.images}
     </Box>
   );
 }
@@ -154,6 +174,7 @@ function SessionRow({
         who={by}
         meta={`first message · ${when}${notApplied}`}
         text={str(d.first_message)}
+        images={<RowImages ws={ws} row={row} />}
       />
     );
   }
@@ -164,6 +185,7 @@ function SessionRow({
         who={by}
         meta={`${str(d.source)}${delivery ? ` · delivered ${delivery.slice(0, 8)}` : ""} · ${when}`}
         text={str(d.text)}
+        images={<RowImages ws={ws} row={row} />}
       />
     );
   }
@@ -179,6 +201,7 @@ function SessionRow({
         who={by}
         meta={`${d.kind === "nudge" ? "nudge · " : ""}${done ? "sent" : "not delivered yet"} · ${when}`}
         text={str(d.text)}
+        images={<RowImages ws={ws} row={row} />}
       />
     );
   }
@@ -203,10 +226,12 @@ function TaskLine(props: { text: string; when: string; notApplied?: string }) {
 
 /** A message row of Activity: the text of the agent or of a person, as Markdown. */
 function ActivityMessage({
+  ws,
   row,
   delivered,
   now,
 }: {
+  ws: string;
   row: EventRow;
   delivered: Set<string>;
   now: number;
@@ -237,6 +262,7 @@ function ActivityMessage({
         text={str(d.text)}
         clamp
         markdown
+        images={<RowImages ws={ws} row={row} />}
       />
     );
   }
@@ -245,7 +271,16 @@ function ActivityMessage({
   }
   if (row.type === "message.sent") {
     const meta = `${delivered.has(str(d.id)) ? "sent" : "not delivered yet"} · ${when}`;
-    return <MessageRow who={by} meta={meta} text={str(d.text)} clamp markdown />;
+    return (
+      <MessageRow
+        who={by}
+        meta={meta}
+        text={str(d.text)}
+        clamp
+        markdown
+        images={<RowImages ws={ws} row={row} />}
+      />
+    );
   }
   return <MessageRow who={by} meta={`comment · ${when}`} text={str(d.text)} clamp markdown />;
 }
@@ -296,7 +331,7 @@ function ActivityItem({
           />
         );
       }
-      return <ActivityMessage row={row} delivered={delivered} now={now} />;
+      return <ActivityMessage ws={ws} row={row} delivered={delivered} now={now} />;
     case "proposal":
       return (
         <ProposalCard
@@ -488,10 +523,14 @@ export function Composer({
   const proposal = open.some((g) => g.kind === "approve_proposal");
   const enabled = running || question !== null;
   const busy = sendMessage.isPending || answer.isPending;
+  const images = useAttachments();
+  const hasImages = images.items.length > 0;
+  const canSend = enabled && (text.trim() !== "" || (running && hasImages));
   const send = () => {
-    if (!text.trim() || !enabled) return;
+    if (!canSend || busy) return;
     // Principle 8: the agent gets the original words; trim() only checks for an empty text.
-    if (question) {
+    // A gate answer has no images: with images, the text goes as a message of the session.
+    if (question && !hasImages) {
       setNotice(null);
       const sent = text;
       setText("");
@@ -506,41 +545,53 @@ export function Composer({
         );
       return;
     }
-    sendMessage.mutate(text, { onSuccess: () => setText("") });
+    sendMessage.mutate(
+      { text, images: images.items },
+      {
+        onSuccess: () => {
+          setText("");
+          images.clear();
+        },
+      },
+    );
   };
   return (
     <Stack spacing={1}>
-      <TextField
-        label={`Message to ${task.assignee ?? "the agent"}`}
-        placeholder={
-          question
-            ? "Reply, or ask the agent…"
-            : !running
-              ? "No session runs. Start a session first."
-              : proposal
-                ? "Discuss the proposal, or ask the agent…"
-                : "It arrives as the next input of the session."
-        }
-        multiline
-        minRows={2}
-        maxRows={8}
-        value={text}
-        disabled={!enabled}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
-        }}
-        {...(inputRef ? { inputRef } : {})}
-      />
+      <AttachmentBox attachments={images} disabled={!running || busy}>
+        <TextField
+          fullWidth
+          label={`Message to ${task.assignee ?? "the agent"}`}
+          placeholder={
+            question
+              ? "Reply, or ask the agent…"
+              : !running
+                ? "No session runs. Start a session first."
+                : proposal
+                  ? "Discuss the proposal, or ask the agent…"
+                  : "It arrives as the next input of the session."
+          }
+          multiline
+          minRows={2}
+          maxRows={8}
+          value={text}
+          disabled={!enabled}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
+          }}
+          {...(inputRef ? { inputRef } : {})}
+        />
+      </AttachmentBox>
       <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
         <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
-          {question
+          {question && !hasImages
             ? `⌘↵ to send · your message answers the question “${question.title}”`
             : running
               ? `⌘↵ to send · ${session.device} delivers it when no dialog is open`
               : "The next session reads the thread."}
         </Typography>
-        <Button variant="contained" disabled={!enabled || !text.trim() || busy} onClick={send}>
+        <AttachButton attachments={images} disabled={!running || busy} size="small" />
+        <Button variant="contained" disabled={!canSend || busy} onClick={send}>
           Send
         </Button>
       </Stack>

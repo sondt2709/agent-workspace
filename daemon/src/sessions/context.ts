@@ -30,8 +30,14 @@ export function readThreadLine(key: string): string {
  * proposal, or of a subtask, gets the first message first (so a command such as /opsx:apply stays at
  * the start), then the proposal word for word, then the thread line.
  */
-export function firstInput(task: TaskView, proposal: string | null): string {
-  const message = task.first_message ?? "";
+export function firstInput(
+  task: TaskView,
+  proposal: string | null,
+  images: readonly string[] = [],
+): string {
+  // The `[AW image …]` lines of the first message go right after its text (image-attachments).
+  const text = task.first_message ?? "";
+  const message = images.length > 0 ? [text, ...images].filter(Boolean).join("\n") : text;
   if (proposal === null && task.parent === null) return message;
   const key = task.key ?? task.id;
   const parts = [message];

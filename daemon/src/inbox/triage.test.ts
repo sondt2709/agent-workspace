@@ -21,7 +21,7 @@ afterEach(async () => {
 
 const log = { info() {}, warn() {}, error() {}, child: () => log } as unknown as Logger;
 
-async function startSession(projects: string[], checkouts: string[]) {
+async function startSession(projects: string[], checkouts: string[], withImages = false) {
   home = await mkdtemp(join(tmpdir(), "aw-triage-"));
   const opened: { command: string[] }[] = [];
   const tools = {
@@ -44,6 +44,7 @@ async function startSession(projects: string[], checkouts: string[]) {
     awLaunch: "/opt/aw/bin/aw-launch",
   } as unknown as SessionTools;
   const knowledge = join(home, "AW", "Personal", "knowledge");
+  const images = join(home, "AW", "Personal", "tasks", "inbox", "artifacts");
   const settings = {
     home,
     userHome: home,
@@ -58,6 +59,7 @@ async function startSession(projects: string[], checkouts: string[]) {
     workspace: "ws-1",
     stateDir: join(home, "inbox", "ws-1"),
     knowledgeDir: knowledge,
+    ...(withImages ? { imagesDir: images } : {}),
     checkouts: () => Promise.resolve(checkouts),
     session: "01a20400-0000-7000-8000-00000000aa01",
     key: projects.length === 0 ? "direct" : "api-platform",
@@ -67,7 +69,7 @@ async function startSession(projects: string[], checkouts: string[]) {
     instruction: "",
   });
   await triage.open("new", "[AW triage batch b1] 2 new messages.");
-  return { home, triage, knowledge, opened };
+  return { home, triage, knowledge, opened, images };
 }
 
 describe("Triage session launch", () => {
@@ -99,6 +101,16 @@ describe("Triage session launch", () => {
   });
 
   // Openspec agent-session-link: only a person Start or Resume opens a session.
+  it("reads the images of the Inbox asks (openspec image-attachments)", async () => {
+    const { home, triage, knowledge, images } = await startSession([], [], true);
+    const allow = (
+      JSON.parse(await readFile(sessionPaths(home, triage.id).settings, "utf8")) as {
+        permissions: { allow: string[] };
+      }
+    ).permissions.allow;
+    expect(allow).toEqual([UNTRUSTED_MCP_TOOLS, `Read(/${knowledge}/**)`, `Read(/${images}/**)`]);
+  });
+
   it("sends nothing to a session that does not run, and opens no pane for it", async () => {
     const { triage, opened } = await startSession([], []);
     await expect(triage.send("[AW triage batch b2] 1 new message.")).rejects.toThrow(

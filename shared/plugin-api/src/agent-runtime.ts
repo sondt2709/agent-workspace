@@ -107,6 +107,11 @@ export interface SessionSettingsInput {
   personCommands: readonly string[];
   /** The status line command, or null. */
   statusLine: string | null;
+  /**
+   * Absolute folders that the agent may read with no prompt, for example the images of the task
+   * (openspec image-attachments). Reads only. Absent: none.
+   */
+  readDirs?: readonly string[];
 }
 
 /**

@@ -108,8 +108,16 @@ interface WorkspaceSlot {
   name: string | null;
   /** The open attempt that runs now: one at a time per slot. */
   opening: Promise<boolean> | null;
+  /** The close of the state "folder missing" that runs now. An open waits for it. */
+  closing: Promise<void> | null;
   retrying: boolean;
 }
+
+/**
+ * The name that selects a slot. An open retry puts a new service with no view in the slot, so the
+ * slot keeps the name (openspec fix-missing-root-merge).
+ */
+const slotName = (slot: WorkspaceSlot): string | null => slot.service.name ?? slot.name;
 
 export interface InitWorkspaceInput {
   /** The workspace folder itself. Leave it out for a location (openspec workspace-folder). */
@@ -478,6 +486,7 @@ export class Daemon {
       folderProblem: null,
       name: null,
       opening: null,
+      closing: null,
       retrying: false,
     };
     this.#slots.set(entry.id, slot);
@@ -492,6 +501,8 @@ export class Daemon {
   #tryOpen(slot: WorkspaceSlot, fresh: boolean): Promise<boolean> {
     if (slot.opening) return slot.opening;
     const attempt = (async () => {
+      // A close of "folder missing" that still runs must not close the service of this open.
+      await slot.closing;
       if (fresh) slot.service = this.#newService(slot.entry);
       const service = slot.service;
       // The folder check before each open (openspec workspace-move): a missing folder never
@@ -585,14 +596,28 @@ export class Daemon {
       { workspace: slot.entry.id, root: slot.entry.path, code: problem.code },
       "The workspace folder is not valid: AW writes nothing in it",
     );
-    await this.sessions?.detach(slot.entry.id).catch((error: unknown) => {
-      this.log.warn({ err: error, workspace: slot.entry.id }, "The sessions did not detach");
-    });
-    await slot.service.close().catch(() => undefined);
-    await this.#sync?.pauseWorkspace(slot.entry.id, slot.entry.path);
+    // The service and the path of this problem: "Change folder" can open a new service in the
+    // slot while this close runs (openspec fix-missing-root-merge).
+    const { id, path } = slot.entry;
+    const service = slot.service;
+    const close = (async () => {
+      await this.sessions?.detach(id).catch((error: unknown) => {
+        this.log.warn({ err: error, workspace: id }, "The sessions did not detach");
+      });
+      await service.close().catch(() => undefined);
+      await this.#sync?.pauseWorkspace(id, path).catch((error: unknown) => {
+        this.log.warn({ err: error, workspace: id }, "The engine folders did not pause");
+      });
+    })();
+    slot.closing = close;
+    try {
+      await close;
+    } finally {
+      if (slot.closing === close) slot.closing = null;
+    }
     this.bus.emit("message", {
       type: "changed",
-      workspace: slot.entry.id,
+      workspace: id,
       tasks: [],
       workspace_changed: true,
       documents_changed: false,
@@ -607,8 +632,17 @@ export class Daemon {
   async #checkFolder(id: string): Promise<boolean> {
     const slot = this.#slots.get(id);
     if (!slot || slot.error !== null || slot.opening !== null) return slot?.error === null;
-    const problem = await checkWorkspaceFolder(slot.entry.path, id).catch(() => null);
-    if (problem === null || this.#slots.get(id) !== slot || slot.error !== null) return true;
+    const { path } = slot.entry;
+    const service = slot.service;
+    const problem = await checkWorkspaceFolder(path, id).catch(() => null);
+    // A check that started before "Change folder" or a new open is stale: it must not close the
+    // workspace that opened in the meantime (openspec fix-missing-root-merge).
+    const stale =
+      this.#slots.get(id) !== slot ||
+      slot.entry.path !== path ||
+      slot.service !== service ||
+      slot.opening !== null;
+    if (problem === null || stale || slot.error !== null) return true;
     await this.#folderMissing(slot, problem);
     this.#scheduleRetry(slot);
     return false;
@@ -711,14 +745,14 @@ export class Daemon {
       }
       if (slots.length > 1) {
         throw invalid("More than one workspace exists. Select one with --workspace <name or id>.", {
-          workspaces: slots.map((s) => ({ id: s.entry.id, name: s.service.name })),
+          workspaces: slots.map((s) => ({ id: s.entry.id, name: slotName(s) })),
         });
       }
       slot = slots[0];
     } else {
       slot = this.#slots.get(selector);
       if (!slot) {
-        const named = slots.filter((s) => s.service.name === selector);
+        const named = slots.filter((s) => slotName(s) === selector);
         if (named.length > 1) {
           throw new ServiceError(
             "ambiguous",

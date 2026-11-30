@@ -87,6 +87,7 @@ data class SessionStart(
  * 1.3 s and the card shows "Answer sent" at once. One action at a time: the clock of the writer is
  * not shared between threads.
  */
+@Suppress("LongParameterList") // newId, io and images have defaults: the tests set them.
 class PhoneActions(
     private val writer: EventWriter,
     private val snapshot: () -> WorkspaceSnapshot,
@@ -94,6 +95,8 @@ class PhoneActions(
     private val time: TimeSource,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val newId: (Long) -> String = { Uuid7.next(it) },
+    /** The image writes of the phone (openspec image-attachments); null: a message has no images. */
+    private val images: AttachmentWriter? = null,
 ) {
     private val lock = Mutex()
 
@@ -155,15 +158,21 @@ class PhoneActions(
         }
     }
 
-    /** Asks the triage agent about a card: `inbox.ask`. */
+    /** Asks the triage agent about a card: `inbox.ask`, with the images in `tasks/inbox/artifacts/<phone>/`. */
     suspend fun askCard(
         card: String,
         text: String,
+        images: List<ImageInput> = emptyList(),
     ): ActionResult {
         if (snapshot().cards.none { it.card == card }) return ActionResult.Refused(NO_CARD)
         if (text.isBlank()) return ActionResult.Refused("Write a question.")
-        val data = InboxAskV1(card, newId(time.now()), text.trim())
-        return writeWorkspace { path -> writer.write(path, "inbox.ask", InboxAskV1.serializer(), data) }
+        images.problemFor(this.images)?.let { return ActionResult.Refused(it) }
+        val ask = newId(time.now())
+        return withImages(AttachmentWriter.INBOX, images) { list ->
+            val records = list.map { InboxAskV1.AttachmentsItem(it.path, it.size, it.sha256, it.type) }
+            val data = InboxAskV1(card, ask, text.trim(), records.ifEmpty { null })
+            locked(WORKSPACE) { path -> writer.write(path, "inbox.ask", InboxAskV1.serializer(), data) }
+        }
     }
 
     /** Sends a reply to the thread of a card: the collecting computer posts it once. */
@@ -238,23 +247,66 @@ class PhoneActions(
     }
 
     private suspend fun writeWorkspace(block: (String) -> Unit): ActionResult {
-        val path = EventWriter.workspaceLog(writer.device)
-        val result = lock.withLock { writeLocked(WORKSPACE, path, snapshot(), block) }
-        if (result is ActionResult.Done) afterWrite(path)
+        val result = locked(WORKSPACE, block)
+        if (result is ActionResult.Done) afterWrite(result.path)
         return result
     }
 
-    /** Sends free text to the running session of a task: `message.sent {id, text, to_session}`. */
+    /**
+     * Writes [images] into the owner folder, then the event with [write] and the records; the images
+     * go away again when the event is not written. A scan of each image comes before [afterWrite].
+     */
+    private suspend fun withImages(
+        owner: String,
+        images: List<ImageInput>,
+        write: suspend (List<Attachment>) -> ActionResult,
+    ): ActionResult {
+        val store = this.images
+        val list =
+            if (images.isEmpty() || store == null) {
+                emptyList()
+            } else {
+                try {
+                    withContext(io) { store.write(owner, images) }
+                } catch (e: java.io.IOException) {
+                    return ActionResult.Refused("The phone could not write the image: ${e.message}")
+                }
+            }
+        val result =
+            try {
+                write(list)
+            } catch (e: SchemaViolation) {
+                ActionResult.Refused("Check the field ${e.field}: ${e.message}")
+            }
+        if (result !is ActionResult.Done) {
+            store?.let { withContext(io) { it.remove(owner, list) } }
+            return result
+        }
+        if (store != null) for (item in list) store.afterImage(AttachmentWriter.file(owner, item.path))
+        afterWrite(result.path)
+        return result
+    }
+
+    /**
+     * Sends free text to the running session of a task: `message.sent {id, text, to_session}`, with the
+     * images in `tasks/<task>/artifacts/<phone>/`. A message with images can have no text.
+     */
     suspend fun sendMessage(
         task: String,
         text: String,
+        images: List<ImageInput> = emptyList(),
     ): ActionResult {
         val view = snapshot().task(task) ?: return ActionResult.Refused("The task is not on this phone.")
-        if (text.isBlank()) return ActionResult.Refused("Write a message.")
+        if (text.isBlank() && images.isEmpty()) return ActionResult.Refused("Write a message.")
         val session = view.session?.takeIf { ScreenStates.canMessage(view) }
         if (session == null) return ActionResult.Refused("No session runs for this task. Start a session first.")
-        val data = MessageSentV1(newId(time.now()), text, session.session)
-        return write(task) { path -> writer.write(path, "message.sent", MessageSentV1.serializer(), data) }
+        images.problemFor(this.images)?.let { return ActionResult.Refused(it) }
+        val id = newId(time.now())
+        return withImages(task, images) { list ->
+            val records = list.map { MessageSentV1.AttachmentsItem(it.path, it.size, it.sha256, it.type) }
+            val data = MessageSentV1(id, text, session.session, attachments = records.ifEmpty { null })
+            locked(task) { path -> writer.write(path, "message.sent", MessageSentV1.serializer(), data) }
+        }
     }
 
     /**
@@ -309,7 +361,10 @@ class PhoneActions(
      * knows. "Start a session now" gives the assignee, the session host and the session options;
      * "Do not start a session" gives none of them, and no session starts (openspec agent-session-link).
      */
-    suspend fun createTask(draft: NewTaskDraft): ActionResult {
+    suspend fun createTask(
+        draft: NewTaskDraft,
+        images: List<ImageInput> = emptyList(),
+    ): ActionResult {
         val now = snapshot()
         val assignee = draft.assignee?.trim()?.takeIf { it.isNotEmpty() }
         val options = draft.sessionOptions?.takeIf { assignee != null }
@@ -319,7 +374,7 @@ class PhoneActions(
                 draft.firstMessage.isBlank() -> "Write the first message."
                 project == null -> "Select a project."
                 project.archived -> "${project.slug} is archived: it gets no new tasks."
-                else -> options?.problem()
+                else -> options?.problem() ?: images.problemFor(this.images)
             }
         if (problem != null) return ActionResult.Refused(problem)
         val prefix = now.keyPrefix ?: return ActionResult.Refused(NO_KEY_PREFIX)
@@ -349,20 +404,17 @@ class PhoneActions(
                 return ActionResult.Refused("Check the field ${e.field}: ${e.message}")
             }
         val path = EventWriter.taskLog(task, writer.device)
-        val result =
+        return withImages(task, images) { list ->
+            val records = list.map { TaskCreatedV1.AttachmentsItem(it.path, it.size, it.sha256, it.type) }
             lock.withLock {
                 val fresh = snapshot()
                 val freshPrefix = fresh.keyPrefix ?: return@withLock ActionResult.Refused(NO_KEY_PREFIX)
                 val key = freeKey(fresh, freshPrefix)
-                writeLocked(
-                    task,
-                    path,
-                    fresh,
-                ) { writer.write(it, "task.created", TaskCreatedV1.serializer(), data.copy(key = key)) }
+                val event = data.copy(key = key, attachments = records.ifEmpty { null })
+                writeLocked(task, path, fresh) { writer.write(it, "task.created", TaskCreatedV1.serializer(), event) }
                     .also { if (it is ActionResult.Done) issue(key, freshPrefix) }
             }
-        if (result is ActionResult.Done) afterWrite(path)
-        return result
+        }
     }
 
     /**
@@ -494,10 +546,19 @@ class PhoneActions(
         task: String,
         block: (String) -> Unit,
     ): ActionResult {
-        val path = EventWriter.taskLog(task, writer.device)
-        val result = lock.withLock { writeLocked(task, path, snapshot(), block) }
-        if (result is ActionResult.Done) afterWrite(path)
+        val result = locked(task, block)
+        if (result is ActionResult.Done) afterWrite(result.path)
         return result
+    }
+
+    /** Writes one event to the log of [task] ([WORKSPACE]: the workspace log) in [lock], with no [afterWrite]. */
+    private suspend fun locked(
+        task: String,
+        block: (String) -> Unit,
+    ): ActionResult {
+        val path =
+            if (task == WORKSPACE) EventWriter.workspaceLog(writer.device) else EventWriter.taskLog(task, writer.device)
+        return lock.withLock { writeLocked(task, path, snapshot(), block) }
     }
 
     /** Writes one event; the caller holds [lock]. */
@@ -535,3 +596,11 @@ class PhoneActions(
             "The phone does not have workspace.yaml of this workspace yet. Wait for the sync, then try again."
     }
 }
+
+/** Null when the images can go with a message of a phone with [writer], else the text for the person. */
+private fun List<ImageInput>.problemFor(writer: AttachmentWriter?): String? =
+    when {
+        isEmpty() -> null
+        writer == null -> "This phone cannot send images."
+        else -> AttachmentRules.problem(this)
+    }
