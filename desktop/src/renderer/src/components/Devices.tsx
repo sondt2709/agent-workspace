@@ -323,7 +323,7 @@ export function DevicesPage() {
   const seen = new Map((presence.data?.devices ?? []).map((p) => [p.device, p]));
   const engine = sync.data?.engine;
   // This device first, then the other devices by name.
-  const list = [...(devices.data ?? [])].sort(
+  const list = (devices.data ?? []).toSorted(
     (a, b) => Number(b.this_device) - Number(a.this_device) || a.name.localeCompare(b.name),
   );
   return (

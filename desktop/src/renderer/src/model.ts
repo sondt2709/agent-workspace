@@ -347,11 +347,9 @@ export interface ResultArtifact {
 
 /** The artifacts of the result of an "Approve result" gate (its `file` is the result file). */
 export function resultArtifacts(rows: readonly EventRow[], gate: Gate): ResultArtifact[] {
-  const result = [...rows]
-    .reverse()
-    .find(
-      (r) => r.type === "result.posted" && (gate.file === null || r.event.data.file === gate.file),
-    );
+  const result = rows.findLast(
+    (r) => r.type === "result.posted" && (gate.file === null || r.event.data.file === gate.file),
+  );
   const paths = Array.isArray(result?.event.data.artifacts)
     ? result.event.data.artifacts.filter((p): p is string => typeof p === "string")
     : [];
