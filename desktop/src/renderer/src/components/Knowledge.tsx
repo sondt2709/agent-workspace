@@ -123,7 +123,7 @@ function FileView({ ws, path }: { ws: string; path: string }) {
   }
   const fm = file.data.front_matter;
   // The history route gives the changes oldest first; the view shows the newest first.
-  const changes = [...(history.data ?? [])].reverse();
+  const changes = (history.data ?? []).toReversed();
   const learned = learnedLabel(changes);
   const last = changes[0];
   return (
