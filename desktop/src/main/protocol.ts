@@ -29,6 +29,9 @@ export function cspFor(nonce: string): string {
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
+    // A string write to a DOM sink (innerHTML, eval) throws. The app needs no Trusted Types policy.
+    "require-trusted-types-for 'script'",
+    "trusted-types 'none'",
   ].join("; ");
 }
 

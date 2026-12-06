@@ -523,8 +523,8 @@ export function suggested(
     .filter((w) => w.length > 2 && w !== "app" && w !== "api");
   const matched = channels.filter((c) => words.some((w) => c.name.toLowerCase().includes(w)));
   if (matched.length > 0) return matched;
-  return [...channels]
-    .sort((a, b) => (b.last_message_at ?? "").localeCompare(a.last_message_at ?? ""))
+  return channels
+    .toSorted((a, b) => (b.last_message_at ?? "").localeCompare(a.last_message_at ?? ""))
     .slice(0, RECENT);
 }
 
@@ -843,7 +843,7 @@ function TopicDialog(props: {
         <ToggleButtonGroup
           size="small"
           value={s.days}
-          onChange={(_e, days: number[]) => setS({ ...s, days: [...days].sort((x, y) => x - y) })}
+          onChange={(_e, days: number[]) => setS({ ...s, days: days.toSorted((x, y) => x - y) })}
           aria-label="Days"
         >
           {DAYS.map((d, i) => (

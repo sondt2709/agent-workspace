@@ -49,6 +49,12 @@ describe("serveApp", () => {
     expect(second.headers.get("Content-Security-Policy")).not.toContain(nonce);
   });
 
+  it("enforces Trusted Types and allows no policy", () => {
+    const directives = cspFor("n").split("; ");
+    expect(directives).toContain("require-trusted-types-for 'script'");
+    expect(directives).toContain("trusted-types 'none'");
+  });
+
   it("serves assets with their type and gives 404 outside the root", async () => {
     const js = await serveApp(root, "app://aw/assets/a.js");
     expect(js.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
