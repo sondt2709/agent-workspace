@@ -1,0 +1,49 @@
+{
+  "name": "@aw/mobile",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Spike: the Capacitor phone app. The WebView shows @aw/app-ui; Node 24 runs awd in the mobile role (openspec spike-capacitor-mobile).",
+  "license": "MIT",
+  "type": "module",
+  "prettier": "@aw/config/prettier",
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
+    "test": "vitest run",
+    "build:web": "vite build",
+    "build:node": "node scripts/build-node.ts",
+    "build": "vite build && node scripts/build-node.ts",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@aw/app-ui": "workspace:*",
+    "@aw/client": "workspace:*",
+    "@aw/core": "workspace:*",
+    "@aw/daemon": "workspace:*",
+    "@aw/schema": "workspace:*",
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3",
+    "capacitor-nodejs": "https://github.com/RockinChaos/capacitor-nodejs/releases/download/v1.0.0-beta.16/capacitor-nodejs-1.0.0-beta.16.tgz",
+    "pino": "10.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@aw/config": "workspace:*",
+    "@capacitor/cli": "8.6.3",
+    "@types/node": "catalog:",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "catalog:",
+    "eslint": "catalog:",
+    "globals": "catalog:",
+    "prettier": "catalog:",
+    "rolldown": "1.2.19",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -107,7 +107,7 @@ export interface HostDeps {
   openableFolder(path: string): Promise<string>;
   /** Shows a checked absolute path in Finder (`shell.showItemInFolder`). */
   showItem(path: string): void;
-  settings(): AppSettings;
+  settings(): AppSettings | Promise<AppSettings>;
   setOpenAtLogin(open: boolean): AppSettings;
   /** Stores the Appearance choice and applies it to `nativeTheme.themeSource`. */
   setAppearance(appearance: Appearance): Promise<AppSettings>;

@@ -3,6 +3,7 @@
 packages:
   - "daemon"
   - "desktop"
+  - "mobile"
   - "shared/*"
   - "plugins/*"
   - "e2e"

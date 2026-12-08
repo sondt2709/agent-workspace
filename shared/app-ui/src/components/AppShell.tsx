@@ -668,6 +668,12 @@ export function AppShell() {
   // A workspace route of a workspace whose folder is missing shows one page (workspace-move).
   const missing = ws ? workspaces.data?.find((w) => w.id === ws && w.folder_problem) : undefined;
   useEffect(() => setDrawer(false), [location.pathname]);
+  const platform = usePlatform();
+  // The system Back first closes the navigation drawer; else the app goes back in its history.
+  useEffect(
+    () => platform.onBack?.(() => (drawer ? (setDrawer(false), true) : false)),
+    [platform, drawer],
+  );
   const width = wide ? DRAWER_WIDTH : RAIL_WIDTH;
   return (
     <DialogsProvider ws={current}>
@@ -677,16 +683,31 @@ export function AppShell() {
       <Box
         sx={{
           display: "flex",
-          height: "100vh",
+          height: "100dvh",
           bgcolor: "background.default",
           color: "text.primary",
+          // Edge to edge on Android: keep the content out of the status bar and the gesture bar.
+          ...(platform.safeArea && {
+            boxSizing: "border-box",
+            pt: "env(safe-area-inset-top)",
+            pb: "env(safe-area-inset-bottom)",
+            pl: "env(safe-area-inset-left)",
+            pr: "env(safe-area-inset-right)",
+          }),
         }}
       >
         {phone ? (
           <Drawer
             open={drawer}
             onClose={() => setDrawer(false)}
-            slotProps={{ paper: { sx: { width: DRAWER_WIDTH } } }}
+            slotProps={{
+              paper: {
+                sx: {
+                  width: DRAWER_WIDTH,
+                  ...(platform.safeArea && { pt: "env(safe-area-inset-top)" }),
+                },
+              },
+            }}
           >
             <Sidebar current={current} compact={false} onNavigate={() => setDrawer(false)} />
           </Drawer>
