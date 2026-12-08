@@ -63,5 +63,5 @@ Rules:
 | `clamp_lines`, `clamp` | The cut of a long agent message in Activity |
 
 Rules:
-1. The desktop (`desktop/src/renderer/src/activity-model.test.ts`) and the phone (`android/control/src/jvmTest/.../ActivityRuleTest.kt`) compare their table and their rule with this file.
+1. The desktop (`shared/app-ui/src/activity-model.test.ts`) and the phone (`android/control/src/jvmTest/.../ActivityRuleTest.kt`) compare their table and their rule with this file.
 2. A new event type in the contract needs an entry in `places` and in both tables, in the same pull request.

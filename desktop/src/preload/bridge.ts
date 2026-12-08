@@ -6,7 +6,7 @@ import {
   type AwBridge,
   type ConnectionState,
   type StreamMessage,
-} from "../shared/channels.ts";
+} from "@aw/app-ui/channels";
 
 /** The parts of `ipcRenderer` that the bridge uses. */
 export interface BridgeIpc {
@@ -16,7 +16,7 @@ export interface BridgeIpc {
   removeListener(channel: string, listener: (event: unknown, ...args: unknown[]) => void): unknown;
 }
 
-export function createBridge(ipc: BridgeIpc): AwBridge {
+export function createBridge(ipc: BridgeIpc, os: string = process.platform): AwBridge {
   function listen<T>(channel: string) {
     return (listener: (payload: T) => void) => {
       const handler = (_event: unknown, payload: unknown) => listener(payload as T);
@@ -27,6 +27,7 @@ export function createBridge(ipc: BridgeIpc): AwBridge {
     };
   }
   return {
+    os,
     call: (method, args) => ipc.invoke(CHANNELS.call, { method, args }) as never,
     onEvent: listen<StreamMessage>(CHANNELS.event),
     onConnection: listen<ConnectionState>(CHANNELS.connection),

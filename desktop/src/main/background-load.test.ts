@@ -1,8 +1,8 @@
 // The background load of the main process with the presence (openspec revoke-device): a task of a
 // revoked device gets the shown pause, so the notifications and the Tray count see it.
+import type { Task } from "@aw/app-ui/channels";
 import type { AwClient } from "@aw/client";
 import { describe, expect, it } from "vitest";
-import type { Task } from "../shared/channels.ts";
 import { loadBackground } from "./background-load.ts";
 import { taskNotifications } from "./notifications.ts";
 import { countNeedsYou } from "./tray.ts";

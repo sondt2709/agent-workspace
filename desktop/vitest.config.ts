@@ -1,30 +1,10 @@
-// Unit tests: main, preload and the contract run in Node; renderer components run in jsdom.
-import react from "@vitejs/plugin-react";
+// Unit tests of main, the preload and the scripts (Node). The renderer and its tests are in
+// shared/app-ui.
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    projects: [
-      {
-        test: {
-          name: "node",
-          include: [
-            "src/main/**/*.test.ts",
-            "src/preload/**/*.test.ts",
-            "src/shared/**/*.test.ts",
-            "scripts/**/*.test.ts",
-          ],
-          environment: "node",
-        },
-      },
-      {
-        plugins: [react()],
-        test: {
-          name: "renderer",
-          include: ["src/renderer/**/*.test.{ts,tsx}"],
-          environment: "jsdom",
-        },
-      },
-    ],
+    include: ["src/main/**/*.test.ts", "src/preload/**/*.test.ts", "scripts/**/*.test.ts"],
+    environment: "node",
   },
 });

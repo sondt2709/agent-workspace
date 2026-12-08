@@ -542,3 +542,116 @@ Other phase 1 checks:
 4. Record `loginExpiresAt` for 30 days, and ask Anthropic for a written position on T2.
 
 Phase 2: the iroh spikes in the relay transport decision, and a knowledge backup to a real R2 bucket with 2 writers and a full restore.
+
+## 15. Round 7: a Capacitor phone app with the desktop UI and awd (2026-12-08)
+The spike `spike-capacitor-mobile` checks one implementation for the desktop and the phone. The phone app shows the React renderer of the desktop in a WebView. awd runs in the `mobile` role on Node 24 in the same app. The spike used only emulators and a synthetic seed workspace. It did not sync with a real device.
+
+| ID | Claim | Verdict |
+|---|---|---|
+| CP1 | The desktop renderer moves to `shared/app-ui` with no Vite alias, and the desktop still passes `task check` | Verified |
+| CP2 | Explicit platform fields replace the user agent check, and a screen hides an action that the platform does not have | Verified |
+| CP3 | awd runs on Android in the `mobile` role on Node 24 with no change to `daemon/` | Verified |
+| CP4 | `node:sqlite` works on Android, and the index agrees with the task files | Verified |
+| CP5 | The phone answers a gate through the shared call routing, and the answer goes into the task log | Verified |
+| CP6 | awd starts the bundled engine `libawsync.so` with its own TypeScript controller | Verified |
+| CP7 | Node stays alive 5 min with the screen off, in Doze, while the foreground service runs | Verified |
+| CP8 | A Kotlin Capacitor plugin calls `android/engine` and the Android Keystore | Verified |
+| CP9 | Playwright drives the WebView with the role selectors of the desktop tests | Verified |
+| CP10 | The APK size, the start time and the memory are near the Compose app | Partly |
+| CP11 | The Node 24 runtime is a maintained, released build | Refuted |
+
+### CP1, CP2. Shared renderer and platform fields
+**Evidence.**
+- Commit `49b4a999` moves 126 files with `git mv`: the renderer, the bridge contract and the call routing. The commit adds 790 lines and removes 357 lines.
+- `shared/app-ui` has 20,358 source lines and 12,167 test lines. The desktop keeps an 8-line renderer entry.
+- `cd desktop && task check`: 89 tests and the build pass. `shared/app-ui`: 50 test files, 550 tests pass.
+- `Platform` (`shared/app-ui/src/platform.tsx`) has `titleRow`, `shortcutMod`, `terminal`, `folderPicker`, `openFile`, `loginItem`, `phraseFile`, `onBack` and `safeArea`. `platform.test.tsx` checks that "Open the terminal" and "Open file" do not show on the phone. The test failed when the check was removed.
+
+**Gaps.**
+1. The composer hint "⌘↵ to send" is fixed text in `Thread.tsx`. It shows on the phone and on Linux.
+2. The task page shows the Terminal tab on the phone. The tab has no action there.
+
+### CP3, CP4, CP5. awd on Node 24
+**Evidence (emulator, API 34, x86_64).**
+- `process.version` is `v24.22.1`. `node:sqlite` reads the index: SQLite 3.53.4, 11 tables, 4 task rows. `listTasks` gives 4 tasks, and the workspace has 4 `task.yaml` files.
+- The test `mobile/e2e/phone.ts` clicks "Wait for the URL" on the task page. The task log `tasks/<id>/log/pixel-9.jsonl` gets the line `"type":"gate.answered"` with `"answer":"Wait for the URL"`.
+- Call latency from the WebView through Node to awd and back, 50 `task` calls: p50 20.3 ms, p95 28.1 ms. On the Mac, the same calls take p50 0.3 ms: the time goes to the Capacitor bridge.
+- awd is ready about 2.1 s after the WebView loads.
+
+**awd changes.** One change: `OsKeystore` in `shared/identity/src/keystore.ts` loads `@napi-rs/keyring` only when it is used. The phone uses `AW_KEYSTORE=file`. `daemon/` has no change.
+
+**Mobile adapters.** `mobile/node/src/host.ts` starts awd with `sessions: false` and `watch: false`, no MCP server and the file keystore. The computer actions (terminal, folder picker, file open, login item) give the error "… is not available on the phone".
+
+### CP6, CP8. Engine and Kotlin plugins
+**Evidence.**
+- The Node host finds the native library folder from the path of `libnode.so` in `/proc/self/maps`. It sets `AW_SYNC_ENGINE` to `libawsync.so` in that folder.
+- The awd log shows "The sync engine runs" with 2 engine processes. The Devices screen shows "Running". `AW_SYNC_COMMUNITY=off`, and the workspace has no other device.
+- `AwEnginePlugin` uses `SyncEngineController` from the `android/engine` AAR (a Gradle file dependency, not a copy). It reports the state, the peers and the installed binary (33,975,576 bytes).
+- `AwKeystorePlugin` seals and opens a text with an AES-GCM key of the Android Keystore.
+- `AwServicePlugin` starts a `specialUse` foreground service. `AwQrPlugin` and `AwFilesPlugin` exist. A push plugin is not in the spike.
+
+**Design consequence.** awd already controls the engine on the phone. The Kotlin engine controller is then not necessary. The Kotlin code can shrink to the plugins for the OS: Keystore, push, QR, file open and the foreground service.
+
+### CP7. Background
+**Evidence.** `mobile/` starts `AwNodeService` (`specialUse`) when awd is ready. The check turns the screen off, unplugs the battery and forces Doze (`dumpsys deviceidle force-idle`).
+- Before: app process 7685, engine processes 7872 and 7883. `GET /v1/status` on the awd socket gives `200 OK`.
+- After 300 s: the same 3 processes. Deep state `IDLE`, screen `Asleep`. `GET /v1/status` gives `200 OK`. The service has `isForeground=true`.
+
+The check used an emulator. A real phone can stop the app for other causes, for example the "Restricted" battery mode (VM4).
+
+### CP9. Playwright in the WebView
+`chromium.connectOverCDP` fails with the WebView: "Browser context management is not supported". The Android API of Playwright (`_android.devices()`, then `device.webView()`) works through the adb server. The test uses `getByRole("button", { name: "Wait for the URL" })`, the selector style of `GateCard.test.tsx`.
+
+### CP10. Size, start and memory
+Emulator 412 dp, API 34. The Compose app is the debug APK of commit `05e31b2`, not paired.
+
+| Item | Capacitor spike | Compose app |
+|---|---|---|
+| Debug APK, arm64-v8a and x86_64 | 129,688,246 bytes | 89,383,106 bytes |
+| Native libraries per ABI, not compressed | 129 MB (`libnode.so` 95 MB) | 37 MB |
+| Cold start, `am start -W` TotalTime, 5 runs | 1127–1343 ms | 1546–2343 ms |
+| PSS of the app process | 211 MB | 102 MB |
+| WebView renderer process | 157 MB | none |
+
+- The first frame of the spike comes sooner, but the data shows only when awd is ready (about 2.1 s).
+- AGP strips `libnode.so` from 117 MB to 95 MB. It is 37 MB compressed. An arm64-only APK is about 75 MB.
+- The spike uses about 3.5 times the memory of the Compose app. The Compose app was not paired, so its engine did not run. The 2 engine processes of the spike use 54 MB RSS.
+
+### CP11. Node runtime
+- The official nodejs-mobile releases stop at Node 18. Node 24 comes from the fork `fogtape/nodejs-mobile` v24.22.1-0. It is a prerelease, tested by its author only on emulators.
+- `mobile/node-runtime.json` pins the zip by sha256 (`d6fd9f61…`). `mobile/scripts/node-runtime.ts` checks the hash and copies the libraries into Capacitor-NodeJS.
+- Capacitor-NodeJS (fork RockinChaos, v1.0.0-beta.16) has no option to select the runtime and no foreground service. The spike adds both.
+
+### Build notes
+1. Capacitor 8 uses AGP 8.13. The dependencies of `android/engine` (okhttp 5.5.1) need compile SDK 37, which AGP 8.13 does not know. The spike adds a local `platforms/android-37` copy of `android-37.0` without `package.xml` (SDK XML version 4).
+2. `android/` uses AGP 9.5 and Gradle 9.9. A composite build with Capacitor is not possible, so the spike uses the AARs of `:shared` and `:engine`.
+3. Capacitor logs each bridge payload in a debug build. The spike sets `"loggingBehavior": "none"`, so task data does not go to logcat.
+4. The Android 34 emulator image has WebView 113. Real phones update the WebView from Play.
+
+### Reused share
+| Part | Lines | Where |
+|---|---|---|
+| Renderer and its tests, moved | 20,358 + 12,167 tests | `shared/app-ui` |
+| Call routing and bridge contract, moved | 2,115 | `shared/app-ui/src/host`, `src/bridge` |
+| awd and libraries that the phone runs with no change | about 49,500 | `daemon/src`, `shared/{core,client,schema,identity}`, `plugins/sync-syncthing` |
+| New Node host | 545 + 44 tests | `mobile/node/src` |
+| New WebView entry and bridge | 176 | `mobile/web/src` |
+| New Kotlin plugins | 275 | `mobile/android/app/src/main/java` |
+| New build and evidence scripts | 417 | `mobile/scripts`, `mobile/e2e` |
+
+The current phone app has about 18,000 Kotlin lines (`android/shared` 5,928, `android/control` 7,716, `android/engine` 3,104, `android/identity` 1,322). The spike shows the same screens with about 1,000 new lines.
+
+### Risks
+1. **Node runtime.** One person maintains the Node 24 fork, and it is a prerelease. A Node security fix waits for that fork. AW must build the runtime in its own CI from a pinned source, or help the upstream project.
+2. **Battery.** Node, awd and the engine run all the time with the foreground service. The battery use on a real Pixel 9 is not measured. awd has timers for a computer, for example presence. They need a phone profile.
+3. **Background work.** Android 15+ limits foreground services. The `specialUse` type needs a Play review (AN19, AN22).
+4. **Memory.** About 370 MB with the WebView renderer. A phone with little memory can stop the app sooner.
+5. **Plugin fork.** Capacitor-NodeJS is a beta of a fork. AW needs its own copy of this small plugin.
+
+### Recommendation
+**Adopt with changes.** The phone gets the desktop screens and awd with about 1,000 new lines, and one implementation replaces about 18,000 Kotlin lines. Do these steps before the phone release:
+1. Build Node 24 for Android in AW CI from a pinned source. Keep the sha256 pin.
+2. Measure the battery and the memory on a real Pixel 9 for 24 h (S8). Add a phone power profile to awd.
+3. Add the push plugin, and the platform fields for the composer hint and the Terminal tab.
+4. Keep only the Kotlin plugins for the OS. Remove the Kotlin engine controller and the Kotlin file model from the phone path.
+5. Use an App Bundle, so each phone gets one ABI.

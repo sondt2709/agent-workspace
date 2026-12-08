@@ -1,6 +1,17 @@
 // The Electron main process: the window, the `app://` protocol, the one awd connection, the `call`
 // channel, and the background parts: notifications, the menu bar Tray, Sync before sleep and the
 // login item (docs/architecture.md 4.10, 6.3; docs/tech-stack.md 1.4; docs/phase-1.md 6.4, 10).
+import { dispatchCall, isTrustedSender, refusedSender, type HostDeps } from "@aw/app-ui/calls";
+import {
+  CHANNELS,
+  type AppCommand,
+  type Appearance,
+  type AppSettings,
+  type LoginItemState,
+} from "@aw/app-ui/channels";
+import { AwConnection } from "@aw/app-ui/connection";
+import { openableFolder, openablePath } from "@aw/app-ui/files";
+import { macLauncher } from "@aw/app-ui/terminal";
 import { AwClient } from "@aw/client";
 import { DesktopClient } from "@aw/client/desktop";
 import { DoctorClient } from "@aw/client/doctor";
@@ -28,19 +39,9 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pino } from "pino";
-import {
-  CHANNELS,
-  type AppCommand,
-  type Appearance,
-  type AppSettings,
-  type LoginItemState,
-} from "../shared/channels.ts";
 import { loadBackground, type BackgroundLoad } from "./background-load.ts";
 import { BackgroundRefresh } from "./background.ts";
-import { dispatchCall, isTrustedSender, refusedSender, type HostDeps } from "./calls.ts";
 import { CommandQueue } from "./commands.ts";
-import { AwConnection } from "./connection.ts";
-import { openableFolder, openablePath } from "./files.ts";
 import { chooseFolder } from "./folder-picker.ts";
 import {
   NotificationCenter,
@@ -52,7 +53,6 @@ import { PhraseBackup } from "./phrase-backup.ts";
 import { DesktopPrefs } from "./prefs.ts";
 import { APP_HOST, APP_SCHEME, APP_URL, serveApp } from "./protocol.ts";
 import { loadSettings } from "./settings.ts";
-import { macLauncher } from "./terminal.ts";
 import {
   countNeedsYou,
   countsAfterError,

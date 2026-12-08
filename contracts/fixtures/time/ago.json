@@ -1,5 +1,5 @@
 {
-  "description": "The relative time of a row (openspec phone-desktop-parity): seconds below 60, minutes below 60, hours below 24, then days. The seconds round half up. The desktop (desktop/src/renderer/src/model.ts ago) and the phone (android/control Texts.ago) run the same cases. Synthetic data, written by hand on 2026-11-27.",
+  "description": "The relative time of a row (openspec phone-desktop-parity): seconds below 60, minutes below 60, hours below 24, then days. The seconds round half up. The desktop (shared/app-ui/src/model.ts ago) and the phone (android/control Texts.ago) run the same cases. Synthetic data, written by hand on 2026-11-27.",
   "cases": [
     { "elapsedMs": 0, "text": "0 s ago" },
     { "elapsedMs": 1500, "text": "2 s ago" },

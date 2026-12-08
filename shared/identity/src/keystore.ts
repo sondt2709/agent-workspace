@@ -1,7 +1,8 @@
 // The keystore of a device (docs/architecture.md 4.1.2, docs/engineering-rules.md 6.1): the OS
 // keystore through `@napi-rs/keyring`, or a 0600 file on a computer with no session bus. The one
-// adapter module of `@napi-rs/keyring`.
-import { AsyncEntry } from "@napi-rs/keyring";
+// adapter module of `@napi-rs/keyring`. Only `OsKeystore` loads the native module, so the file
+// keystore works on a platform with no prebuild of it (Android, openspec spike-capacitor-mobile).
+import type { AsyncEntry } from "@napi-rs/keyring";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
@@ -109,21 +110,22 @@ export class OsKeystore implements Keystore {
     this.#scope = toBase32Lower(sha256(utf8(scope)).slice(0, 8));
   }
 
-  #entry(name: string): AsyncEntry {
+  async #entry(name: string): Promise<AsyncEntry> {
     checkName(name);
+    const { AsyncEntry } = await import("@napi-rs/keyring");
     return new AsyncEntry(this.service, `${name}.${this.#scope}`);
   }
 
   async get(name: string): Promise<string | null> {
-    return (await this.#entry(name).getPassword()) ?? null;
+    return (await (await this.#entry(name)).getPassword()) ?? null;
   }
 
   async set(name: string, value: string): Promise<void> {
-    await this.#entry(name).setPassword(value);
+    await (await this.#entry(name)).setPassword(value);
   }
 
   async delete(name: string): Promise<boolean> {
-    return this.#entry(name).deletePassword();
+    return (await this.#entry(name)).deletePassword();
   }
 }
 

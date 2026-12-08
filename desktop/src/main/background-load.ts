@@ -1,10 +1,10 @@
 // The load of the background refresh (openspec add-desktop-devices-knowledge, revoke-device): the
 // tasks of each ready workspace with the pause of the presence, as the renderer shows them, and the
 // sync state. So a task of a revoked device gets its notification and counts in the Tray.
+import type { Task, UnassignedTaskView } from "@aw/app-ui/channels";
 import type { AwClient } from "@aw/client";
 import { DesktopClient } from "@aw/client/desktop";
 import { tasksWithPresence } from "@aw/client/pause-load";
-import type { Task, UnassignedTaskView } from "../shared/channels.ts";
 import { countUnsynced } from "./tray.ts";
 
 export interface BackgroundLoad {

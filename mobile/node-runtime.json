@@ -1,0 +1,7 @@
+{
+  "$comment": "The Node runtime of the phone app (openspec spike-capacitor-mobile): the nodejs-mobile Android prebuilt of the fogtape fork. A prerelease; the release notes say it was tested only on emulators. The sha256 is the GitHub asset digest and the line of SHA256SUMS of the release (checked 2026-12-08).",
+  "version": "24.22.1-0",
+  "url": "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-24.22.1-0.zip",
+  "sha256": "d6fd9f610fe5d81fede8f0d400c5a62723247725a19831835f15abf4f0604250",
+  "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"]
+}

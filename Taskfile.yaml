@@ -16,6 +16,9 @@ includes:
   desktop:
     taskfile: ./desktop/Taskfile.yaml
     dir: ./desktop
+  mobile:
+    taskfile: ./mobile/Taskfile.yaml
+    dir: ./mobile
   plugins:
     taskfile: ./plugins/Taskfile.yaml
     dir: ./plugins
@@ -35,6 +38,7 @@ tasks:
       - task: shared:check
       - task: daemon:check
       - task: desktop:check
+      - task: mobile:check
       - task: plugins:check
       - task: e2e:check
       - task: android:check
