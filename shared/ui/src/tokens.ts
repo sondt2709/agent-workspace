@@ -120,7 +120,7 @@ export const tokens: Record<SchemeName, SchemeTokens> = {
 
 /** The font stacks (docs/design.md 3). The app bundles both variable fonts. */
 export const fonts = {
-  // "JetBrains Mono AW" (desktop/src/renderer/src/fonts/fonts.css) gives the glyphs that the first
+  // "JetBrains Mono AW" (shared/app-ui/src/fonts/fonts.css) gives the glyphs that the first
   // font does not have, for example the box drawing characters of a tree.
   sans: '"Inter Variable", Inter, "JetBrains Mono AW", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif',
   mono: '"Geist Mono Variable", "Geist Mono", "JetBrains Mono AW", ui-monospace, "SF Mono", Menlo, monospace',

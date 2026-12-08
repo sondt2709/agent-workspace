@@ -1,5 +1,5 @@
 {
-  "description": "The Needs you tab of the Inbox (openspec proposal-and-discussion): the rows of the tasks in the Needs you lane, with the reason, the title and the key, then the groups Working now (running), Paused and Queued, in this order and only when not empty. A task in the lane is in no group. The desktop (desktop/src/renderer/src/nav-model.ts inboxItems and listGroups) and the phone (android/control InboxItems) run the same cases. Synthetic data, written by hand on 2026-11-26.",
+  "description": "The Needs you tab of the Inbox (openspec proposal-and-discussion): the rows of the tasks in the Needs you lane, with the reason, the title and the key, then the groups Working now (running), Paused and Queued, in this order and only when not empty. A task in the lane is in no group. The desktop (shared/app-ui/src/nav-model.ts inboxItems and listGroups) and the phone (android/control InboxItems) run the same cases. Synthetic data, written by hand on 2026-11-26.",
   "cases": [
     {
       "name": "each reason, then the groups",

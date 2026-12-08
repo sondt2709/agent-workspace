@@ -4,11 +4,11 @@
 // (System, Light, Dark; openspec screens-align) and the text size of a proposal (openspec
 // proposal-and-discussion). One JSON file in the Electron user data folder, mode 0600, written
 // with a temporary file and a rename.
+import type { Appearance } from "@aw/app-ui/channels";
 import { loadProposalTextSize } from "@aw/client/gates";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import type { Appearance } from "../shared/channels.ts";
 
 export const APPEARANCES = ["system", "light", "dark"] as const satisfies readonly Appearance[];
 

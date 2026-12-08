@@ -1,6 +1,6 @@
+import { CHANNELS } from "@aw/app-ui/channels";
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { CHANNELS } from "../shared/channels.ts";
 import { createBridge, type BridgeIpc } from "./bridge.ts";
 
 function fakeIpc() {

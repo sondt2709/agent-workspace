@@ -1,5 +1,5 @@
+import type { AppCommand } from "@aw/app-ui/channels";
 import { describe, expect, it } from "vitest";
-import type { AppCommand } from "../shared/channels.ts";
 import { CommandQueue } from "./commands.ts";
 
 describe("CommandQueue (fix list 0-12)", () => {

@@ -1,5 +1,4 @@
 import { config } from "@aw/config/eslint";
-import pluginQuery from "@tanstack/eslint-plugin-query";
 import globals from "globals";
 
 export default [
@@ -9,5 +8,4 @@ export default [
     files: ["src/renderer/**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
   },
-  ...pluginQuery.configs["flat/recommended"],
 ];

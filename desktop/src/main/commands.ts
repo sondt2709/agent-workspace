@@ -1,7 +1,7 @@
 // The commands of the menu, the Tray and a notification click for the renderer (fix list 0-12).
 // A new window loads its page, and React subscribes to `aw:command` after the load event. So a
 // command waits until the renderer sends `aw:command-ready` after it subscribes.
-import type { AppCommand } from "../shared/channels.ts";
+import type { AppCommand } from "@aw/app-ui/channels";
 
 export class CommandQueue {
   readonly #deliver: (command: AppCommand) => void;

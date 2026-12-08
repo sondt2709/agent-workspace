@@ -1,4 +1,4 @@
-// The desktop renderer reads inbox-api.ts (desktop/src/shared/contract.ts), so it must not load
+// The desktop renderer reads inbox-api.ts (shared/app-ui/src/bridge/contract.ts), so it must not load
 // @aw/schema or schemas.ts, which have Node code. Its copies of the rules must agree with them.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";

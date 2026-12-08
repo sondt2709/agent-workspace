@@ -3,9 +3,9 @@
 // Electron import: index.ts gives a factory on the Electron `Notification`, tests give a fake. An
 // unsigned build cannot show them (`isSupported()` or the `failed` event), so the code path is unit
 // tested and the real check waits for the signed app.
+import type { Task, UnassignedTaskView } from "@aw/app-ui/channels";
+import { pauseLabel, sessionStopText } from "@aw/app-ui/pause-text";
 import type { ShownPause } from "@aw/client/pause";
-import type { Task, UnassignedTaskView } from "../shared/channels.ts";
-import { pauseLabel, sessionStopText } from "../shared/pause-text.ts";
 
 /** The bytes of a notification body that macOS shows; a longer command gets no action. */
 export const BODY_BYTES = 256;

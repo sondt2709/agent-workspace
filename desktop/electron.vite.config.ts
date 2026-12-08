@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 export default defineConfig({
   main: {
     // The workspace packages are TypeScript sources: bundle them. Node packages stay external.
-    build: { externalizeDeps: { exclude: ["@aw/client", "@aw/core", "@aw/ui"] } },
+    build: { externalizeDeps: { exclude: ["@aw/app-ui", "@aw/client", "@aw/core", "@aw/ui"] } },
   },
   preload: {
     // A sandboxed preload runs as CommonJS and can require only "electron": bundle everything.

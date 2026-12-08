@@ -1,5 +1,5 @@
+import type { Task } from "@aw/app-ui/channels";
 import { describe, expect, it, vi } from "vitest";
-import type { Task } from "../shared/channels.ts";
 import {
   assignNotifications,
   BODY_BYTES,

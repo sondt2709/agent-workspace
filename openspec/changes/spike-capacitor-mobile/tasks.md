@@ -1,0 +1,46 @@
+## 1. Shared renderer package
+
+- [ ] 1.1 Create `shared/app-ui` (package, tsconfig, ESLint, Prettier, Vitest, Taskfile) and `git mv` the renderer and its tests into it
+- [ ] 1.2 Move the bridge contract (`desktop/src/shared/*`) to `shared/app-ui/src/bridge/`
+- [ ] 1.3 Move the call routing and its Node helpers (`calls`, `setup-calls`, `files`, `artifacts`, `task-image`, `connection`) to `shared/app-ui/src/host/`
+- [ ] 1.4 Make the desktop import `@aw/app-ui`; keep a short renderer entry in `desktop/src/renderer`
+- [ ] 1.5 Pass `cd desktop && task check` and `cd shared/app-ui && task check`
+
+## 2. Platform capability interface
+
+- [ ] 2.1 Add `Platform` (context, fields, desktop and phone values) and remove the user agent check
+- [ ] 2.2 Hide each action that the platform does not have (terminal, folder picker, file open, login item, phrase file)
+- [ ] 2.3 Add safe areas and the system Back to the phone shell; check 360 dp to wide
+- [ ] 2.4 Add tests for the hidden actions; break the code once to see them fail
+
+## 3. awd in the mobile role
+
+- [ ] 3.1 Make `@napi-rs/keyring` a lazy import of `OsKeystore`
+- [ ] 3.2 Add the daemon option to skip the engine start, and an embed export
+- [ ] 3.3 Write `mobile/node/main.ts`: start awd, run `dispatchCall`, forward events, seed at first start
+- [ ] 3.4 Bundle it with esbuild; run it on the Mac with Node 24 as a smoke test
+
+## 4. Capacitor app
+
+- [ ] 4.1 Create `mobile/` (Vite web entry, mobile bridge, Capacitor config, Android project, applicationId `com.agentworkspace.android.spike`)
+- [ ] 4.2 Pin the Node 24 prebuilt (sha256) and wire Capacitor-NodeJS
+- [ ] 4.3 Kotlin plugins: `AwEngine` (with `android/engine`), `AwKeystore`, `AwService` (foreground service), `AwFiles`, `AwQr`, `AwPush`
+- [ ] 4.4 Build the debug APK on the nuc, signed with the trial key; check the cert `ce31bd11`
+
+## 5. Evidence
+
+- [ ] 5.1 Screenshots of each screen on a 393 dp and a 412 dp AVD, and the desktop at the same width
+- [ ] 5.2 Node version, `node:sqlite` query, index task count against the task files
+- [ ] 5.3 Answer a gate on the phone; the new log line; call latency p50 and p95
+- [ ] 5.4 Kotlin plugin call result (engine status)
+- [ ] 5.5 Node alive 5 min after the screen closes
+- [ ] 5.6 One Playwright test over CDP in the WebView with the desktop selectors
+- [ ] 5.7 APK size, cold start, `dumpsys meminfo` against the Compose app
+- [ ] 5.8 Reused share: lines moved to `shared/` and new lines in `mobile/`
+
+## 6. Findings and delivery
+
+- [ ] 6.1 Write the findings section in `docs/feasibility-details.md`
+- [ ] 6.2 `task leakcheck`; push the branch; open the draft PR with "Do not merge"
+- [ ] 6.3 Copy the APK to the Mac with a clear name; write the install steps
+- [ ] 6.4 Clean the nuc build caches and the AVDs; send the status mail

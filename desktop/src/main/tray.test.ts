@@ -1,6 +1,6 @@
+import type { SyncStatusReply, Task } from "@aw/app-ui/channels";
 import { AwApiError, AwUnreachableError } from "@aw/client";
 import { describe, expect, it } from "vitest";
-import type { SyncStatusReply, Task } from "../shared/channels.ts";
 import {
   countNeedsYou,
   countsAfterError,
