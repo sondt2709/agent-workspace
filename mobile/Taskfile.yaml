@@ -1,0 +1,14 @@
+# Checks of the spike in mobile/ (openspec spike-capacitor-mobile). The root "task check" calls
+# "task mobile:check". The Android build needs the Android SDK and the NDK: see mobile/README.md.
+version: "3"
+
+tasks:
+  check:
+    desc: Check the package in mobile/ (format, lint, typecheck, tests, the web and Node bundles, the smoke test)
+    cmds:
+      - pnpm run format:check
+      - pnpm run lint
+      - pnpm run typecheck
+      - pnpm run test
+      - pnpm run build
+      - pnpm run smoke

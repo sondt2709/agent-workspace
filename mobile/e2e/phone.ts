@@ -36,13 +36,13 @@ const node = await page.evaluate(async () => {
   return { readyMs: await s.bridge.readyMs, diag: await s.bridge.diagnostics() };
 });
 result.node = node;
-const diag = node.diag as {
+const diag = (node.diag as { value: unknown }).value as {
   node: string;
-  sqlite: { sqlite_version: string; tasks: number };
+  sqlite: { version: string; taskRows: number | null } | null;
   workspaces: { indexTasks: number; taskFiles: number }[];
 };
 assert.match(diag.node, /^v24\./);
-assert.ok(diag.sqlite.sqlite_version);
+assert.ok(diag.sqlite?.version, "node:sqlite reads the index");
 for (const w of diag.workspaces) assert.equal(w.indexTasks, w.taskFiles);
 
 // 5.4: the Kotlin plugins (android/engine controller, Android Keystore).
@@ -81,17 +81,24 @@ result.latencyMs = await page.evaluate(
 // 5.3 and 5.6: answer the question gate on the task page with the desktop selector.
 await page.evaluate((h) => (location.hash = h), `/w/${ids.ws}/tasks/${question.task.id}`);
 await page.getByRole("button", { name: "Wait for the URL" }).click();
-const closed = await page.waitForFunction(
-  async ({ ws, gate }) => {
-    const aw = (window as unknown as SpikeWindow).aw;
-    const open = (await aw.call("gates", { ws, query: { state: "open" } })).value as Gate[];
-    return open.every((g) => g.gate !== gate);
-  },
-  { ws: ids.ws, gate: question.gate },
-  { timeout: 10_000 },
-);
-assert.ok(await closed.jsonValue());
-result.answered = { task: question.task.key, gate: question.gate, answer: "Wait for the URL" };
+// The gate keeps the state open until an agent session takes the answer: the seed has no session.
+const clicked = performance.now();
+let saved: { answer: string; dev: string; use: string } | undefined;
+while (!saved && performance.now() - clicked < 10_000) {
+  saved = await page.evaluate(
+    async ({ ws, gate }) => {
+      const aw = (window as unknown as SpikeWindow).aw;
+      const tasks = (await aw.call("tasks", { ws })).value as {
+        gates: { gate: string; answers: { answer: string; dev: string; use: string }[] }[];
+      }[];
+      return tasks.flatMap((t) => t.gates).find((g) => g.gate === gate)?.answers[0];
+    },
+    { ws: ids.ws, gate: question.gate },
+  );
+}
+assert.equal(saved?.answer, "Wait for the URL");
+assert.equal(saved.dev, "pixel-9");
+result.answered = { task: question.task.key, gate: question.gate, saved };
 await page.screenshot({ path: out.replace(/\.json$/, "-answered.png") });
 await writeFile(out, `${JSON.stringify(result, null, 2)}\n`);
 console.log(JSON.stringify(result, null, 2));

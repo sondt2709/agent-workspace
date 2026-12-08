@@ -63,7 +63,7 @@ If Node 24 does not start, or `node:sqlite` is missing, record the evidence and 
 - [Node adds about 30 to 60 MB to the APK and memory] → Measure APK size and `dumpsys meminfo` against the Compose app.
 - [Android stops a background process] → A foreground service keeps the process. Measure Node 5 min after the screen closes.
 - [Unix socket in the app files folder: SELinux] → The app can create a socket in its own files folder. If not, awd listens on `127.0.0.1` with a random port and a token.
-- [The nuc disk is nearly full (13 GB)] → Build in `~/aw-e2e/capacitor-spike/`, clean the caches at the end.
+- [The disk of the Linux test server is nearly full (13 GB)] → Build in one task folder, clean the caches at the end.
 - [A move of 28,000 lines breaks the desktop] → `git mv`, then `cd desktop && task check` and `cd shared/app-ui && task check` before the mobile work.
 
 ## Migration Plan
