@@ -41,6 +41,6 @@
 ## 6. Findings and delivery
 
 - [x] 6.1 Write the findings section in `docs/feasibility-details.md`
-- [ ] 6.2 `task leakcheck`; push the branch; open the draft PR with "Do not merge"
+- [x] 6.2 `task leakcheck`; push the branch; open the draft PR with "Do not merge"
 - [x] 6.3 Copy the APK to the Mac with a clear name; write the install steps
-- [ ] 6.4 Clean the build caches of the test server and the AVDs; send the status mail
+- [x] 6.4 Clean the build caches of the test server and the AVDs; send the status mail
