@@ -2,8 +2,14 @@
   "appId": "com.agentworkspace.android.spike",
   "appName": "AW Spike",
   "webDir": "dist",
-  "android": { "path": "android" },
+  "android": {
+    "path": "android"
+  },
   "plugins": {
-    "CapacitorNodeJS": { "nodeDir": "nodejs", "startMode": "auto" }
-  }
+    "CapacitorNodeJS": {
+      "nodeDir": "nodejs",
+      "startMode": "auto"
+    }
+  },
+  "loggingBehavior": "none"
 }

@@ -1,30 +1,30 @@
 ## 1. Shared renderer package
 
-- [ ] 1.1 Create `shared/app-ui` (package, tsconfig, ESLint, Prettier, Vitest, Taskfile) and `git mv` the renderer and its tests into it
-- [ ] 1.2 Move the bridge contract (`desktop/src/shared/*`) to `shared/app-ui/src/bridge/`
-- [ ] 1.3 Move the call routing and its Node helpers (`calls`, `setup-calls`, `files`, `artifacts`, `task-image`, `connection`) to `shared/app-ui/src/host/`
-- [ ] 1.4 Make the desktop import `@aw/app-ui`; keep a short renderer entry in `desktop/src/renderer`
-- [ ] 1.5 Pass `cd desktop && task check` and `cd shared/app-ui && task check`
+- [x] 1.1 Create `shared/app-ui` (package, tsconfig, ESLint, Prettier, Vitest, Taskfile) and `git mv` the renderer and its tests into it
+- [x] 1.2 Move the bridge contract (`desktop/src/shared/*`) to `shared/app-ui/src/bridge/`
+- [x] 1.3 Move the call routing and its Node helpers (`calls`, `setup-calls`, `files`, `artifacts`, `task-image`, `connection`) to `shared/app-ui/src/host/`
+- [x] 1.4 Make the desktop import `@aw/app-ui`; keep a short renderer entry in `desktop/src/renderer`
+- [x] 1.5 Pass `cd desktop && task check` and `cd shared/app-ui && task check`
 
 ## 2. Platform capability interface
 
-- [ ] 2.1 Add `Platform` (context, fields, desktop and phone values) and remove the user agent check
-- [ ] 2.2 Hide each action that the platform does not have (terminal, folder picker, file open, login item, phrase file)
+- [x] 2.1 Add `Platform` (context, fields, desktop and phone values) and remove the user agent check
+- [x] 2.2 Hide each action that the platform does not have (terminal, folder picker, file open, login item, phrase file)
 - [ ] 2.3 Add safe areas and the system Back to the phone shell; check 360 dp to wide
-- [ ] 2.4 Add tests for the hidden actions; break the code once to see them fail
+- [x] 2.4 Add tests for the hidden actions; break the code once to see them fail
 
 ## 3. awd in the mobile role
 
-- [ ] 3.1 Make `@napi-rs/keyring` a lazy import of `OsKeystore`
-- [ ] 3.2 Add the daemon option to skip the engine start, and an embed export
-- [ ] 3.3 Write `mobile/node/main.ts`: start awd, run `dispatchCall`, forward events, seed at first start
-- [ ] 3.4 Bundle it with esbuild; run it on the Mac with Node 24 as a smoke test
+- [x] 3.1 Make `@napi-rs/keyring` a lazy import of `OsKeystore`
+- [x] 3.2 Use the existing daemon options (`sessions: false`, `watch: false`) and the `startServer` export; no daemon change is necessary, because a missing engine binary only logs an error
+- [x] 3.3 Write `mobile/node/main.ts`: start awd, run `dispatchCall`, forward events, seed at first start
+- [x] 3.4 Bundle it with rolldown (the Vite bundler); run it on the Mac as a smoke test (`node scripts/smoke.ts`)
 
 ## 4. Capacitor app
 
-- [ ] 4.1 Create `mobile/` (Vite web entry, mobile bridge, Capacitor config, Android project, applicationId `com.agentworkspace.android.spike`)
-- [ ] 4.2 Pin the Node 24 prebuilt (sha256) and wire Capacitor-NodeJS
-- [ ] 4.3 Kotlin plugins: `AwEngine` (with `android/engine`), `AwKeystore`, `AwService` (foreground service), `AwFiles`, `AwQr`, `AwPush`
+- [x] 4.1 Create `mobile/` (Vite web entry, mobile bridge, Capacitor config, Android project, applicationId `com.agentworkspace.android.spike`)
+- [x] 4.2 Pin the Node 24 prebuilt (sha256) and wire Capacitor-NodeJS
+- [ ] 4.3 Kotlin plugins: `AwEngine` (with `android/engine`), `AwKeystore`, `AwService` (foreground service), `AwFiles`, `AwQr`; `AwPush` is out of the time box (a finding)
 - [ ] 4.4 Build the debug APK on the nuc, signed with the trial key; check the cert `ce31bd11`
 
 ## 5. Evidence
