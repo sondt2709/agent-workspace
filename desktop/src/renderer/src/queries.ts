@@ -86,6 +86,7 @@ export const keys = {
   // ---- openspec inbox-mattermost ----
   inbox: (ws: string) => ["aw", "ws", ws, "inbox"] as const,
   cards: (ws: string) => ["aw", "ws", ws, "inbox", "cards"] as const,
+  invalidCards: (ws: string) => ["aw", "ws", ws, "inbox", "cards", "invalid"] as const,
   sources: (ws: string) => ["aw", "ws", ws, "inbox", "sources"] as const,
   sourceStatus: (ws: string, source: string) =>
     ["aw", "ws", ws, "inbox", "status", source] as const,
@@ -666,11 +667,22 @@ export const useOpenTerminal = (ws: string, task: string) =>
 
 // ---- The Inbox and the sources (openspec inbox-mattermost) ----
 
-/** Each card of the workspace (open and done): the filters run in the renderer. */
+/** Each valid card of the workspace (open and done): the filters run in the renderer. */
 export const useInboxCards = (ws: string | undefined) =>
   useQuery({
     queryKey: keys.cards(ws ?? ""),
     queryFn: () => call("inboxCards", { ws: ws!, state: "all" }),
+    enabled: !!ws,
+  });
+
+/**
+ * The cards that an agent marked invalid (openspec inbox-topic-agent): awd gives them only for the
+ * state `invalid`. An older awd refuses the state, so the list then has none.
+ */
+export const useInvalidCards = (ws: string | undefined) =>
+  useQuery({
+    queryKey: keys.invalidCards(ws ?? ""),
+    queryFn: () => call("inboxCards", { ws: ws!, state: "invalid" }),
     enabled: !!ws,
   });
 

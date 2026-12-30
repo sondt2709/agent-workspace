@@ -49,6 +49,56 @@ object ProjectFilter {
     }
 }
 
+/** One row of the topic filter: the id, the name and the unread open cards of the topic. */
+data class TopicRow(
+    val id: String,
+    val name: String,
+    val unread: Int,
+)
+
+/**
+ * The topics of the Inbox (openspec inbox-topic-agent): the names from `source.configured`, and the
+ * rows of the topic filter, as the desktop TopicFilter.
+ */
+object InboxTopics {
+    /** The name of each topic of the sources, by its id. */
+    fun names(sources: List<JsonObject>): Map<String, String> =
+        sources
+            .flatMap { (it["topics"] as? JsonArray).orEmpty() }
+            .mapNotNull { it as? JsonObject }
+            .mapNotNull { topic ->
+                val id = (topic["id"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                id to ((topic["name"] as? JsonPrimitive)?.contentOrNull ?: id)
+            }.toMap()
+
+    /** The topics of the sources, each deleted topic that has a card, then "No topic" when a card has none. */
+    fun rows(snapshot: WorkspaceSnapshot): List<TopicRow> {
+        val names = names(snapshot.sources)
+        val unread = InboxCards.topicUnread(snapshot.cards)
+        val deleted =
+            snapshot.cards
+                .mapNotNull { it.topic }
+                .filter { it !in names }
+                .distinct()
+                .sorted()
+        val rows =
+            names.entries.map { it.key to it.value } +
+                deleted.map { it to it } +
+                (if (snapshot.cards.any { it.topic == null }) listOf(NO_PROJECT to "No topic") else emptyList())
+        return rows.map { (id, name) -> TopicRow(id, name, unread[id] ?: 0) }
+    }
+
+    /** The text of the chip: "Topic", 1 or 2 names, or "<n> topics". */
+    fun label(
+        selected: List<String>,
+        rows: List<TopicRow>,
+    ): String {
+        if (selected.isEmpty()) return "Topic"
+        val names = selected.map { id -> rows.firstOrNull { it.id == id }?.name ?: id }
+        return if (names.size <= 2) names.joinToString(", ") else "${names.size} topics"
+    }
+}
+
 /** One original message of a card. */
 data class CardMessage(
     val id: String,
@@ -78,6 +128,12 @@ data class CardReply(
     val error: String?,
 )
 
+/** The reason of an invalid card, and the card that replaces it. */
+data class CardInvalid(
+    val reason: String,
+    val replacedBy: String?,
+)
+
 /** A card of the Inbox (`CardView` of shared/core), read from the index of the phone. */
 data class InboxCard(
     val card: String,
@@ -102,6 +158,10 @@ data class InboxCard(
     val chat: List<CardChat> = emptyList(),
     val replies: List<CardReply> = emptyList(),
     val tasks: List<String> = emptyList(),
+    /** The topic id, or null for a card of an older version (openspec inbox-topic-agent). */
+    val topic: String? = null,
+    /** Why the agent marked the card invalid, or null for a valid card. */
+    val invalid: CardInvalid? = null,
 ) {
     companion object {
         private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -170,18 +230,27 @@ data class InboxCard(
                         )
                     },
                 tasks = (json["tasks"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty(),
+                topic = json.str("topic"),
+                invalid = invalidOf(json),
             )
         }
+
+        private fun invalidOf(json: JsonObject): CardInvalid? =
+            (json["invalid"] as? JsonObject)?.let {
+                CardInvalid(it.str("reason").orEmpty(), it.str("replaced_by"))
+            }
     }
 }
 
-/** The filter of the Inbox list: category, projects, unread, done, sort. */
+/** The filter of the Inbox list: category, projects, topics, unread, done, invalid, sort. */
 data class CardFilter(
     val category: String = "all",
     val projects: List<String> = emptyList(),
     val unread: Boolean = false,
     val done: Boolean = false,
     val sort: String = "urgency",
+    val topics: List<String> = emptyList(),
+    val invalid: Boolean = false,
 )
 
 /**
@@ -206,8 +275,9 @@ object InboxCards {
         cards: List<InboxCard>,
         filter: CardFilter,
     ): List<InboxCard> {
-        var rows = cards.filter { filter.done || !it.done }
+        var rows = cards.filter { if (it.invalid != null) filter.invalid else filter.done || !it.done }
         rows = ProjectFilter.filter(rows, filter.projects) { it.project }
+        rows = ProjectFilter.filter(rows, filter.topics) { it.topic }
         if (filter.category != "all") rows = rows.filter { it.category == filter.category }
         if (filter.unread) rows = rows.filter { !it.read }
         val order =
@@ -219,9 +289,16 @@ object InboxCards {
         return rows.sortedWith(order)
     }
 
+    /** The open cards: valid and not done. Each count of the Inbox uses them. */
+    private fun open(cards: List<InboxCard>): List<InboxCard> = cards.filter { !it.done && it.invalid == null }
+
+    /** The number of unread open cards of each topic; `none` for the cards with no topic. */
+    fun topicUnread(cards: List<InboxCard>): Map<String, Int> =
+        open(cards).filter { !it.read }.groupingBy { it.topic ?: NO_PROJECT }.eachCount()
+
     /** The open cards of each category, and the unread open cards. */
     fun counts(cards: List<InboxCard>): Map<String, Int> {
-        val open = cards.filter { !it.done }
+        val open = open(cards)
         return mapOf(
             "action" to open.count { it.category == "action" },
             "question" to open.count { it.category == "question" },

@@ -242,7 +242,7 @@ export class SessionService {
       bootMs: this.#bootMs,
       inboxHealth: () => this.#inboxHealth?.(service.id) ?? null,
       // The guard and the "Other folder" check protect each workspace folder of this device.
-      workspaceFolders: () => this.#services().map((other) => other.root),
+      workspaceFolders: () => this.workspaceFolders(),
       ...(this.#slotTtlMs === undefined ? {} : { slotTtlMs: this.#slotTtlMs }),
       // AW_MAX_WORKING counts the sessions of the device, in each workspace (fix list 0g).
       deviceWorking: () => [...this.#managers.values()].reduce((n, m) => n + m.working(), 0),
@@ -424,6 +424,11 @@ export class SessionService {
   /** The tmux socket name of this device (`AW_TMUX_SOCKET`): "Open the terminal" attaches to it. */
   get tmuxSocket(): string {
     return this.#settings.sessions.tmuxSocket;
+  }
+
+  /** The folder of each open workspace of this device: no session works there. */
+  workspaceFolders(): string[] {
+    return this.#services().map((service) => service.root);
   }
 
   /** The pane process of each running session with a window: the peer check of the local API. */

@@ -31,15 +31,11 @@ import { useAttachments } from "../attachments.ts";
 import { errorText } from "../bridge.ts";
 import { taskLabel, titleFromFirstMessage } from "../model.ts";
 import { useCreateTask, useCredentials, useProjects, useTasks } from "../queries.ts";
-import {
-  AgentSessionSection,
-  SectionTitle,
-  StartSessionDialog,
-  useAgentSession,
-} from "./AgentSession.tsx";
+import { AgentSessionSection, StartSessionDialog, useAgentSession } from "./AgentSession.tsx";
 import { AttachmentBox } from "./Attachments.tsx";
 import { PairDialog } from "./Pairing.tsx";
 import { AddProjectDialog } from "./ProjectCreate.tsx";
+import { FormSection } from "./SessionFields.tsx";
 import { SyncDialog } from "./SyncDialog.tsx";
 import { CreateWorkspaceDialog, RemoveDialog, RenameDialog } from "./WorkspaceMenu.tsx";
 
@@ -289,8 +285,7 @@ export function NewTaskDialog(props: { ws: string; project: string | null; onClo
       <DialogTitle id="new-task-title">New task</DialogTitle>
       <DialogContent>
         <Stack spacing={4} sx={{ pt: 1 }}>
-          <Stack spacing={2} component="section" aria-label="Task">
-            <SectionTitle>Task</SectionTitle>
+          <FormSection title="Task">
             <AttachmentBox attachments={images} attachButton disabled={create.isPending}>
               <Controller
                 name="first_message"
@@ -396,7 +391,7 @@ export function NewTaskDialog(props: { ws: string; project: string | null; onClo
                 />
               )}
             />
-          </Stack>
+          </FormSection>
           <AgentSessionSection ws={props.ws} session={session} />
           {create.isError && <Alert severity="error">{errorText(create.error)}</Alert>}
         </Stack>

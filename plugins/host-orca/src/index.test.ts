@@ -1,5 +1,6 @@
 // Tests of the Orca host: the reply parser with the captured replies of orca-ide 1.4.257, and the
 // host against the fake Orca CLI, whose terminals run in a real tmux on a private socket.
+import type { PaneRef } from "@aw/plugin-api";
 import { execa } from "execa";
 import { constants, existsSync } from "node:fs";
 import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -442,13 +443,32 @@ describe.skipIf(!tmux)("the Orca host with the fake Orca CLI", () => {
     await host.forgetRepo(main);
   });
 
-  it("fails with the Orca message when Orca cannot add the folder", async () => {
+  it("adds a folder that is no git repository with the kind folder, once", async () => {
     const plain = join(dir, "plain-folder");
     await mkdir(plain);
-    const program = await reader("pp");
+    const refs: PaneRef[] = [];
+    for (const name of ["pp", "pp2"]) {
+      const program = await reader(name);
+      refs.push(await host.open({ name, cwd: plain, command: program.command, env: {} }));
+      await waitFor(() => existsSync(program.pids));
+    }
+    const saved = JSON.parse(await readFile(join(state, "state.json"), "utf8")) as {
+      repos: { path: string; kind?: string }[];
+    };
+    const real = await execa("realpath", [plain]);
+    expect(saved.repos.filter((r) => r.path === real.stdout).map((r) => r.kind)).toEqual([
+      "folder",
+    ]);
+    for (const ref of refs) await host.stop(ref, { graceMs: 500 });
+    await host.forgetRepo(plain);
+  });
+
+  it("fails with the Orca message when Orca cannot add the folder", async () => {
+    const program = await reader("pg");
+    const gone = join(dir, "gone-folder");
     await expect(
-      host.open({ name: "aw-task-plain", cwd: plain, command: program.command, env: {} }),
-    ).rejects.toThrow(/Not a valid git repository/);
+      host.open({ name: "aw-task-gone", cwd: gone, command: program.command, env: {} }),
+    ).rejects.toThrow(/gone-folder/);
   });
 
   it("opens a terminal, sends one bracketed paste, and stops the whole process group", async () => {

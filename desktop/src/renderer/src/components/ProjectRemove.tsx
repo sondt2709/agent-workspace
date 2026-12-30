@@ -99,7 +99,8 @@ export function RemoveProjectDialog(props: { ws: string; project: Project; onClo
                 </>
               )}
               <TextField
-                label={`Type ${project.slug} to confirm`}
+                label="Project name"
+                helperText={`Type ${project.slug} to confirm.`}
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 autoComplete="off"

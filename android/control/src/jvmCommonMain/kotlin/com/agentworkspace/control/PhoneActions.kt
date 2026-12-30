@@ -4,6 +4,7 @@ import com.agentworkspace.schema.GateAnsweredV1
 import com.agentworkspace.schema.InboxAskV1
 import com.agentworkspace.schema.InboxCardProjectV1
 import com.agentworkspace.schema.InboxCardSetV1
+import com.agentworkspace.schema.InboxCardValidV1
 import com.agentworkspace.schema.InboxReplyRequestedV1
 import com.agentworkspace.schema.InboxRunRequestedV1
 import com.agentworkspace.schema.InboxSessionRequestedV1
@@ -87,7 +88,7 @@ data class SessionStart(
  * 1.3 s and the card shows "Answer sent" at once. One action at a time: the clock of the writer is
  * not shared between threads.
  */
-@Suppress("LongParameterList") // newId, io and images have defaults: the tests set them.
+@Suppress("TooManyFunctions", "LongParameterList") // One action per button. The tests set newId, io, images.
 class PhoneActions(
     private val writer: EventWriter,
     private val snapshot: () -> WorkspaceSnapshot,
@@ -156,6 +157,13 @@ class PhoneActions(
         return writeWorkspace { path ->
             writer.write(path, "inbox.card_project", InboxCardProjectV1.serializer(), data)
         }
+    }
+
+    /** "Mark valid" of a card that an agent marked invalid (openspec inbox-topic-agent): `inbox.card_valid`. */
+    suspend fun setCardValid(card: String): ActionResult {
+        if (snapshot().cards.none { it.card == card }) return ActionResult.Refused(NO_CARD)
+        val data = InboxCardValidV1(card)
+        return writeWorkspace { path -> writer.write(path, "inbox.card_valid", InboxCardValidV1.serializer(), data) }
     }
 
     /** Asks the triage agent about a card: `inbox.ask`, with the images in `tasks/inbox/artifacts/<phone>/`. */

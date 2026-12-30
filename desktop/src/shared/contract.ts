@@ -204,7 +204,7 @@ export const callRequest = z.discriminatedUnion("method", [
   call("queues", z.object(ws).strict()),
   call(
     "inboxCards",
-    z.object({ ...ws, state: z.enum(["open", "done", "all"]).optional() }).strict(),
+    z.object({ ...ws, state: z.enum(["open", "done", "invalid", "all"]).optional() }).strict(),
   ),
   call("inboxCard", z.object({ ...ws, card: id }).strict()),
   call("setCardState", z.object({ ...ws, card: id, body: cardStateBody }).strict()),

@@ -142,6 +142,31 @@ class InboxActionsTest {
             }
         }
 
+    /** Openspec inbox-topic-agent: the agent marks a card invalid, and the person makes it valid again. */
+    @Test
+    fun markValidIsItsOwnEventAndTheCardIsBack() =
+        runTest {
+            TestWorkspace().use { ws ->
+                ws.appendRaw("tasks/log/macbook-pro.jsonl", sourceLine)
+                ws.appendRaw("tasks/log/ubuntu-01.jsonl", cardLine)
+                val invalid = "{\"card\":\"$card\",\"reason\":\"Answered in the channel\",\"replaced_by\":null}"
+                ws.appendRaw(
+                    "tasks/log/ubuntu-01.jsonl",
+                    line(5, "2026-11-22T14:30:00.000Z#0000", "ubuntu-01", "inbox.card_invalid", invalid)
+                        .replace("human@ubuntu-01", "claude@ubuntu-01"),
+                )
+                ws.refresh()
+                val model = ws.model(backgroundScope)
+                val before = model.reload().cards.single()
+                assertEquals(CardInvalid("Answered in the channel", null), before.invalid)
+                ws.clock.time += 3_600_000
+                assertIs<ActionResult.Done>(ws.actions(model).setCardValid(card))
+                ws.refresh()
+                assertEquals(before.copy(invalid = null), model.reload().cards.single())
+                assertIs<ActionResult.Refused>(ws.actions(model).setCardValid("not-a-card"))
+            }
+        }
+
     @Test
     fun aCardGivesOneTaskAndOneReplyAtATime() =
         runTest {

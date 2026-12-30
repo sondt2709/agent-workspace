@@ -4,12 +4,22 @@ import type { AwClient } from "@aw/client";
 import {
   InboxClient,
   sourceInputOf,
+  type CardStateInput,
   type InboxCard,
   type InboxSource,
   type SourceInput,
 } from "@aw/client/inbox-api";
-import { sessionOf, topicHasItems, topicId, type TopicInbox } from "@aw/client/inbox-plan";
+import {
+  DEFAULT_BATCH_LIMIT_MIN,
+  DEFAULT_TOPIC_PERMISSIONS,
+  sessionOf,
+  topicDevice,
+  topicHasItems,
+  topicId,
+  type TopicInbox,
+} from "@aw/client/inbox-plan";
 import type { Command } from "@commander-js/extra-typings";
+import { readFile } from "node:fs/promises";
 
 export interface InboxCommandContext {
   client: AwClient;
@@ -29,7 +39,8 @@ export function cardLine(card: InboxCard): string {
 export function cardText(card: InboxCard): string {
   const lines = [
     `${card.title}`,
-    `${card.category} · ${card.urgency} · ${card.project ?? "no project"} · ${card.conversation.name} · ${card.read ? "read" : "unread"}${card.done ? " · done" : ""}`,
+    ...(card.invalid ? [`Invalid: ${card.invalid.reason}`] : []),
+    `${card.category} · ${card.urgency} · ${card.topic ?? "no topic"} · ${card.project ?? "no project"} · ${card.conversation.name} · ${card.read ? "read" : "unread"}${card.done ? " · done" : ""}`,
     "",
     card.summary,
   ];
@@ -49,6 +60,21 @@ export function cardText(card: InboxCard): string {
 const sessionWord = (t: TopicInbox) =>
   t.session.paused ? "stopped" : topicHasItems(t) ? "started" : "no session";
 
+/** The computer and the other choices of a topic session in `aw source show`. */
+function sessionLine(source: InboxSource, t: TopicInbox): string {
+  const s = t.session;
+  const options = Object.entries(s.agent_options ?? {}).map(([k, v]) => `${k}=${String(v)}`);
+  return [
+    `  runs on ${topicDevice(source, t) ?? "no device"}`,
+    ...(s.agent ? [s.agent] : []),
+    s.host ?? "tmux",
+    ...(s.folder ? [s.folder] : []),
+    `permissions ${s.permission_mode ?? DEFAULT_TOPIC_PERMISSIONS}`,
+    ...options,
+    `limit ${s.batch_limit_min ?? DEFAULT_BATCH_LIMIT_MIN} min`,
+  ].join(" · ");
+}
+
 function sourceText(source: InboxSource): string {
   const { topics } = planInput(source);
   return [
@@ -56,6 +82,7 @@ function sourceText(source: InboxSource): string {
     `collects on: ${source.collector ?? "no device"} · every ${source.read_every_s} s`,
     ...topics.flatMap((t) => [
       `${t.id}: ${t.name} · ${sessionWord(t)} · every ${t.session.every_min} min · projects ${t.projects.join(", ") || "none"}`,
+      sessionLine(source, t),
       ...(t.direct ? ["  direct messages and groups"] : []),
       ...(t.mentions ? ["  mentions in other channels"] : []),
       ...t.channels.map((c) => `  ${c.read.padEnd(8)} ${c.name} (${c.kind})`),
@@ -77,10 +104,13 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
     .description("List the open cards")
     .option("--unread", "only the unread cards")
     .option("--all", "also the done cards")
+    .option("--invalid", "only the cards that the agent marked invalid")
+    .option("--topic <topic>", "only the cards of this topic id; none: the cards with no topic")
     .action(async (options) => {
       const cards = await inbox.cards(ctx.wsName(), {
-        state: options.all ? "all" : "open",
+        state: options.invalid ? "invalid" : options.all ? "all" : "open",
         ...(options.unread ? { unread: "true" } : {}),
+        ...(options.topic === undefined ? {} : { topic: options.topic }),
       });
       ctx.print(cards, () => (cards.length === 0 ? "No cards" : cards.map(cardLine).join("\n")));
     });
@@ -94,7 +124,7 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
       ctx.print(value, () => cardText(value));
     });
 
-  const state = (name: string, description: string, body: Record<string, boolean>) =>
+  const state = (name: string, description: string, body: CardStateInput) =>
     group
       .command(name)
       .description(description)
@@ -107,6 +137,7 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
   state("unread", "Mark a card unread", { read: false });
   state("done", "Mark a card done", { done: true });
   state("undone", "Mark a card not done", { done: false });
+  state("valid", "Make an invalid card valid again", { valid: true });
 
   group
     .command("reply")
@@ -187,6 +218,55 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
     if (value !== "on" && value !== "off") throw ctx.inputError(`${name} is on or off`);
     return value === "on";
   };
+  const oneOf = <T extends string>(value: string, name: string, list: readonly T[]): T => {
+    const found = list.find((x) => x === value);
+    if (found === undefined) throw ctx.inputError(`${name} is one of ${list.join(", ")}`);
+    return found;
+  };
+  /** The session choices of `aw source topic set` (openspec inbox-topic-agent). */
+  const sessionChange = async (options: {
+    device?: string | boolean | undefined;
+    agent?: string | undefined;
+    host?: string | undefined;
+    folder?: string | undefined;
+    permissions?: string | undefined;
+    option?: string[] | undefined;
+    limit?: string | undefined;
+    instructionFile?: string | undefined;
+  }): Promise<Partial<TopicInbox["session"]>> => {
+    const out: Partial<TopicInbox["session"]> = {};
+    if (typeof options.device === "string") out.device = options.device;
+    if (options.agent !== undefined) out.agent = options.agent;
+    if (options.host !== undefined) {
+      out.host = oneOf(options.host, "--host", ["tmux", "orca"] as const);
+    }
+    if (options.folder !== undefined) out.folder = options.folder;
+    if (options.permissions !== undefined) {
+      const modes = ["default", "accept_edits", "skip"] as const;
+      out.permission_mode = oneOf(options.permissions, "--permissions", modes);
+    }
+    if (options.option !== undefined) {
+      out.agent_options = Object.fromEntries(
+        options.option.map((text) => {
+          const at = text.indexOf("=");
+          if (at < 1) throw ctx.inputError("--option is <key>=<value>");
+          const value = text.slice(at + 1);
+          return [text.slice(0, at), value === "true" ? true : value === "false" ? false : value];
+        }),
+      );
+    }
+    if (options.limit !== undefined) {
+      const limit = Number(options.limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1440) {
+        throw ctx.inputError("--limit is a number of minutes from 1 to 1440");
+      }
+      out.batch_limit_min = limit;
+    }
+    if (options.instructionFile !== undefined) {
+      out.instruction = (await readFile(options.instructionFile, "utf8")).trim();
+    }
+    return out;
+  };
   /** Changes the topics of a source and prints the source. */
   const change = async (id: string, fn: (input: ReturnType<typeof planInput>) => void) => {
     const input = planInput(await current(id));
@@ -235,15 +315,25 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
 
   topic
     .command("set")
-    .description("Change the name, the projects or the items of a topic")
+    .description("Change the name, the projects, the items or the agent session of a topic")
     .argument("<topic>", "the topic id or name")
     .option("--name <name>", "the new name")
     .option("--project <slug...>", "the projects; replaces the old projects")
     .option("--no-projects", "no project")
     .option("--direct <on|off>", "the direct messages and groups")
     .option("--mentions <on|off>", "the mentions in the channels of no topic")
+    .option("--device <device>", "the computer that runs the session")
+    .option("--no-device", "run the session on the collecting device")
+    .option("--agent <name>", "the agent, for example claude")
+    .option("--host <tmux|orca>", "the session host")
+    .option("--folder <path>", "the absolute working folder")
+    .option("--permissions <mode>", "default, accept_edits or skip")
+    .option("--option <key=value...>", "an option of the agent, for example model=sonnet")
+    .option("--limit <minutes>", "the time limit of a batch, 1 to 1440 minutes")
+    .option("--instruction-file <file>", "the file with the instruction for the agent")
     .option("--source <source>", "the source", "mattermost")
     .action(async (id, options) => {
+      const session = await sessionChange(options);
       await change(options.source, (input) => {
         const t = topicOf(input, id);
         if (options.name !== undefined) t.name = options.name;
@@ -251,6 +341,12 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
         if (options.project !== undefined) t.projects = options.project;
         t.direct = flag(options.direct, "--direct") ?? t.direct;
         t.mentions = flag(options.mentions, "--mentions") ?? t.mentions;
+        const { agent_options, ...fields } = session;
+        Object.assign(t.session, fields);
+        if (options.device === false) delete t.session.device;
+        if (agent_options) {
+          t.session.agent_options = { ...t.session.agent_options, ...agent_options };
+        }
       });
     });
 

@@ -398,6 +398,8 @@ class AppViewModel(
         project: String?,
     ) = act(null, { it.actions.setCardProject(card, project) })
 
+    fun setCardValid(card: String) = act(null, { it.actions.setCardValid(card) })
+
     // ---- The images of a message (openspec image-attachments) ----
 
     /** The chosen images of each box: `task:<id>`, `new` or `card:<id>`. A rotation keeps them. */

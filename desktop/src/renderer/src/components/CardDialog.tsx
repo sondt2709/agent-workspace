@@ -2,7 +2,7 @@
 // category, the urgency, the summary, the suggestion (a task for an action, an answer for a
 // question), the original messages, the asks of the person and the answers of the triage agent.
 // Keys: ↑ ↓ j k (previous, next), r (reply), t (ask), d (done), u (unread), Esc (close).
-import type { CardCategory } from "@aw/client/inbox";
+import { RUN_AGAIN_TEXT, type CardCategory } from "@aw/client/inbox";
 import Check from "@mui/icons-material/CheckOutlined";
 import Close from "@mui/icons-material/CloseOutlined";
 import ContentCopy from "@mui/icons-material/ContentCopyOutlined";
@@ -18,6 +18,7 @@ import {
   Dialog,
   Divider,
   IconButton,
+  Link,
   Menu,
   MenuItem,
   Stack,
@@ -34,11 +35,20 @@ import type { InboxCard } from "../../../shared/channels.ts";
 import { uploadImages, useAttachments, type PickedImage } from "../attachments.ts";
 import { call, errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
-import { useInboxCards, useInboxWrite, useProjects, useSources, useTask } from "../queries.ts";
-import { AgentSessionSection, SectionTitle, useAgentSession } from "./AgentSession.tsx";
+import {
+  useInboxCards,
+  useInboxWrite,
+  useInvalidCards,
+  useProjects,
+  useSources,
+  useTask,
+} from "../queries.ts";
+import { AgentSessionSection, useAgentSession } from "./AgentSession.tsx";
 import { AttachButton, AttachmentBox, AttachmentThumbs } from "./Attachments.tsx";
 import { MarkdownText } from "./common.tsx";
 import { cardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
+import { FormSection } from "./SessionFields.tsx";
+import { topicName, topicsOf } from "./TopicFilter.tsx";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -120,8 +130,7 @@ function CardTaskForm(props: {
   const startBlocked = session.form.start && (session.loading || session.problem !== null);
   return (
     <Box2 title="New task" accent>
-      <Stack spacing={2} component="section" aria-label="Task">
-        <SectionTitle>Task</SectionTitle>
+      <FormSection title="Task">
         <TextField
           label="Title"
           size="small"
@@ -152,7 +161,7 @@ function CardTaskForm(props: {
           value={form.first_message}
           onChange={(e) => setForm({ ...form, first_message: e.target.value })}
         />
-      </Stack>
+      </FormSection>
       {!missing && <AgentSessionSection ws={ws} session={session} />}
       {create.isError && <Alert severity="error">{errorText(create.error)}</Alert>}
       <Stack direction="row" spacing={1}>
@@ -432,7 +441,9 @@ export function CardDialog(props: {
 }) {
   const { ws } = props;
   const narrow = useMediaQuery((theme: Theme) => theme.breakpoints.down("sm"));
-  const cards = useInboxCards(ws).data ?? [];
+  const valid = useInboxCards(ws).data ?? [];
+  const invalid = useInvalidCards(ws).data ?? [];
+  const cards = [...valid, ...invalid];
   const projects = useProjects(ws).data ?? [];
   const now = useNow(60_000);
   const card = cards.find((c) => c.card === props.cardId);
@@ -440,6 +451,10 @@ export function CardDialog(props: {
   const [replying, setReplying] = useState(false);
   const askRef = useRef<HTMLTextAreaElement | null>(null);
   const [projectMenu, setProjectMenu] = useState<HTMLElement | null>(null);
+  const runAgain = useInboxWrite(ws, (id: string) =>
+    call("askCard", { ws, card: id, text: RUN_AGAIN_TEXT }),
+  );
+  const asked = card?.chat.some((c) => c.kind === "ask" && c.answered === false) ?? false;
   // Each write names its card: a write never changes a card that the dialog shows later.
   const setState = useInboxWrite(
     ws,
@@ -452,6 +467,7 @@ export function CardDialog(props: {
       done?: boolean;
       category?: CardCategory;
       project?: string | null;
+      valid?: true;
     }) => call("setCardState", { ws, card: id, body }),
   );
   // Opening a card marks it read (spec inbox-cards "Card actions").
@@ -510,6 +526,7 @@ export function CardDialog(props: {
   const project = card?.project
     ? (projects.find((p) => p.slug === card.project)?.name ?? card.project)
     : "No project";
+  const topic = topicName(topicsOf(useSources(ws).data ?? []), card?.topic);
   const link = card?.messages.find((m) => m.url)?.url ?? null;
   return (
     <Dialog
@@ -623,12 +640,48 @@ export function CardDialog(props: {
                 )}
               </Menu>
               <Typography variant="caption">·</Typography>
+              {topic && (
+                <>
+                  <Typography variant="caption">{topic}</Typography>
+                  <Typography variant="caption">·</Typography>
+                </>
+              )}
               <Typography variant="caption">{card.conversation.name}</Typography>
               <Typography variant="caption">·</Typography>
               <Typography variant="caption">{cardTime(card.last_message_at, now)}</Typography>
             </Stack>
           </Stack>
           <Stack spacing={3} sx={{ px: 4, py: 3, overflowY: "auto" }}>
+            {card.invalid && (
+              <Alert
+                severity="warning"
+                sx={{ alignItems: "center", "& .MuiAlert-action": { pt: 0 } }}
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    sx={{ whiteSpace: "nowrap" }}
+                    onClick={() => setState.mutate({ card: card.card, valid: true })}
+                  >
+                    Mark valid
+                  </Button>
+                }
+              >
+                Invalid: {card.invalid.reason}
+                {card.invalid.replaced_by && (
+                  <>
+                    {" "}
+                    <Link
+                      component="button"
+                      sx={{ verticalAlign: "baseline" }}
+                      onClick={() => props.onSelect(card.invalid!.replaced_by!)}
+                    >
+                      Open the new card
+                    </Link>
+                  </>
+                )}
+              </Alert>
+            )}
             {card.summary && <Typography sx={{ color: "aw.text2" }}>{card.summary}</Typography>}
             {card.category === "action" && (
               <TaskBox key={`task-${card.card}`} ws={ws} card={card} />
@@ -672,7 +725,19 @@ export function CardDialog(props: {
             <Ask key={`ask-${card.card}`} ws={ws} card={card} inputRef={askRef} />
           </Stack>
           <Divider />
-          <Stack direction="row" spacing={1} sx={{ px: 3, py: 1.5, alignItems: "center" }}>
+          {/* A narrow dialog puts the last button on a second row: no label breaks in 2 lines. */}
+          <Stack
+            direction="row"
+            useFlexGap
+            spacing={1}
+            sx={{
+              px: 3,
+              py: 1.5,
+              alignItems: "center",
+              flexWrap: "wrap",
+              "& .MuiButton-root": { whiteSpace: "nowrap" },
+            }}
+          >
             <Button size="small" variant="outlined" startIcon={<Check />} onClick={toggleDone}>
               {card.done ? "Not done" : "Done"}
             </Button>
@@ -683,10 +748,20 @@ export function CardDialog(props: {
             >
               {card.read ? "Mark unread" : "Mark read"}
             </Button>
-            <Box sx={{ flex: 1 }} />
+            {!card.invalid && (
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={runAgain.isPending || asked}
+                onClick={() => runAgain.mutate(card.card)}
+              >
+                Run again
+              </Button>
+            )}
             {link?.startsWith("https://") && (
               <Button
                 size="small"
+                sx={{ ml: "auto" }}
                 startIcon={<OpenInNew />}
                 onClick={() => void call("openExternal", { url: link })}
               >

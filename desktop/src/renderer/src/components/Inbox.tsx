@@ -1,16 +1,18 @@
 // The Inbox (openspec inbox-mattermost, spec inbox-cards "Desktop Inbox"): one list of the cards of
 // the incoming messages with the filter bar; a card opens in a dialog (CardDialog). The filter and
-// the open card are in the route: `?cat=`, `?projects=`, `?unread=1`, `?done=1`, `?sort=newest`,
-// `?card=<id>`.
+// the open card are in the route: `?cat=`, `?projects=`, `?topics=`, `?unread=1`, `?done=1`,
+// `?invalid=1`, `?sort=newest`, `?card=<id>`.
 import {
   cardCounts,
   cardRows,
   DEFAULT_CARD_FILTER,
+  isInvalid,
   type CardCategory,
   type CardFilter,
 } from "@aw/client/inbox";
 import HelpOutline from "@mui/icons-material/HelpOutlineOutlined";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
+import PlayArrow from "@mui/icons-material/PlayArrowOutlined";
 import Sync from "@mui/icons-material/SyncOutlined";
 import TaskAlt from "@mui/icons-material/TaskAltOutlined";
 import {
@@ -32,6 +34,7 @@ import { useNow } from "../clock.ts";
 import {
   useInboxCards,
   useInboxWrite,
+  useInvalidCards,
   useProjects,
   useSources,
   useSourceStatus,
@@ -39,6 +42,7 @@ import {
 import { CardDialog } from "./CardDialog.tsx";
 import { Empty, LoadingRows } from "./common.tsx";
 import { ProjectFilter, useProjectFilter } from "./ProjectFilter.tsx";
+import { parseTopics, TopicFilter, topicName, topicsOf } from "./TopicFilter.tsx";
 
 const CATEGORY = {
   action: { label: "Action", icon: TaskAlt, color: "aw.run" },
@@ -131,8 +135,10 @@ export function useCardFilter(): {
     ...DEFAULT_CARD_FILTER,
     category: cat === "action" || cat === "question" || cat === "info" ? cat : "all",
     projects,
+    topics: parseTopics(params.get("topics")),
     unread: params.get("unread") === "1",
     done: params.get("done") === "1",
+    invalid: params.get("invalid") === "1",
     sort: params.get("sort") === "newest" ? "newest" : "urgency",
   };
   const set = (key: string, value: string | null) => {
@@ -182,19 +188,59 @@ function SourceLine({ ws }: { ws: string }) {
   );
 }
 
+/** One row for each topic whose session stopped by itself (openspec inbox-topic-agent). */
+function StoppedSessions({
+  ws,
+  source,
+  topics,
+}: {
+  ws: string;
+  source: string | undefined;
+  topics: { id: string; name: string }[];
+}) {
+  const sessions = useSourceStatus(ws, source).data?.health?.sessions ?? [];
+  const resume = useInboxWrite(ws, (topic: string) =>
+    call("inboxResumeTopic", { ws, source: source!, topic }),
+  );
+  return sessions
+    .filter((s) => s.state === "crashed")
+    .map((s) => (
+      <Alert
+        key={s.topic}
+        severity="error"
+        sx={{ borderRadius: 0, alignItems: "center", "& .MuiAlert-action": { pt: 0 } }}
+        action={
+          <Button
+            color="inherit"
+            size="small"
+            startIcon={<PlayArrow />}
+            disabled={resume.isPending}
+            sx={{ whiteSpace: "nowrap" }}
+            onClick={() => resume.mutate(s.topic)}
+          >
+            Resume session
+          </Button>
+        }
+      >
+        Session stopped: {topicName(topics, s.topic)}: {s.cause ?? "The session stopped"}
+      </Alert>
+    ));
+}
+
 function CardRow(props: {
   card: InboxCard;
+  topic: string | null;
   project: string | null;
   now: number;
   onOpen: () => void;
 }) {
   const { card } = props;
-  const where = [props.project, card.conversation.name].filter(Boolean).join(" · ");
+  const where = [props.topic, props.project, card.conversation.name].filter(Boolean).join(" · ");
   return (
     <ButtonBase
       data-row
       onClick={props.onOpen}
-      aria-label={`${categoryLabel(card.category)}: ${card.title}${card.read ? "" : ", unread"}`}
+      aria-label={`${categoryLabel(card.category)}: ${card.title}${card.read ? "" : ", unread"}${isInvalid(card) ? ", invalid" : ""}`}
       sx={{
         display: "grid",
         gridTemplateColumns: {
@@ -209,7 +255,7 @@ function CardRow(props: {
         textAlign: "left",
         borderBottom: 1,
         borderColor: "divider",
-        opacity: card.done ? 0.55 : 1,
+        opacity: card.done || isInvalid(card) ? 0.55 : 1,
         "&:hover": { bgcolor: "aw.hover" },
         "&:focus-visible": { bgcolor: "aw.selected" },
       }}
@@ -228,6 +274,7 @@ function CardRow(props: {
         sx={{
           fontWeight: card.read ? "fontWeightRegular" : "fontWeightBold",
           color: card.read ? "aw.text2" : "text.primary",
+          textDecoration: isInvalid(card) ? "line-through" : undefined,
         }}
       >
         {card.title}
@@ -236,7 +283,7 @@ function CardRow(props: {
         variant="caption"
         color="text.secondary"
         noWrap
-        sx={{ display: { xs: "none", md: "block" }, maxWidth: 260 }}
+        sx={{ display: { xs: "none", md: "block" }, maxWidth: 320 }}
       >
         {where}
       </Typography>
@@ -255,6 +302,7 @@ export function Inbox() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const cards = useInboxCards(ws);
+  const invalid = useInvalidCards(ws).data ?? [];
   const sources = useSources(ws);
   const projects = useProjects(ws).data ?? [];
   const now = useNow(60_000);
@@ -284,7 +332,9 @@ export function Inbox() {
     );
   }
   const live = (sources.data ?? []).filter((s) => !s.removed);
-  const rows = cardRows(cards.data, filter);
+  const topics = topicsOf(live);
+  const all = [...cards.data, ...invalid];
+  const rows = cardRows(all, filter);
   const counts = cardCounts(cards.data);
   const open = params.get("card");
   const name = (slug: string | null) =>
@@ -326,10 +376,11 @@ export function Inbox() {
         {chip("question", "Question", counts.question)}
         {chip("info", "Info", counts.info)}
         <Box sx={{ flex: 1 }} />
+        <TopicFilter topics={topics} cards={all} />
         <ProjectFilter allowNone />
         <Chip
           size="small"
-          label="Unread"
+          label={counts.unread > 0 ? `Unread ${counts.unread}` : "Unread"}
           variant={filter.unread ? "filled" : "outlined"}
           onClick={() => set("unread", filter.unread ? null : "1")}
           aria-pressed={filter.unread}
@@ -343,12 +394,20 @@ export function Inbox() {
         />
         <Chip
           size="small"
+          label="Invalid"
+          variant={filter.invalid ? "filled" : "outlined"}
+          onClick={() => set("invalid", filter.invalid ? null : "1")}
+          aria-pressed={filter.invalid}
+        />
+        <Chip
+          size="small"
           label={filter.sort === "urgency" ? "Urgency ↓" : "Newest ↓"}
           variant="outlined"
           onClick={() => set("sort", filter.sort === "urgency" ? "newest" : null)}
         />
         <SourceLine ws={ws} />
       </Stack>
+      <StoppedSessions ws={ws} source={live[0]?.source} topics={topics} />
       <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {live.length === 0 && cards.data.length === 0 ? (
           <Empty
@@ -368,6 +427,7 @@ export function Inbox() {
             <CardRow
               key={card.card}
               card={card}
+              topic={topicName(topics, card.topic)}
               project={name(card.project)}
               now={now}
               onOpen={() => select(card.card)}

@@ -19,6 +19,7 @@ import { call, errorText } from "../bridge.ts";
 import { checkoutProblem, NOT_GIT, SLUG, slugFrom } from "../create-model.ts";
 import { useWorkspaces } from "../queries.ts";
 import { useAddProject, useBindings, useEditBindings } from "../setup-queries.ts";
+import { InfoLabel } from "./common.tsx";
 
 /** A picked folder: `path` is set. */
 export type PickedFolder = ChosenFolder & { path: string };
@@ -29,6 +30,8 @@ export type PickedFolder = ChosenFolder & { path: string };
  */
 export function FolderField(props: {
   label: string;
+  /** The explanation behind the info icon of the label. */
+  info?: string;
   purpose: FolderPurpose;
   value: string;
   onPick: (folder: PickedFolder) => void;
@@ -53,7 +56,7 @@ export function FolderField(props: {
     <Stack spacing={1}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "flex-end" }}>
         <TextField
-          label={props.label}
+          label={props.info ? <InfoLabel label={props.label} info={props.info} /> : props.label}
           value={props.value}
           onChange={props.onChange ? (e) => props.onChange?.(e.target.value) : undefined}
           placeholder={props.placeholder}
@@ -61,8 +64,13 @@ export function FolderField(props: {
           disabled={props.disabled}
           fullWidth
           slotProps={{
-            input: { readOnly: !props.onChange },
-            htmlInput: { sx: { fontFamily: "var(--aw-font-mono)" }, spellCheck: false },
+            // The hidden legend of the outline gets the text only, with no second icon.
+            input: { readOnly: !props.onChange, label: props.label },
+            htmlInput: {
+              "aria-label": props.label,
+              sx: { fontFamily: "var(--aw-font-mono)" },
+              spellCheck: false,
+            },
           }}
         />
         <Button

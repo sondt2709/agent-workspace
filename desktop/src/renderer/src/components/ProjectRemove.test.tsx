@@ -59,7 +59,7 @@ describe("Remove the project", () => {
     expect(screen.getByText("AW-1 · Add rate limits · implement")).toBeTruthy();
     const remove = screen.getByRole("button", { name: "Remove project" });
     expect(remove).toHaveProperty("disabled", true);
-    await userEvent.type(screen.getByLabelText("Type billing-api to confirm"), "billing-api");
+    await userEvent.type(screen.getByLabelText("Project name"), "billing-api");
     expect(remove).toHaveProperty("disabled", false);
     await userEvent.click(remove);
     expect(

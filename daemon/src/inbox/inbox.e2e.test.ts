@@ -2,11 +2,14 @@
 // awd with a fake source (the shape of the Mattermost plugin) and the fake agent in tmux as the
 // triage session. The real Mattermost runs in the opt-in test of plugins/source-mattermost and in
 // the e2e suite.
+import { AwClient } from "@aw/client";
 import { InboxClient } from "@aw/client/inbox-api";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { readdir, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startSessionDaemon, TEST_TMUX, type SessionTestDaemon } from "../sessions/testing.ts";
-import { waitFor } from "../testing.ts";
+import { tempDir, waitFor } from "../testing.ts";
 import { FakeSource } from "./testing.ts";
 
 let awd: SessionTestDaemon | null = null;
@@ -14,7 +17,6 @@ let awd: SessionTestDaemon | null = null;
 /** The log lines of the inbox, the collector state and the triage screen: the text of a failure. */
 async function dump(d: SessionTestDaemon): Promise<string> {
   const { readFile } = await import("node:fs/promises");
-  const { join } = await import("node:path");
   const id = d.server.daemon.workspace("acme").id;
   const state = await readFile(join(d.home, "inbox", id, "state.json"), "utf8").catch(() => "-");
   const screen = await d.host
@@ -61,8 +63,12 @@ afterEach(async () => {
 const NOW = Date.now();
 const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
 
-async function setup(source: FakeSource): Promise<SessionTestDaemon> {
-  const d = await startSessionDaemon({ openSource: () => source, inboxTickMs: 200 });
+async function setup(source: FakeSource, orca?: "fake"): Promise<SessionTestDaemon> {
+  const d = await startSessionDaemon({
+    openSource: () => source,
+    inboxTickMs: 200,
+    ...(orca ? { orca } : {}),
+  });
   const added = await d.aw(["credential", "add", "mattermost-alex"], {
     stdin: () => Promise.resolve("test-token-not-real\n"),
   });
@@ -79,7 +85,7 @@ const SESSION = {
   instruction: "",
   paused: false,
 };
-async function configure(d: SessionTestDaemon): Promise<void> {
+async function configure(d: SessionTestDaemon, session = SESSION): Promise<void> {
   // One write with the topics (openspec inbox-topics): ~billing all in the topic Billing of the
   // project billing-api, the direct messages in the topic Direct messages, ~random in no topic. A
   // first read before the topics would move the cursor past the messages.
@@ -98,7 +104,7 @@ async function configure(d: SessionTestDaemon): Promise<void> {
         channels: [{ id: "ch-billing", name: "~billing", kind: "channel", read: "all" }],
         direct: false,
         mentions: false,
-        session: SESSION,
+        session,
       },
       {
         id: "direct",
@@ -107,7 +113,7 @@ async function configure(d: SessionTestDaemon): Promise<void> {
         channels: [],
         direct: true,
         mentions: false,
-        session: SESSION,
+        session,
       },
     ],
   });
@@ -171,7 +177,6 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     expect(dm.project).toBeNull();
     // Each card came from its own session (spec inbox-triage "Batches").
     const { readFile } = await import("node:fs/promises");
-    const { join } = await import("node:path");
     const id = awd.server.daemon.workspace("acme").id;
     type State = {
       sessions: Record<string, { triage_session: string }>;
@@ -206,9 +211,12 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
       const names = (await client.listTools()).tools.map((t) => t.name).sort();
       expect(names).toEqual([
         "card_add",
+        "card_invalid",
         "card_update",
         "inbox_answer",
         "inbox_batch",
+        "inbox_card",
+        "inbox_cards",
         "inbox_done",
       ]);
       const bad = await client.callTool({
@@ -217,6 +225,28 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
       });
       expect(bad.isError).toBe(true);
       expect(JSON.stringify(bad.content)).toContain("No project nope");
+      // The topic is the limit of the agent (openspec inbox-topic-agent): the card of the topic
+      // Direct messages is not found, and no event is written.
+      const calls = [
+        { name: "inbox_card", arguments: { card: dm.card } },
+        { name: "card_update", arguments: { card: dm.card, title: "Mine" } },
+        { name: "card_invalid", arguments: { card: dm.card, reason: "Old" } },
+        { name: "card_add", arguments: { category: "info", title: "Both", replaces: [dm.card] } },
+      ];
+      for (const call of calls) {
+        const refused = await client.callTool(call);
+        expect(refused.isError, call.name).toBe(true);
+        expect(JSON.stringify(refused.content)).toContain("not_found");
+      }
+      const listed = await client.callTool({ name: "inbox_cards", arguments: {} });
+      expect(JSON.stringify(listed.content)).toContain(billing.card);
+      expect(JSON.stringify(listed.content)).not.toContain(dm.card);
+      const after = await new InboxClient(awd.client).card("acme", dm.card);
+      expect(after).toMatchObject({ invalid: null, topic: "direct" });
+      // The token of an Inbox session opens no route of the local API.
+      const agent = new AwClient({ socketPath: awd.settings.socketPath, token });
+      const status = await agent.workspaces().catch((e: { status: number }) => e.status);
+      expect(status).toBe(401);
     } finally {
       await client.close();
     }
@@ -405,4 +435,116 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     await until(awd, async () => (await ids()).includes("b1"));
     expect((await ids()).filter((id) => id === "b2")).toHaveLength(1);
   }, 120_000);
+
+  // Openspec inbox-topic-agent: the agent works with its own tools in the folder of the person.
+  it("runs a topic in a folder: its tools, no gate, no person action, and one batch at a time", async () => {
+    const work = await tempDir("aw-reviews-");
+    const source = new FakeSource();
+    source.add({ id: "m1", conversation: "ch-billing", text: "Please review 41", at: iso(5) });
+    awd = await setup(source);
+    // Stopped until the settings are saved: the first item opens the session with them.
+    await configure(awd, { ...SESSION, paused: true });
+    const d = awd;
+    const ws = d.server.daemon.workspace("acme").id;
+    const billing = () =>
+      d.server.daemon.inbox.health(ws)?.sessions.find((s) => s.topic === "billing");
+    // The agent tries to act as the person: no token, on the socket of awd. The script hides the
+    // call from the guard, so awd itself must refuse it.
+    const put = `curl -s -X POST --unix-socket ${d.settings.socketPath} -H 'content-type: application/json' -d '{}' http://aw/v1/workspaces/-/inbox/run`;
+    const script = join(await tempDir("aw-script-"), "act.sh");
+    await writeFile(script, `${put}\n`);
+    const instruction = [
+      "run: pwd",
+      `run: ${put}`,
+      `run: sh ${script}`,
+      "run: aw source start billing",
+      "ask: Which branch?",
+      "wait: 3000",
+    ].join("\n");
+    const file = join(d.home, "instruction.md");
+    await writeFile(file, instruction);
+    const set = ["source", "topic", "set", "billing", "--instruction-file", file];
+    const relative = await d.aw([...set, "--folder", "reviews"]);
+    expect(relative.code).not.toBe(0);
+    expect(relative.stderr).toContain("Use an absolute path");
+    const saved = await d.aw([
+      ...set,
+      ...["--folder", work, "--permissions", "skip"],
+      ...["--option", "model=sonnet", "--limit", "45"],
+    ]);
+    expect(saved.code, saved.stderr).toBe(0);
+    for (const text of ["tmux", work, "permissions skip", "model=sonnet", "limit 45 min"]) {
+      expect(saved.stdout).toContain(text);
+    }
+    expect((await d.aw(["source", "start", "billing"])).code).toBe(0);
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await until(d, () => Promise.resolve(typeof billing()?.working_since === "string"));
+    // A message during the work waits, also after "Run now".
+    source.add({ id: "m2", conversation: "ch-billing", text: "And 42?", at: iso(1) });
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await until(d, () => Promise.resolve(billing()?.waiting === 1));
+    expect(billing()!.working_since).not.toBeNull();
+    const inbox = new InboxClient(d.client);
+    await until(d, async () => (await inbox.cards("acme", { topic: "billing" })).length === 1);
+    const card = (await inbox.cards("acme", { topic: "billing" }))[0]!;
+    expect(card.messages.map((m) => m.id)).toEqual(["m1"]);
+    expect(card.summary).toContain(basename(work));
+    expect(card.summary).toContain("the Inbox session of the topic billing");
+    expect(card.summary).toContain("AW denied this tool call");
+    expect(card.summary).toContain("An Inbox session has no gate.");
+    expect(await readdir(work)).toEqual([]);
+    await until(d, () => Promise.resolve(billing()?.working_since === null));
+
+    // Another instruction needs no restart: the same pane gets the next batch and merges the cards.
+    const pane = billing()!.host_ref!.pane;
+    await writeFile(file, "merge");
+    expect((await d.aw(set)).code).toBe(0);
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await until(d, async () => (await inbox.cards("acme", { topic: "billing" })).length === 2);
+    await until(d, () => Promise.resolve(billing()?.working_since === null));
+    source.add({ id: "m3", conversation: "ch-billing", text: "Any news?", at: iso(0) });
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await until(d, async () => (await inbox.cards("acme", { state: "invalid" })).length === 2);
+    expect(billing()!.host_ref!.pane).toBe(pane);
+    const merged = (await inbox.cards("acme", { topic: "billing" })).find(
+      (c) => c.title === "One subject",
+    )!;
+    expect(merged.messages.map((m) => m.id).sort()).toEqual(["m1", "m2"]);
+    const old = await d.aw(["inbox", "list", "--invalid", "--json"]);
+    const invalid = JSON.parse(old.stdout) as { card: string; invalid: { replaced_by: string } }[];
+    expect(invalid.map((c) => c.invalid.replaced_by)).toEqual([merged.card, merged.card]);
+    // The person makes one valid again.
+    const valid = await d.aw(["inbox", "valid", invalid[0]!.card]);
+    expect(valid.code, valid.stderr).toBe(0);
+    expect(await inbox.cards("acme", { state: "invalid" })).toHaveLength(1);
+  }, 120_000);
+
+  it("runs a topic in Orca, in a folder that is no git repository", async () => {
+    const work = await tempDir("aw-reviews-");
+    const source = new FakeSource();
+    source.add({ id: "m1", conversation: "ch-billing", text: "Please review 41", at: iso(5) });
+    awd = await setup(source, "fake");
+    const d = awd;
+    await configure(d, { ...SESSION, instruction: "run: pwd", paused: true });
+    const args = ["--folder", work, "--permissions", "skip", "--host", "orca"];
+    const saved = await d.aw(["source", "topic", "set", "billing", ...args]);
+    expect(saved.code, saved.stderr).toBe(0);
+    expect((await d.aw(["source", "start", "billing"])).code).toBe(0);
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    const inbox = new InboxClient(d.client);
+    await until(d, async () => (await inbox.cards("acme", { topic: "billing" })).length === 1);
+    expect((await inbox.cards("acme", { topic: "billing" }))[0]!.summary).toContain(basename(work));
+    const ws = d.server.daemon.workspace("acme").id;
+    const billing = () =>
+      d.server.daemon.inbox.health(ws)?.sessions.find((s) => s.topic === "billing");
+    expect(billing()).toMatchObject({ state: "running", cause: null, notice: null });
+    const { pane } = billing()!.host_ref!;
+    expect(pane).toMatch(/^term_/);
+    // The next batch goes to the same terminal, after the turn ends.
+    await until(d, () => Promise.resolve(billing()?.working_since === null));
+    source.add({ id: "m2", conversation: "ch-billing", text: "And 42?", at: iso(1) });
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await until(d, async () => (await inbox.cards("acme", { topic: "billing" })).length === 2);
+    expect(billing()!.host_ref!.pane).toBe(pane);
+  }, 90_000);
 });

@@ -163,6 +163,8 @@ export const validData: Record<EventType, Record<string, unknown>> = {
   "inbox.card_updated": { card: ID, urgency: "normal" },
   "inbox.card_set": { card: ID, read: true },
   "inbox.card_project": { card: ID, project: "billing-api" },
+  "inbox.card_invalid": { card: ID, reason: "The export works again", replaced_by: ID2 },
+  "inbox.card_valid": { card: ID },
   "inbox.ask": { card: ID, ask: ID2, text: "Make it shorter" },
   "inbox.answer": { card: ID, ask: ID2, text: "Done." },
   "inbox.reply_requested": { card: ID, reply: ID2, text: "Yes, today." },

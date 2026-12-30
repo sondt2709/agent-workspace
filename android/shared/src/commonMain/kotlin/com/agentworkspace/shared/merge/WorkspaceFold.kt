@@ -82,6 +82,8 @@ fun foldWorkspace(
                 is com.agentworkspace.schema.InboxCardUpdatedV1,
                 is com.agentworkspace.schema.InboxCardSetV1,
                 is com.agentworkspace.schema.InboxCardProjectV1,
+                is com.agentworkspace.schema.InboxCardInvalidV1,
+                is com.agentworkspace.schema.InboxCardValidV1,
                 is com.agentworkspace.schema.InboxAskV1,
                 is com.agentworkspace.schema.InboxAnswerV1,
                 is com.agentworkspace.schema.InboxReplyRequestedV1,

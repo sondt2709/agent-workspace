@@ -4,7 +4,14 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { InboxCard } from "../../../shared/channels.ts";
-import { eventRow, installBridge, makeTask, PROJECT, renderApp } from "../testing.tsx";
+import {
+  cardsByState,
+  eventRow,
+  installBridge,
+  makeTask,
+  PROJECT,
+  renderApp,
+} from "../testing.tsx";
 import { CardDialog } from "./CardDialog.tsx";
 import { DialogsProvider, NewTaskDialog } from "./dialogs.tsx";
 import { TaskDetail } from "./TaskDetail.tsx";
@@ -88,7 +95,7 @@ describe("AttachmentBox in the task message box", () => {
 
   it("takes a pasted image and keeps a paste of text as text", async () => {
     showComposer();
-    const field = screen.getByRole("textbox", { name: /Message to/ });
+    const field = screen.getByRole("textbox", { name: /^Message$/ });
     fireEvent.paste(field, {
       clipboardData: {
         items: [{ kind: "file", type: "image/png", getAsFile: () => png("image.png") }],
@@ -193,7 +200,7 @@ describe("AttachmentBox in New task and the Inbox ask", () => {
       tasks: [],
     } as unknown as InboxCard;
     const call = installBridge({
-      inboxCards: () => [card],
+      inboxCards: cardsByState(() => [card]),
       inboxCard: () => card,
       sources: () => [],
       projects: () => [PROJECT],

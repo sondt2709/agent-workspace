@@ -131,6 +131,9 @@ function branchName(ref: string): string {
   return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
 }
 
+/** The error of `repo add` for a plain folder (fixtures/orca-1.4.240/repo-add-not-git.json). */
+const NOT_GIT = /Not a valid git repository/;
+
 /** The folder name of an Orca worktree id `<repo-id>::<path>`, or "". */
 function worktreeFolder(id: string | undefined): string {
   const path = id?.split("::")[1] ?? "";
@@ -388,7 +391,14 @@ export class OrcaHost implements SessionHost {
       // A project checkout that Orca does not know yet: add it, then open the terminal in its main
       // folder (openspec project-checkout-no-worktree, the pattern of an earlier Orca driver).
       if (!(error instanceof OrcaError) || error.code !== "selector_not_found") throw error;
-      await this.#json(["repo", "add", "--path", options.cwd], orcaReplies.repoAdd);
+      const add = ["repo", "add", "--path", options.cwd];
+      try {
+        await this.#json(add, orcaReplies.repoAdd);
+      } catch (failure) {
+        // The folder of an Inbox topic can be no git repository (openspec inbox-topic-agent).
+        if (!(failure instanceof OrcaError) || !NOT_GIT.test(failure.message)) throw failure;
+        await this.#json([...add, "--kind", "folder"], orcaReplies.repoAdd);
+      }
       reply = await create();
     }
     const { terminal } = reply;

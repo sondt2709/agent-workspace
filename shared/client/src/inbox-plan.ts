@@ -155,6 +155,40 @@ function fromConversations(source: PlanSource): InboxPlan {
   return { topics };
 }
 
+/** The time limit of an item when the topic has none (`BATCH_LIMIT_MIN` of @aw/schema). */
+export const DEFAULT_BATCH_LIMIT_MIN = 10;
+
+/** The computer that reads the source for a topic and runs its session, or null with none. */
+export function topicDevice(
+  source: { collector: string | null },
+  topic: { session: Pick<TopicSession, "device"> },
+): string | null {
+  return topic.session.device ?? source.collector;
+}
+
+/**
+ * The computer that posts the replies of a card and sends its push: the device of its topic, else
+ * the collecting device (openspec inbox-topic-agent, design 2). One device only, for each card.
+ */
+export function cardDevice(
+  source: { collector: string | null },
+  plan: InboxPlan,
+  card: { topic: string | null },
+): string | null {
+  const topic = card.topic === null ? undefined : plan.topics.find((t) => t.id === card.topic);
+  return topic ? topicDevice(source, topic) : source.collector;
+}
+
+/** The permission mode of a topic that has none: the same as New task. */
+export const DEFAULT_TOPIC_PERMISSIONS = "skip";
+
+/** The problem of the session choices of a topic, or null: a folder needs an absolute path. */
+export function topicProblem(session: Pick<TopicSession, "folder">): string | null {
+  return session.folder && !session.folder.startsWith("/")
+    ? "Use an absolute folder, for example /work/reviews."
+    : null;
+}
+
 /** True when the session of a topic gets messages: started and with something to read. */
 export function topicOn(t: TopicInbox): boolean {
   return !t.session.paused && topicHasItems(t);

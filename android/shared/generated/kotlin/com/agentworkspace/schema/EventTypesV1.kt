@@ -1298,6 +1298,13 @@ data class SourceConfiguredV1(
             @SerialName("to") val to: String? = "20:00",
             @SerialName("instruction") val instruction: String = "",
             @SerialName("paused") val paused: Boolean = false,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("device") val device: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agent") val agent: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("host") val host: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("folder") val folder: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("permission_mode") val permissionMode: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agent_options") val agentOptions: Map<String, JsonElement>? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("batch_limit_min") val batchLimitMin: Long? = null,
         ) {
             init {
                 AwChecks.atLeast(everyMin, 1L, "every_min")
@@ -1314,6 +1321,34 @@ data class SourceConfiguredV1(
                     AwChecks.pattern(to, PATTERN_36, "to")
                 }
                 AwChecks.maxLength(instruction, 8000, "instruction")
+                if (device != null) {
+                    AwChecks.pattern(device, PATTERN_1, "device")
+                    AwChecks.maxLength(device, 63, "device")
+                }
+                if (agent != null) {
+                    AwChecks.pattern(agent, PATTERN_26, "agent")
+                    AwChecks.maxLength(agent, 63, "agent")
+                }
+                if (host != null) {
+                    AwChecks.oneOf(host, VALUES_8, "host")
+                }
+                if (folder != null) {
+                    AwChecks.pattern(folder, PATTERN_11, "folder")
+                    AwChecks.maxLength(folder, 4096, "folder")
+                }
+                if (permissionMode != null) {
+                    AwChecks.oneOf(permissionMode, VALUES_9, "permission_mode")
+                }
+                if (agentOptions != null) {
+                    agentOptions.forEach { (key, value) ->
+                        AwChecks.pattern(key, PATTERN_12, "agent_options" + "." + key)
+                        AwChecks.maxLength(key, 64, "agent_options" + "." + key)
+                    }
+                }
+                if (batchLimitMin != null) {
+                    AwChecks.atLeast(batchLimitMin, 1L, "batch_limit_min")
+                    AwChecks.atMost(batchLimitMin, 1440L, "batch_limit_min")
+                }
             }
         }
     }
@@ -1461,6 +1496,7 @@ data class InboxCardAddedV1(
     @SerialName("task") val task: Task? = null,
     @SerialName("answer") val answer: Answer? = null,
     @SerialName("messages") val messages: List<MessagesItem>,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("topic") val topic: String? = null,
 ) : EventDataV1 {
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
@@ -1481,6 +1517,10 @@ data class InboxCardAddedV1(
         AwChecks.maxLength(summary, 4000, "summary")
         AwChecks.minItems(messages, 1, "messages")
         AwChecks.maxItems(messages, 200, "messages")
+        if (topic != null) {
+            AwChecks.pattern(topic, PATTERN_1, "topic")
+            AwChecks.maxLength(topic, 63, "topic")
+        }
     }
 
     @Serializable
@@ -1568,6 +1608,7 @@ data class InboxCardUpdatedV1(
     @SerialName("task") val task: Task? = null,
     @SerialName("answer") val answer: Answer? = null,
     @SerialName("messages") val messages: List<MessagesItem> = emptyList(),
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("topic") val topic: String? = null,
 ) : EventDataV1 {
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
@@ -1589,6 +1630,10 @@ data class InboxCardUpdatedV1(
             AwChecks.maxLength(summary, 4000, "summary")
         }
         AwChecks.maxItems(messages, 200, "messages")
+        if (topic != null) {
+            AwChecks.pattern(topic, PATTERN_1, "topic")
+            AwChecks.maxLength(topic, 63, "topic")
+        }
     }
 
     @Serializable
@@ -1646,6 +1691,33 @@ data class InboxCardUpdatedV1(
                 AwChecks.maxLength(quote, 500, "quote")
             }
         }
+    }
+}
+
+/** The data of `inbox.card_invalid`. */
+@Serializable
+data class InboxCardInvalidV1(
+    @SerialName("card") val card: String,
+    @SerialName("reason") val reason: String,
+    @SerialName("replaced_by") val replacedBy: String? = null,
+) : EventDataV1 {
+    init {
+        AwChecks.pattern(card, PATTERN_6, "card")
+        AwChecks.minLength(reason, 1, "reason")
+        AwChecks.maxLength(reason, 500, "reason")
+        if (replacedBy != null) {
+            AwChecks.pattern(replacedBy, PATTERN_6, "replaced_by")
+        }
+    }
+}
+
+/** The data of `inbox.card_valid`. */
+@Serializable
+data class InboxCardValidV1(
+    @SerialName("card") val card: String,
+) : EventDataV1 {
+    init {
+        AwChecks.pattern(card, PATTERN_6, "card")
     }
 }
 
@@ -1849,6 +1921,8 @@ object EventTypesV1 {
         "inbox.session_requested" to InboxSessionRequestedV1.serializer(),
         "inbox.card_added" to InboxCardAddedV1.serializer(),
         "inbox.card_updated" to InboxCardUpdatedV1.serializer(),
+        "inbox.card_invalid" to InboxCardInvalidV1.serializer(),
+        "inbox.card_valid" to InboxCardValidV1.serializer(),
         "inbox.card_set" to InboxCardSetV1.serializer(),
         "inbox.card_project" to InboxCardProjectV1.serializer(),
         "inbox.ask" to InboxAskV1.serializer(),

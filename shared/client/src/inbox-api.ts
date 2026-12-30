@@ -16,6 +16,13 @@ const agentRef = z
   .string()
   .max(127)
   .regex(/^[a-z][a-z0-9-]*@[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <name>@<device>");
+const agentOptions = z.record(
+  z
+    .string()
+    .regex(/^[a-z][a-z0-9_]*$/)
+    .max(64),
+  z.union([z.string().max(200), z.boolean()]),
+);
 /** The session options of "Start a session now": the rules of `sessionOptionsBody` of schemas.ts. */
 const sessionOptionsBody = z.object({
   permission_mode: z.enum(["default", "accept_edits", "skip"]).nullable().optional(),
@@ -23,15 +30,7 @@ const sessionOptionsBody = z.object({
   work_in: z.enum(["worktree", "checkout", "folder"]).optional(),
   folder: z.string().max(4096).regex(/^\//, "Use an absolute path").nullable().optional(),
   switch_branch: z.boolean().optional(),
-  agent_options: z
-    .record(
-      z
-        .string()
-        .regex(/^[a-z][a-z0-9_]*$/)
-        .max(64),
-      z.union([z.string().max(200), z.boolean()]),
-    )
-    .optional(),
+  agent_options: agentOptions.optional(),
 });
 const slug = z
   .string()
@@ -52,6 +51,27 @@ const sessionBody = z.object({
   to: z.string().nullable(),
   instruction: z.string().max(8000),
   paused: z.boolean(),
+  device: slug.optional().describe("The computer of the session; absent: the collecting device"),
+  agent: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/)
+    .max(63)
+    .optional(),
+  host: z.enum(["tmux", "orca"]).optional(),
+  folder: z
+    .string()
+    .max(4096)
+    .regex(/^\//, "Use an absolute path")
+    .optional()
+    .describe("The working folder; absent: a folder that AW keeps for the topic"),
+  permission_mode: z.enum(["default", "accept_edits", "skip"]).optional(),
+  agent_options: agentOptions.optional(),
+  batch_limit_min: z
+    .int()
+    .min(1)
+    .max(1440)
+    .optional()
+    .describe("The time limit of a batch in minutes. Default: 10"),
 });
 const topicBody = z.object({
   id: slug,
@@ -83,8 +103,12 @@ export const cardParams = inboxParams.extend({
 export const sourceParams = inboxParams.extend({ source: entry });
 export const topicParams = sourceParams.extend({ topic: entry });
 export const cardListQuery = z.object({
-  state: z.enum(["open", "done", "all"]).optional(),
+  state: z
+    .enum(["open", "done", "invalid", "all"])
+    .optional()
+    .describe("Only `invalid` has the invalid cards"),
   unread: z.enum(["true", "false"]).optional(),
+  topic: slug.optional().describe("The topic id; `none` for the cards with no topic"),
 });
 export const cardStateBody = z
   .object({
@@ -92,6 +116,7 @@ export const cardStateBody = z
     done: z.boolean().optional(),
     category: category.optional(),
     project: slug.nullable().optional(),
+    valid: z.literal(true).optional().describe("Make an invalid card valid again"),
   })
   .strict();
 export const cardAskBody = z
@@ -216,6 +241,11 @@ export const cardView = z
       }),
     ),
     tasks: z.array(z.string()),
+    /** The topic id; null for a card of an earlier version (openspec inbox-topic-agent). */
+    topic: z.string().nullable(),
+    invalid: z
+      .looseObject({ reason: z.string(), replaced_by: z.string().nullable(), hlc: z.string() })
+      .nullable(),
   })
   .meta({ id: "InboxCard" });
 export type InboxCard = z.infer<typeof cardView>;
@@ -279,11 +309,17 @@ export const sourceStatus = z
           .array(
             z.looseObject({
               topic: z.string(),
+              /** The computer of the session (openspec inbox-topic-agent). */
+              device: z.string().optional(),
               state: z.string(),
               waiting: z.number(),
               last_batch_at: z.string().nullable(),
-              /** The cause of a `crashed` session; absent from an older awd. */
+              /** The cause of a `crashed` or `waiting` session; absent from an older awd. */
               cause: z.string().nullable().optional(),
+              /** Why the session runs in tmux and not in Orca. */
+              notice: z.string().nullable().optional(),
+              /** The start of the turn that runs now. */
+              working_since: z.string().nullable().optional(),
               agent_ref: z.record(z.string(), z.string()).nullable().optional(),
               host_ref: z.record(z.string(), z.string()).nullable().optional(),
             }),

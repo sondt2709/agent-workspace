@@ -2,7 +2,7 @@
 // nav-tasks-needs-you). Kotlin: InboxCards.kt and ProjectFilter.kt in android/control, tested with
 // the same fixtures: contracts/fixtures/inbox/cards.json and contracts/fixtures/filters/projects.json.
 
-/** The value of "No project" in a project filter. */
+/** The value of "No project" in a project filter, and of "No topic" in a topic filter. */
 export const NO_PROJECT = "none";
 
 /**
@@ -71,22 +71,32 @@ export interface CardRowInput {
   read: boolean;
   done: boolean;
   last_message_at: string;
+  /** The topic id; null or absent for a card of an older version (openspec inbox-topic-agent). */
+  topic?: string | null | undefined;
+  /** The invalid state of the card; null, false or absent for a valid card. */
+  invalid?: unknown;
 }
 
 export interface CardFilter {
   category: CardCategory | "all";
   projects: string[];
+  /** The topic ids; `none` selects the cards with no topic. Empty: each card. */
+  topics: string[];
   unread: boolean;
   /** Show the done cards too. */
   done: boolean;
+  /** Show the invalid cards too. */
+  invalid: boolean;
   sort: "urgency" | "newest";
 }
 
 export const DEFAULT_CARD_FILTER: CardFilter = {
   category: "all",
   projects: [],
+  topics: [],
   unread: false,
   done: false,
+  invalid: false,
   sort: "urgency",
 };
 
@@ -98,10 +108,21 @@ function newest(a: CardRowInput, b: CardRowInput): number {
   return a.card < b.card ? -1 : a.card > b.card ? 1 : 0;
 }
 
+/** True for a card that the agent marked invalid. */
+export function isInvalid(card: Pick<CardRowInput, "invalid">): boolean {
+  return Boolean(card.invalid);
+}
+
+/** The open cards: valid and not done. Each count of the Inbox uses them. */
+export function openCards<T extends CardRowInput>(cards: readonly T[]): T[] {
+  return cards.filter((c) => !c.done && !isInvalid(c));
+}
+
 /** The cards of the list, in the order of the sort: urgency (high first), then the newest. */
 export function cardRows<T extends CardRowInput>(cards: readonly T[], filter: CardFilter): T[] {
-  let rows = cards.filter((c) => filter.done || !c.done);
+  let rows = cards.filter((c) => (isInvalid(c) ? filter.invalid : filter.done || !c.done));
   rows = filterByProjects(rows, filter.projects, (c) => c.project);
+  rows = filterByProjects(rows, filter.topics, (c) => c.topic ?? null);
   if (filter.category !== "all") rows = rows.filter((c) => c.category === filter.category);
   if (filter.unread) rows = rows.filter((c) => !c.read);
   return [...rows].sort((a, b) =>
@@ -115,13 +136,24 @@ export function cardRows<T extends CardRowInput>(cards: readonly T[], filter: Ca
 export function cardCounts(cards: readonly CardRowInput[]): Record<CardCategory, number> & {
   unread: number;
 } {
-  const open = cards.filter((c) => !c.done);
+  const open = openCards(cards);
   return {
     action: open.filter((c) => c.category === "action").length,
     question: open.filter((c) => c.category === "question").length,
     info: open.filter((c) => c.category === "info").length,
     unread: open.filter((c) => !c.read).length,
   };
+}
+
+/** The number of unread open cards of each topic; `none` for the cards with no topic. */
+export function topicUnread(cards: readonly CardRowInput[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const card of openCards(cards)) {
+    if (card.read) continue;
+    const topic = card.topic ?? NO_PROJECT;
+    counts[topic] = (counts[topic] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /** The longest message text that a batch gives the agent (design 6). */
@@ -155,3 +187,7 @@ export function fenceText(text: string): string {
 function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
+
+/** The ask of the button "Run again" of a card: the agent does the work of the card again. */
+export const RUN_AGAIN_TEXT =
+  "Run this card again. Read the current instruction and the messages of this card. Do the work of the instruction, then update this card.";

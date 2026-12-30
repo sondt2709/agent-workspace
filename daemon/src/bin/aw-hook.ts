@@ -43,26 +43,31 @@ const paths = sessionPaths(settings.home, session.id);
 const parsed = adapter.parseHook(event, payload);
 // A gate tool of a teammate opens no gate: AW follows the lead only (openspec session-options).
 const teammate = teammateGateReason(parsed);
-const gate = parsed.kind === "tool_start" && parsed.gate && teammate === null ? newId(clock) : null;
+const launch = await readFile(paths.launch, "utf8")
+  .then((text) => launchFile.parse(JSON.parse(text)))
+  .catch(() => null);
+// Nobody watches an Inbox session: a question or a permission request never waits (openspec
+// inbox-topic-agent, design 4).
+const inbox = launch?.purpose === "inbox";
+const question = parsed.kind === "tool_start" && parsed.gate !== null && teammate === null;
+const gate = question && !inbox ? newId(clock) : null;
+const INBOX_NO_GATE = "An Inbox session has no gate. Write the question in the card.";
+const INBOX_NO_PERMISSION =
+  "AW refuses this tool: it needs a permission, and no person watches an Inbox session. Go on with the other work, and write the open point in the card.";
 
 /**
  * The guard context of the session from launch.json (openspec session-options). With no readable
  * file the hook uses AW_HOME and the working folder: the guard still protects the state folder.
  */
-async function guardContext(): Promise<GuardContext> {
-  try {
-    const launch = launchFile.parse(JSON.parse(await readFile(paths.launch, "utf8")));
-    if (launch.guard) {
-      return {
-        home: launch.guard.home,
-        userHome: launch.guard.user_home,
-        workspaces: launch.guard.workspaces,
-        credentialsDir: launch.guard.credentials_dir,
-        cwd: launch.guard.cwd,
-      };
-    }
-  } catch {
-    // The fallback below.
+function guardContext(): GuardContext {
+  if (launch?.guard) {
+    return {
+      home: launch.guard.home,
+      userHome: launch.guard.user_home,
+      workspaces: launch.guard.workspaces,
+      credentialsDir: launch.guard.credentials_dir,
+      cwd: launch.guard.cwd,
+    };
   }
   return {
     home: settings.home,
@@ -77,7 +82,7 @@ async function guardContext(): Promise<GuardContext> {
 // of the agent matches only the command text, and in skip mode no permission request comes.
 const denied =
   parsed.kind === "tool_start" && gate === null
-    ? (guardReason(parsed.tool, parsed.input, await guardContext()) ?? teammate)
+    ? (guardReason(parsed.tool, parsed.input, guardContext()) ?? teammate)
     : null;
 // The spool order needs microseconds: the clock module has ms only. The `at` field is the clock.
 const micros = (performance.timeOrigin + performance.now()) * 1000;
@@ -102,6 +107,8 @@ const print = (text: string | null) => {
 if (parsed.kind === "session_start") {
   const context = await readFile(paths.context, "utf8").catch(() => "");
   if (context) print(adapter.hookOutput("SessionStart", { context }));
+} else if (question && inbox) {
+  print(adapter.hookOutput("PreToolUse", { deny: INBOX_NO_GATE }));
 } else if (denied !== null) {
   print(adapter.hookOutput("PreToolUse", { deny: guardDenyText(denied) }));
 } else if (gate !== null) {
@@ -110,6 +117,12 @@ if (parsed.kind === "session_start") {
       deny: spooled
         ? `AW sent this to the human as gate ${gate}. End your turn now. The answer arrives as your next input, after "[AW answer ${gate}]".`
         : "AW could not send this to the human (the hook could not write its event). End your turn.",
+    }),
+  );
+} else if (parsed.kind === "permission" && inbox) {
+  print(
+    adapter.hookOutput("PermissionRequest", {
+      permission: { behavior: "deny", message: INBOX_NO_PERMISSION, interrupt: false },
     }),
   );
 } else if (parsed.kind === "permission") {

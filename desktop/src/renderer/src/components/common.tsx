@@ -1,8 +1,9 @@
 // Small parts that many screens use: the state chips of a task, the Markdown view, placeholders.
 import HourglassEmpty from "@mui/icons-material/HourglassEmptyOutlined";
+import InfoOutlined from "@mui/icons-material/InfoOutlined";
 import PanTool from "@mui/icons-material/PanToolOutlined";
 import Pause from "@mui/icons-material/PauseOutlined";
-import { Box, Chip, Skeleton, Stack, Typography, type ChipProps } from "@mui/material";
+import { Box, Chip, Skeleton, Stack, Tooltip, Typography, type ChipProps } from "@mui/material";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -349,4 +350,26 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
   const next = event.key === "ArrowDown" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
   event.preventDefault();
   rows[at === -1 ? 0 : next]?.focus();
+}
+
+/**
+ * A fixed label with an info icon: the tooltip explains a complex field. The label itself never has
+ * a value such as a device name, because AW does not know its length (docs/design.md 8.8).
+ */
+export function InfoLabel({ label, info }: { label: string; info: string }) {
+  return (
+    <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+      {label}
+      <Tooltip title={info}>
+        <Box
+          component="span"
+          role="img"
+          tabIndex={0}
+          sx={{ display: "inline-flex", pointerEvents: "auto", cursor: "help" }}
+        >
+          <InfoOutlined sx={{ fontSize: 14 }} />
+        </Box>
+      </Tooltip>
+    </Box>
+  );
 }

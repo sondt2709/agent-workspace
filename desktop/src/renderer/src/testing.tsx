@@ -153,6 +153,12 @@ export function sessionHosts(
   };
 }
 
+/** The cards as awd gives them: only the state `invalid` gives the invalid cards. */
+export function cardsByState<T extends { invalid?: unknown }>(cards: () => T[]) {
+  return ({ state }: { state?: string }) =>
+    cards().filter((c) => Boolean(c.invalid) === (state === "invalid"));
+}
+
 /** Installs a fake `window.aw`. Each call goes to its handler; a call with no handler fails. */
 export function installBridge(handlers: Handlers = {}) {
   const call = vi.fn((method: CallMethod, args: unknown) => {

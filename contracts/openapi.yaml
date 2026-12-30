@@ -2496,6 +2496,28 @@ components:
           type: array
           items:
             type: string
+        topic:
+          type:
+            - string
+            - "null"
+        invalid:
+          anyOf:
+            - type: object
+              properties:
+                reason:
+                  type: string
+                replaced_by:
+                  type:
+                    - string
+                    - "null"
+                hlc:
+                  type: string
+              required:
+                - reason
+                - replaced_by
+                - hlc
+              additionalProperties: {}
+            - type: "null"
       required:
         - card
         - source
@@ -2517,6 +2539,8 @@ components:
         - chat
         - replies
         - tasks
+        - topic
+        - invalid
       additionalProperties: {}
     InboxSource:
       type: object
@@ -2690,6 +2714,47 @@ components:
                     maxLength: 8000
                   paused:
                     type: boolean
+                  device:
+                    description: "The computer of the session; absent: the collecting device"
+                    type: string
+                    maxLength: 63
+                    pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+                  agent:
+                    type: string
+                    maxLength: 63
+                    pattern: ^[a-z][a-z0-9-]*$
+                  host:
+                    type: string
+                    enum:
+                      - tmux
+                      - orca
+                  folder:
+                    description: "The working folder; absent: a folder that AW keeps for the topic"
+                    type: string
+                    maxLength: 4096
+                    pattern: ^\/
+                  permission_mode:
+                    type: string
+                    enum:
+                      - default
+                      - accept_edits
+                      - skip
+                  agent_options:
+                    type: object
+                    propertyNames:
+                      type: string
+                      maxLength: 64
+                      pattern: ^[a-z][a-z0-9_]*$
+                    additionalProperties:
+                      anyOf:
+                        - type: string
+                          maxLength: 200
+                        - type: boolean
+                  batch_limit_min:
+                    description: "The time limit of a batch in minutes. Default: 10"
+                    type: integer
+                    minimum: 1
+                    maximum: 1440
                 required:
                   - every_min
                   - days
@@ -2807,6 +2872,8 @@ components:
                     properties:
                       topic:
                         type: string
+                      device:
+                        type: string
                       state:
                         type: string
                       waiting:
@@ -2816,6 +2883,14 @@ components:
                           - string
                           - "null"
                       cause:
+                        type:
+                          - string
+                          - "null"
+                      notice:
+                        type:
+                          - string
+                          - "null"
+                      working_since:
                         type:
                           - string
                           - "null"
@@ -11668,10 +11743,12 @@ paths:
             enum:
               - open
               - done
+              - invalid
               - all
           in: query
           name: state
           required: false
+          description: Only `invalid` has the invalid cards
         - schema:
             type: string
             enum:
@@ -11680,6 +11757,14 @@ paths:
           in: query
           name: unread
           required: false
+        - schema:
+            type: string
+            maxLength: 63
+            pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          in: query
+          name: topic
+          required: false
+          description: The topic id; `none` for the cards with no topic
         - schema:
             type: string
             minLength: 1
@@ -11814,8 +11899,8 @@ paths:
   /v1/workspaces/{ws}/inbox/cards/{card}/state:
     post:
       operationId: setInboxCardState
-      summary: Mark a card read or unread, done or not done; change its category or
-        project
+      summary: Mark a card read or unread, done or not done, or valid again; change
+        its category or project
       tags:
         - inbox
       requestBody:
@@ -11841,6 +11926,11 @@ paths:
                       maxLength: 63
                       pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
                     - type: "null"
+                valid:
+                  description: Make an invalid card valid again
+                  type: boolean
+                  enum:
+                    - true
               additionalProperties: false
       parameters:
         - schema:
@@ -12698,6 +12788,47 @@ paths:
                             maxLength: 8000
                           paused:
                             type: boolean
+                          device:
+                            description: "The computer of the session; absent: the collecting device"
+                            type: string
+                            maxLength: 63
+                            pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+                          agent:
+                            type: string
+                            maxLength: 63
+                            pattern: ^[a-z][a-z0-9-]*$
+                          host:
+                            type: string
+                            enum:
+                              - tmux
+                              - orca
+                          folder:
+                            description: "The working folder; absent: a folder that AW keeps for the topic"
+                            type: string
+                            maxLength: 4096
+                            pattern: ^\/
+                          permission_mode:
+                            type: string
+                            enum:
+                              - default
+                              - accept_edits
+                              - skip
+                          agent_options:
+                            type: object
+                            propertyNames:
+                              type: string
+                              maxLength: 64
+                              pattern: ^[a-z][a-z0-9_]*$
+                            additionalProperties:
+                              anyOf:
+                                - type: string
+                                  maxLength: 200
+                                - type: boolean
+                          batch_limit_min:
+                            description: "The time limit of a batch in minutes. Default: 10"
+                            type: integer
+                            minimum: 1
+                            maximum: 1440
                         required:
                           - every_min
                           - days

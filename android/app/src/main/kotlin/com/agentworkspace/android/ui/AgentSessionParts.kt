@@ -147,7 +147,7 @@ private fun WorksIn(
         OutlinedTextField(
             value = options.folder,
             onValueChange = { set(options.copy(folder = it)) },
-            label = { Text("Folder on ${draft.device}") },
+            label = { Text("Folder") },
             placeholder = { Text("/work/billing-api") },
             isError = options.folder.isNotBlank() && !options.folder.trim().startsWith("/"),
             singleLine = true,

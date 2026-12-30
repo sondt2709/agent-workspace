@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import com.agentworkspace.control.InboxCard
 import com.agentworkspace.control.InboxCards
 import com.agentworkspace.control.LastSessionChoices
 import com.agentworkspace.control.ScreenStates
@@ -79,14 +80,19 @@ class ScreensScreenshotTest {
     }
 
     /** The Inbox cards of the shared fixture `contracts/fixtures/merge/inbox-cards` (openspec inbox-mattermost). */
-    private val inbox: WorkspaceSnapshot by lazy {
+    private val inbox: WorkspaceSnapshot by lazy { inboxFixture("inbox-cards") }
+
+    /** 2 topics, a card of a deleted topic and an invalid card (openspec inbox-topic-agent). */
+    private val topics: WorkspaceSnapshot by lazy { inboxFixture("inbox-topics") }
+
+    private fun inboxFixture(name: String): WorkspaceSnapshot {
         val dir = Path.of(requireNotNull(System.getProperty("aw.schema.dir")))
         val expected =
             Json.parseToJsonElement(
-                Files.readString(dir.resolve("fixtures/merge/inbox-cards/expected.json")),
+                Files.readString(dir.resolve("fixtures/merge/$name/expected.json")),
             )
         val view = expected.jsonObject.getValue("view").jsonObject
-        snapshot.copy(
+        return snapshot.copy(
             cards = InboxCards.fromView(view),
             sources = (view["sources"] as? JsonArray)?.map { it.jsonObject }.orEmpty(),
         )
@@ -103,22 +109,27 @@ class ScreensScreenshotTest {
     private fun inboxList(
         name: String,
         stopped: Boolean = false,
+        cards: WorkspaceSnapshot = inbox,
     ) {
-        val shown = if (stopped) inbox.copy(health = mapOf("ubuntu-01" to stoppedTopic)) else inbox
+        val shown = if (stopped) cards.copy(health = mapOf("ubuntu-01" to stoppedTopic)) else cards
         compose.setContent {
             AwTheme { Surface { InboxScreen(shown, openCard = null, onOpen = {}, onRun = {}) } }
         }
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
 
-    private fun card(name: String) {
-        val question = inbox.cards.first { it.category == "question" }
+    private fun card(
+        name: String,
+        shown: WorkspaceSnapshot = inbox,
+        select: (InboxCard) -> Boolean = { it.category == "question" },
+    ) {
+        val question = shown.cards.first(select)
         compose.setContent {
             AwTheme {
                 Surface {
                     CardScreen(
                         card = question,
-                        snapshot = inbox,
+                        snapshot = shown,
                         onSet = { _, _, _ -> },
                         onProject = {},
                         creating = false,
@@ -259,6 +270,14 @@ class ScreensScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
     fun cardPhone() = card("card-412dp")
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
+    fun inboxWithTopics() = inboxList("inbox-topics-412dp", cards = topics)
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
+    fun invalidCardPhone() = card("card-invalid-412dp", topics) { it.invalid != null }
 
     @Test
     @Config(sdk = [35], qualifiers = "w520dp-h900dp-night-xhdpi")

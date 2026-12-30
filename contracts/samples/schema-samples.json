@@ -3138,6 +3138,52 @@
       }
     },
     {
+      "type": "inbox.card_invalid",
+      "valid": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "inbox.card_invalid",
+        "by": "claude@ubuntu-01",
+        "data": {
+          "card": "01a2038e-7f00-7000-8000-000000000001",
+          "reason": "The export works again",
+          "replaced_by": "01a2038e-7f00-7000-8000-000000000002"
+        }
+      },
+      "data_null": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "inbox.card_invalid",
+        "by": "claude@ubuntu-01",
+        "data": null
+      }
+    },
+    {
+      "type": "inbox.card_valid",
+      "valid": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "inbox.card_valid",
+        "by": "claude@ubuntu-01",
+        "data": { "card": "01a2038e-7f00-7000-8000-000000000001" }
+      },
+      "data_null": {
+        "v": 1,
+        "id": "01a2038e-7f00-7000-8000-000000000001",
+        "hlc": "2026-11-22T14:20:01.123Z#0000",
+        "dev": "ubuntu-01",
+        "type": "inbox.card_valid",
+        "by": "claude@ubuntu-01",
+        "data": null
+      }
+    },
+    {
       "type": "inbox.card_set",
       "valid": {
         "v": 1,

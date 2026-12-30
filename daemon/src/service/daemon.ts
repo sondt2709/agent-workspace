@@ -211,6 +211,7 @@ export class Daemon {
       clock: this.clock,
       credential: (workspace, name) => this.credentials.value(this.workspace(workspace), name),
       tools: () => this.sessions?.tools() ?? Promise.resolve(null),
+      workspaceFolders: () => this.sessions?.workspaceFolders() ?? [],
       push: async (service, card) => {
         await this.sessions?.push.send(service, {
           event: card.added.event,

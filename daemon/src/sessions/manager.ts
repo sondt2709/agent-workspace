@@ -39,7 +39,7 @@ import {
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, open, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, sep } from "node:path";
 import PQueue from "p-queue";
 import { HUMAN_COMMANDS } from "../cli/person-commands.ts";
 import { loginEndsSoon, type AuthState } from "../continuity/auth.ts";
@@ -128,6 +128,7 @@ import {
   sessionContext,
   toolSummary,
 } from "./context.ts";
+import { checkFolder, within } from "./folder.ts";
 import {
   decisionOf,
   inputHash,
@@ -326,12 +327,6 @@ export function sessionSettingsFile(
 /** The permission mode of a record as a schema value: an older record has `default`. */
 function permissionModeOf(mode: string): PermissionMode {
   return mode === "accept_edits" || mode === "skip" ? mode : "default";
-}
-
-/** True when `path` is `root` or a path inside it (no file system call). */
-function within(path: string, root: string): boolean {
-  const rel = relative(root, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 /** The local target of "Open the terminal" (SessionManager.localTerminal). */
@@ -1738,30 +1733,11 @@ export class SessionManager {
         `The task works in another folder, but it has no absolute folder. Start a new session with "Work in" set to a folder of ${this.#me}`,
       );
     }
-    const info = await stat(folder).catch(() => null);
-    if (!info?.isDirectory()) {
-      throw new Error(
-        `The folder ${folder} does not exist on ${this.#me}. Choose a folder of ${this.#me}, or another "Work in"`,
-      );
-    }
-    const real = await realpath(folder).catch(() => folder);
-    const homeReal = await realpath(this.#settings.home).catch(() => this.#settings.home);
-    const forbidden = [this.#settings.home, homeReal, ...this.#workspaceFolders()];
-    for (const root of forbidden) {
-      if (within(folder, root) || within(real, root)) {
-        throw new Error(
-          `A session cannot work in ${folder}: it is in ${root}, which only awd changes. Choose a folder outside it`,
-        );
-      }
-      // A folder that holds AW_HOME or a workspace folder (the user home, for example) gives the
-      // agent the keys and the event logs by a relative path.
-      const rootReal = await realpath(root).catch(() => root);
-      if (within(root, folder) || within(rootReal, real)) {
-        throw new Error(
-          `A session cannot work in ${folder}: it holds ${root}, which only awd changes. Choose a folder inside a project, not one that holds ${root}`,
-        );
-      }
-    }
+    await checkFolder(folder, {
+      device: this.#me,
+      home: this.#settings.home,
+      workspaces: this.#workspaceFolders(),
+    });
     // AW changes nothing in this folder, so the sessions of other tasks can work in it too.
     return folder;
   }

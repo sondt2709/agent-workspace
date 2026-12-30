@@ -22,6 +22,8 @@ val INBOX_EVENT_TYPES =
         "inbox.card_updated",
         "inbox.card_set",
         "inbox.card_project",
+        "inbox.card_invalid",
+        "inbox.card_valid",
         "inbox.ask",
         "inbox.answer",
         "inbox.reply_requested",
@@ -30,7 +32,14 @@ val INBOX_EVENT_TYPES =
     )
 
 /** The event types that awd writes (not a person). */
-private val AGENT_TYPES = setOf("inbox.card_added", "inbox.card_updated", "inbox.answer", "inbox.reply_result")
+private val AGENT_TYPES =
+    setOf(
+        "inbox.card_added",
+        "inbox.card_updated",
+        "inbox.card_invalid",
+        "inbox.answer",
+        "inbox.reply_result",
+    )
 
 private const val FIRST_MESSAGE_MAX = 20000
 private const val MINUTE_END = 16
@@ -47,11 +56,16 @@ class InboxAccumulator {
     private val personCategory = mutableSetOf<String>()
     private val personProject = mutableSetOf<String>()
 
-    /** True when the device collects the source at this point of the merge order (design 4). */
-    private fun collects(
+    /**
+     * True when the device writes the cards of the topic at this point of the merge order: the
+     * device of the topic, else the collecting device. A card with no topic, or with a deleted
+     * topic, takes the collecting device and the device of each topic (openspec inbox-topic-agent).
+     */
+    private fun writes(
         source: String,
+        topic: String?,
         dev: String,
-    ): Boolean = sources[source]?.get("collector")?.let { (it as? JsonPrimitive)?.contentOrNull } == dev
+    ): Boolean = writesTopic(sources[source], topic, dev)
 
     /** Applies one inbox event, in merge order. */
     fun apply(e: AwEvent): Decision {
@@ -115,7 +129,14 @@ class InboxAccumulator {
         e: AwEvent,
         data: JsonObject,
     ): Decision {
-        if (!collects(data.str("source"), e.dev)) return Decision.reject("not_collector")
+        if (!writes(
+                data.str("source"),
+                given(e, data, "topic")?.jsonPrimitive?.contentOrNull,
+                e.dev,
+            )
+        ) {
+            return Decision.reject("not_collector")
+        }
         if (cards.containsKey(data.str("card"))) return Decision.reject("duplicate_card")
         val messages = data.getValue("messages").jsonArray
         val card =
@@ -140,6 +161,8 @@ class InboxAccumulator {
                 "chat" to JsonArray(emptyList()),
                 "replies" to JsonArray(emptyList()),
                 "tasks" to JsonArray(emptyList()),
+                "topic" to (given(e, data, "topic") ?: JsonNull),
+                "invalid" to JsonNull,
             )
         addMessages(card, messages)
         cards[data.str("card")] = card
@@ -152,13 +175,15 @@ class InboxAccumulator {
         data: JsonObject,
     ): Decision {
         val card = cards[data.str("card")] ?: return Decision.reject("unknown_card")
-        if (e.type in AGENT_TYPES && !collects(card.getValue("source").jsonPrimitive.content, e.dev)) {
+        if (e.type in AGENT_TYPES && !writesCard(card, e.dev)) {
             return Decision.reject("not_collector")
         }
         return when (e.type) {
             "inbox.card_updated" -> update(e, data, card)
             "inbox.card_set" -> set(e, data, card)
             "inbox.card_project" -> project(e, data, card)
+            "inbox.card_invalid" -> invalid(e, data, card)
+            "inbox.card_valid" -> valid(e, card)
             "inbox.reply_requested" -> replyRequested(e, data)
             else -> chat(e, data, card)
         }
@@ -175,6 +200,8 @@ class InboxAccumulator {
         for (key in listOf("project", "category", "urgency", "title", "summary", "task", "answer")) {
             if (key !in kept && key in e.dataKeys) data[key]?.let { card[key] = it }
         }
+        // A card of an older version gets its topic once.
+        given(e, data, "topic")?.let { if (card["topic"] is JsonNull) card["topic"] = it }
         if (addMessages(card, data.getValue("messages").jsonArray)) {
             // A new message brings the card back (spec inbox-cards "Cards").
             card["read"] = JsonPrimitive(false)
@@ -183,6 +210,57 @@ class InboxAccumulator {
         card["updated_hlc"] = JsonPrimitive(e.hlc)
         return Decision.OK
     }
+
+    /** The agent marks a card invalid; the replacing card gets its messages and its task links. */
+    private fun invalid(
+        e: AwEvent,
+        data: JsonObject,
+        card: MutableMap<String, JsonElement>,
+    ): Decision {
+        val by = data["replaced_by"]?.jsonPrimitive?.contentOrNull
+        if (by != null) {
+            val next = cards[by]
+            if (next == null || by == card.getValue("card").jsonPrimitive.content) {
+                return Decision.reject("unknown_card")
+            }
+            if (next["source"] != card["source"] || next["topic"] != card["topic"]) {
+                return Decision.reject("other_topic")
+            }
+            // The original words and the task links stay with the current card (principle 8).
+            addMessages(next, card.getValue("messages").jsonArray)
+            val tasks = next.getValue("tasks").jsonArray
+            next["tasks"] = JsonArray(tasks + card.getValue("tasks").jsonArray.filter { it !in tasks })
+            next["updated_hlc"] = JsonPrimitive(e.hlc)
+        }
+        card["invalid"] =
+            JsonObject(
+                refJson(e) +
+                    mapOf("reason" to data.getValue("reason"), "replaced_by" to (data["replaced_by"] ?: JsonNull)),
+            )
+        card["updated_hlc"] = JsonPrimitive(e.hlc)
+        return Decision.OK
+    }
+
+    /** A person makes an invalid card valid again. */
+    private fun valid(
+        e: AwEvent,
+        card: MutableMap<String, JsonElement>,
+    ): Decision {
+        card["invalid"] = JsonNull
+        card["updated_hlc"] = JsonPrimitive(e.hlc)
+        return Decision.OK
+    }
+
+    /** True when the device writes this card. */
+    private fun writesCard(
+        card: Map<String, JsonElement>,
+        dev: String,
+    ): Boolean =
+        writes(
+            card.getValue("source").jsonPrimitive.content,
+            card["topic"]?.jsonPrimitive?.contentOrNull,
+            dev,
+        )
 
     private fun set(
         e: AwEvent,
@@ -307,7 +385,7 @@ class InboxAccumulator {
         val reply = replies[data.str("reply")] ?: return Decision.reject("unknown_reply")
         if (reply["card"] != data["card"]) return Decision.reject("unknown_reply")
         val card = cards[data.str("card")] ?: return Decision.reject("unknown_reply")
-        if (!collects(card.getValue("source").jsonPrimitive.content, e.dev)) return Decision.reject("not_collector")
+        if (!writesCard(card, e.dev)) return Decision.reject("not_collector")
         // A sent reply stays sent: a later failure of a retry does not undo it.
         if (reply["state"]?.jsonPrimitive?.content == "sent") return Decision.reject("already_sent")
         for (key in listOf("state", "post", "url", "error")) reply[key] = data.getValue(key)
@@ -353,6 +431,13 @@ class InboxAccumulator {
                     "hlc" to JsonPrimitive(e.hlc),
                 ),
             )
+
+        /** A field that the line has, or null (the zod output leaves an absent field out). */
+        private fun given(
+            e: AwEvent,
+            data: JsonObject,
+            key: String,
+        ): JsonElement? = if (key in e.dataKeys) data[key] else null
 
         /** Adds the messages that the card does not have yet; true when one was new. */
         private fun addMessages(
@@ -412,6 +497,28 @@ class InboxAccumulator {
             return "${card.getValue("title").jsonPrimitive.content}\n\nSource: $name\n$quoted".take(FIRST_MESSAGE_MAX)
         }
     }
+}
+
+/** The computer that runs the session of a topic: its own device, else the collecting device. */
+fun topicDevice(
+    source: Map<String, JsonElement>,
+    topic: JsonObject,
+): String? =
+    ((topic["session"] as? JsonObject)?.get("device") as? JsonPrimitive)?.contentOrNull
+        ?: (source["collector"] as? JsonPrimitive)?.contentOrNull
+
+/** The rule `writesTopic` of `inbox.ts`: which device writes the cards of a topic. */
+internal fun writesTopic(
+    source: Map<String, JsonElement>?,
+    topic: String?,
+    dev: String,
+): Boolean {
+    if (source == null) return false
+    val topics = (source["topics"] as? JsonArray)?.map { it.jsonObject }.orEmpty()
+    val own = topic?.let { id -> topics.find { it["id"]?.jsonPrimitive?.contentOrNull == id } }
+    if (own != null) return topicDevice(source, own) == dev
+    return (source["collector"] as? JsonPrimitive)?.contentOrNull == dev ||
+        topics.any { topicDevice(source, it) == dev }
 }
 
 /** A boolean field of a card or a source view. */
