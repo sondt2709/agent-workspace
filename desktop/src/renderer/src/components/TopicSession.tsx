@@ -1,25 +1,24 @@
 // The section "Agent session" of the topic dialog (openspec inbox-topic-agent, spec inbox-sources
-// "Sources page"): the computer, the agent with the options that its plugin describes, and what the
-// agent can use. The app names no model: a value that is the default of the plugin is not stored.
+// "Sources page"). It has the fields of the task form (SessionFields.tsx) and "Agent access". The app
+// names no model: a value that is the default of the plugin is not stored.
 import { DEFAULT_BATCH_LIMIT_MIN, topicAccessOf, type TopicSession } from "@aw/client/inbox-plan";
-import {
-  Alert,
-  FormControlLabel,
-  MenuItem,
-  Radio,
-  RadioGroup,
-  Stack,
-  TextField,
-  Typography,
-} from "@mui/material";
-import { deviceOffer, type SessionHostName } from "../agent-session-model.ts";
+import { Alert, Stack } from "@mui/material";
+import type { SessionHostName } from "../agent-session-model.ts";
+import { DEFAULT_CHOICES, formFromChoices, resolveForm } from "../agent-session-model.ts";
 import { useDevices, useSessionHosts } from "../queries.ts";
-import { MODE_LABEL, type PermissionMode } from "../session-options-model.ts";
-import { MODES, OptionField, SectionTitle } from "./AgentSession.tsx";
 import { FolderField } from "./ProjectCreate.tsx";
+import {
+  AgentDeviceFields,
+  AgentOptionFields,
+  FormSection,
+  PermissionsField,
+  RadioField,
+} from "./SessionFields.tsx";
 
-const ACCESS = { sort: "Sort only", full: "Full access" } as const;
-type Access = keyof typeof ACCESS;
+const ACCESS = [
+  { value: "sort", label: "Sort only" },
+  { value: "full", label: "Full access" },
+] as const;
 
 /** The session to save: with Sort only, no choice of Full access; no value that is a default. */
 export function cleanSession(session: TopicSession): TopicSession {
@@ -45,170 +44,101 @@ export function TopicSessionFields(props: {
   waiting: { device: string | null; count: number } | null;
 }) {
   const { session, collector } = props;
-  const computers = (useDevices(props.ws).data ?? []).filter(
-    (d) => d.state === "valid" && d.role !== "mobile",
-  );
   const hosts = useSessionHosts(props.ws).data;
-  const nameOf = (slug: string) => computers.find((d) => d.slug === slug)?.name ?? slug;
   const device = session.device ?? collector ?? "";
-  const offer = deviceOffer(
-    hosts,
-    device,
-    computers.map((d) => d.slug),
-    session.agent ?? "claude",
+  const computers = (useDevices(props.ws).data ?? [])
+    .filter((d) => d.state === "valid" && d.role !== "mobile")
+    .map((d) => d.slug);
+  // The device of the topic, also when this device has no record of it.
+  const devices = device === "" || computers.includes(device) ? computers : [...computers, device];
+  const resolved = resolveForm(
+    {
+      ...formFromChoices(DEFAULT_CHOICES),
+      agent: session.agent ?? "claude",
+      device,
+      agentOptions: { ...session.agent_options },
+    },
+    { hosts, devices, defaultAgent: "claude", worktreeBlocked: () => false },
   );
-  const agent =
-    offer.agents.find((a) => a.name === (session.agent ?? "claude")) ?? offer.agents[0]!;
+  // With no collecting device, the field stays empty: the topic has no device.
+  const view = { ...resolved, form: { ...resolved.form, device } };
   const access = topicAccessOf({ session });
   const mode = session.permission_mode ?? "default";
   const host = session.host ?? "tmux";
+  // The saved host, also when the device does not report it now.
+  const offered = view.offer.hosts;
+  const hostList = offered.some((h) => h.name === host)
+    ? offered
+    : [...offered, { name: host, label: host }];
   const set = (patch: Partial<TopicSession>) => props.onChange({ ...session, ...patch });
-  const setDevice = (value: string) => {
-    const next = { ...session };
-    if (value === "") delete next.device;
-    else next.device = value;
+  const without = (key: "device" | "agent_options", patch: Partial<TopicSession> = {}) => {
+    const next = { ...session, ...patch };
+    delete next[key];
     props.onChange(next);
   };
-  const setOption = (key: string, value: string | boolean, isDefault: boolean) => {
-    const options = { ...session.agent_options };
-    if (isDefault) delete options[key];
-    else options[key] = value;
-    set({ agent_options: options });
-  };
-  const waiting = props.waiting;
+  const { waiting } = props;
   const moved = waiting !== null && waiting.count > 0 && waiting.device !== device;
   return (
-    <Stack spacing={2} component="section" aria-label="Agent session">
-      <SectionTitle>Agent session</SectionTitle>
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-        <TextField
-          select
-          size="small"
-          label="Runs on"
-          value={session.device ?? ""}
-          onChange={(e) => setDevice(e.target.value)}
-          slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
-          sx={{ flex: 1 }}
-        >
-          <MenuItem value="">
-            Collecting device{collector ? ` · ${nameOf(collector)}` : ""}
-          </MenuItem>
-          {computers.map((d) => (
-            <MenuItem key={d.slug} value={d.slug}>
-              {d.name}
-            </MenuItem>
-          ))}
-          {/* The device of the topic, also when this device has no record of it. */}
-          {session.device && !computers.some((d) => d.slug === session.device) && (
-            <MenuItem value={session.device}>{session.device}</MenuItem>
-          )}
-        </TextField>
-        <TextField
-          select
-          size="small"
-          label="Agent"
-          value={agent.name}
-          onChange={(e) => {
-            // The options belong to one agent.
-            const next = { ...session, agent: e.target.value };
-            delete next.agent_options;
-            props.onChange(next);
-          }}
-          sx={{ flex: 1 }}
-        >
-          {offer.agents.map((a) => (
-            <MenuItem key={a.name} value={a.name}>
-              {a.label}
-            </MenuItem>
-          ))}
-        </TextField>
-      </Stack>
-      {offer.stale && (
-        <Typography variant="caption" color="text.secondary">
-          No recent update from {nameOf(device)}
-        </Typography>
-      )}
+    <FormSection title="Agent session">
+      <AgentDeviceFields
+        session={view}
+        devices={devices}
+        // The options belong to one agent.
+        onAgent={(agent) => without("agent_options", { agent })}
+        // A topic with no device follows the collecting device.
+        onDevice={(value) => (value === collector ? without("device") : set({ device: value }))}
+      />
       {moved && (
         <Alert severity="warning">
           {waiting.count} {waiting.count === 1 ? "message waits" : "messages wait"} on{" "}
-          {nameOf(waiting.device ?? "")}. {nameOf(device)} reads only the messages of the last day.
+          {waiting.device}. {device} reads only the messages of the last day.
         </Alert>
       )}
-      {agent.options.map((option) => (
-        <OptionField
-          key={option.key}
-          option={option}
-          value={session.agent_options?.[option.key] ?? option.default}
-          onChange={(value) => setOption(option.key, value, value === option.default)}
-        />
-      ))}
-      <Stack spacing={0.5}>
-        <Typography variant="subtitle2" id="agent-access-label">
-          Agent access
-        </Typography>
-        <RadioGroup
-          row
-          aria-labelledby="agent-access-label"
-          value={access}
-          onChange={(e) => set({ access: e.target.value as Access })}
-        >
-          {(Object.keys(ACCESS) as Access[]).map((a) => (
-            <FormControlLabel key={a} value={a} control={<Radio />} label={ACCESS[a]} />
-          ))}
-        </RadioGroup>
-      </Stack>
+      <RadioField
+        label="Agent access"
+        value={access}
+        options={ACCESS}
+        onChange={(value) => set({ access: value })}
+      />
       {access === "full" && (
-        <>
-          <Alert severity={mode === "skip" ? "error" : "warning"}>
-            Other people write these messages. With full access, the agent can run commands and use
-            your accounts on {nameOf(device)}
-            {mode === "skip" ? ", with no gate." : "."}
-          </Alert>
-          <Stack spacing={0.5}>
-            <Typography variant="subtitle2" id="topic-host-label">
-              Runs in
-            </Typography>
-            <RadioGroup
-              row
-              aria-labelledby="topic-host-label"
-              value={host}
-              onChange={(e) => set({ host: e.target.value as SessionHostName })}
-            >
-              {offer.hosts.map((h) => (
-                <FormControlLabel key={h.name} value={h.name} control={<Radio />} label={h.label} />
-              ))}
-              {/* The saved host, also when the device does not report it now. */}
-              {!offer.hosts.some((h) => h.name === host) && (
-                <FormControlLabel value={host} control={<Radio />} label={host} />
-              )}
-            </RadioGroup>
-          </Stack>
+        <Stack spacing={2}>
+          <RadioField
+            label="Runs in"
+            value={host}
+            options={hostList.map((h) => ({ value: h.name as SessionHostName, label: h.label }))}
+            onChange={(value) => set({ host: value })}
+          />
           <FolderField
-            label="Folder"
+            label={`Folder on ${device}`}
             purpose="session"
             value={session.folder ?? ""}
             onPick={(picked) => set({ folder: picked.path })}
             onChange={(folder) => set({ folder })}
             placeholder="/work/reviews"
           />
-          <TextField
-            select
-            size="small"
-            label="Permissions"
+          <PermissionsField
             value={mode}
-            onChange={(e) => set({ permission_mode: e.target.value as PermissionMode })}
+            onChange={(value) => set({ permission_mode: value })}
             helperText={
               mode === "skip" ? undefined : "AW refuses each command that needs your approval."
             }
-          >
-            {MODES.map((m) => (
-              <MenuItem key={m} value={m}>
-                {MODE_LABEL[m]}
-              </MenuItem>
-            ))}
-          </TextField>
-        </>
+          />
+          <Alert severity={mode === "skip" ? "error" : "warning"}>
+            Other people write these messages. With full access, the agent can run commands and use
+            your accounts on {device}
+            {mode === "skip" ? ", with no gate." : "."}
+          </Alert>
+        </Stack>
       )}
-    </Stack>
+      <AgentOptionFields
+        session={view}
+        onChange={(option, value) => {
+          const options = { ...session.agent_options };
+          if (value === option.default) delete options[option.key];
+          else options[option.key] = value;
+          set({ agent_options: options });
+        }}
+      />
+    </FormSection>
   );
 }

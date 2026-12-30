@@ -14,12 +14,10 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
-  MenuItem,
   Radio,
   RadioGroup,
   Stack,
   Switch,
-  TextField,
   Typography,
 } from "@mui/material";
 import { useState, type ReactNode } from "react";
@@ -65,11 +63,17 @@ import { useBindings } from "../setup-queries.ts";
 import { useDialogs } from "./dialogs.tsx";
 import { CardFrame } from "./GateCard.tsx";
 import { FolderField } from "./ProjectCreate.tsx";
+import {
+  AgentDeviceFields,
+  AgentOptionFields,
+  FormSection,
+  PermissionsField,
+  RadioField,
+} from "./SessionFields.tsx";
 import { WorksInRow } from "./SessionOptions.tsx";
 import { StopSessionDialog } from "./TaskActions.tsx";
 import { OpenTerminalButton } from "./TerminalView.tsx";
 
-export const MODES: PermissionMode[] = ["default", "accept_edits", "skip"];
 const WORK_IN: WorkIn[] = ["worktree", "checkout", "folder"];
 
 /**
@@ -120,53 +124,6 @@ export function useAgentSession(ws: string, project: string | null) {
 
 export type AgentSession = ReturnType<typeof useAgentSession>;
 
-/** The title of a section of a dialog: "Task", "Agent session". */
-export function SectionTitle({ children }: { children: ReactNode }) {
-  return (
-    <Typography variant="overline" color="text.secondary" component="h3">
-      {children}
-    </Typography>
-  );
-}
-
-export function OptionField(props: {
-  option: PluginOption;
-  value: string | boolean | undefined;
-  onChange: (value: string | boolean) => void;
-  disabled?: boolean;
-}) {
-  const { option } = props;
-  if (option.kind === "boolean") {
-    return (
-      <FormControlLabel
-        control={
-          <Switch
-            checked={props.value === true}
-            disabled={props.disabled}
-            onChange={(e) => props.onChange(e.target.checked)}
-          />
-        }
-        label={option.label}
-      />
-    );
-  }
-  return (
-    <TextField
-      select
-      label={option.label}
-      value={typeof props.value === "string" ? props.value : String(option.default)}
-      disabled={props.disabled}
-      onChange={(e) => props.onChange(e.target.value)}
-    >
-      {(option.choices ?? []).map((c) => (
-        <MenuItem key={c.value} value={c.value}>
-          {c.label}
-        </MenuItem>
-      ))}
-    </TextField>
-  );
-}
-
 /**
  * Agent, Device, Runs in, Work in, Permissions and the options of the agent plugin. Only complex
  * items have a text: the skip warning, the checkout warning, a checkout with no commit, a device
@@ -180,7 +137,7 @@ export function AgentSessionFields(props: {
   disabled?: boolean;
 }) {
   const { session, disabled } = props;
-  const { form, offer, agent } = session;
+  const { form, offer } = session;
   const set = session.set;
   const hosts = useSessionHosts(props.ws);
   const bindings = useBindings(props.ws);
@@ -201,82 +158,31 @@ export function AgentSessionFields(props: {
   }
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-        <TextField
-          select
-          label="Agent"
-          fullWidth
-          value={form.agent}
-          disabled={disabled}
-          onChange={(e) => set({ agent: e.target.value })}
-        >
-          {offer.agents.map((a) => (
-            <MenuItem key={a.name} value={a.name}>
-              {a.label}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          select
-          label="Device"
-          fullWidth
-          value={devices.includes(form.device) ? form.device : ""}
-          disabled={disabled}
-          onChange={(e) => set({ device: e.target.value })}
-        >
-          {devices.map((d) => (
-            <MenuItem key={d} value={d}>
-              {d}
-            </MenuItem>
-          ))}
-        </TextField>
-      </Stack>
-      {offer.stale && (
-        <Typography variant="caption" color="text.secondary">
-          No recent update from {form.device}
-        </Typography>
-      )}
-      <Stack spacing={0.5}>
-        <Typography variant="subtitle2" id="runs-in-label">
-          Runs in
-        </Typography>
-        <RadioGroup
-          row
-          aria-labelledby="runs-in-label"
-          value={form.host}
-          onChange={(e) => set({ host: e.target.value })}
-        >
-          {offer.hosts.map((h) => (
-            <FormControlLabel
-              key={h.name}
-              value={h.name}
-              control={<Radio />}
-              disabled={disabled}
-              label={h.label}
-            />
-          ))}
-        </RadioGroup>
-      </Stack>
-      <Stack spacing={0.5}>
-        <Typography variant="subtitle2" id="work-in-label">
-          Work in
-        </Typography>
-        <RadioGroup
-          row
-          aria-labelledby="work-in-label"
-          value={form.workIn}
-          onChange={(e) => set({ workIn: e.target.value as WorkIn })}
-        >
-          {WORK_IN.map((w) => (
-            <FormControlLabel
-              key={w}
-              value={w}
-              control={<Radio />}
-              disabled={disabled || (w === "worktree" && session.blocked)}
-              label={WORK_IN_LABEL[w]}
-            />
-          ))}
-        </RadioGroup>
+      <AgentDeviceFields
+        session={session}
+        devices={devices}
+        disabled={disabled}
+        onAgent={(value) => set({ agent: value })}
+        onDevice={(value) => set({ device: value })}
+      />
+      <RadioField
+        label="Runs in"
+        value={form.host}
+        options={offer.hosts.map((h) => ({ value: h.name, label: h.label }))}
+        disabled={disabled}
+        onChange={(host) => set({ host })}
+      />
+      <RadioField
+        label="Work in"
+        value={form.workIn}
+        options={WORK_IN.map((w) => ({
+          value: w,
+          label: WORK_IN_LABEL[w],
+          disabled: w === "worktree" && session.blocked,
+        }))}
+        disabled={disabled}
+        onChange={(workIn) => set({ workIn })}
+      >
         {session.blocked && (
           <Typography variant="caption" color="text.secondary">
             {NO_COMMIT_HINT}
@@ -311,31 +217,21 @@ export function AgentSessionFields(props: {
           />
         )}
         {folder?.missing && <Alert severity="warning">{folder.text}</Alert>}
-      </Stack>
-      <TextField
-        select
-        label="Permissions"
+      </RadioField>
+      <PermissionsField
         value={form.mode}
+        projectDefault={projectDefault}
         disabled={disabled}
-        onChange={(e) => set({ mode: e.target.value as AgentSessionForm["mode"] })}
-      >
-        <MenuItem value="project">Project default · {MODE_LABEL[projectDefault]}</MenuItem>
-        {MODES.map((m) => (
-          <MenuItem key={m} value={m}>
-            {MODE_LABEL[m]}
-          </MenuItem>
-        ))}
-      </TextField>
+        onChange={(value) => set({ mode: value })}
+      />
       {mode === "skip" && <Alert severity="error">{SKIP_WARNING}</Alert>}
-      {agent.options.map((option) => (
-        <OptionField
-          key={option.key}
-          option={option}
-          value={form.agentOptions[option.key]}
-          disabled={disabled}
-          onChange={(value) => set({ agentOptions: { ...form.agentOptions, [option.key]: value } })}
-        />
-      ))}
+      <AgentOptionFields
+        session={session}
+        disabled={disabled}
+        onChange={(option, value) =>
+          set({ agentOptions: { ...form.agentOptions, [option.key]: value } })
+        }
+      />
     </Stack>
   );
 }
@@ -351,8 +247,7 @@ export function AgentSessionSection(props: {
 }) {
   const { session } = props;
   return (
-    <Stack spacing={2} component="section" aria-label="Agent session">
-      <SectionTitle>Agent session</SectionTitle>
+    <FormSection title="Agent session">
       <RadioGroup
         aria-label="Start"
         value={session.form.start ? "start" : "none"}
@@ -374,7 +269,7 @@ export function AgentSessionSection(props: {
       {session.form.start && (
         <AgentSessionFields ws={props.ws} session={session} disabled={props.disabled} />
       )}
-    </Stack>
+    </FormSection>
   );
 }
 

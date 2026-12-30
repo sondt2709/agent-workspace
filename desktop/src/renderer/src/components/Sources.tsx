@@ -61,6 +61,7 @@ import {
 } from "../queries.ts";
 import { LoadingRows } from "./common.tsx";
 import { ago } from "./Inbox.tsx";
+import { FormSection } from "./SessionFields.tsx";
 import { cleanSession, TopicSessionFields } from "./TopicSession.tsx";
 
 const SOURCE = "mattermost";
@@ -811,125 +812,121 @@ function TopicDialog(props: {
   return (
     <Dialog open onClose={props.onClose} fullWidth maxWidth="sm" aria-labelledby="topic-title">
       <DialogTitle id="topic-title">{start ? `Topic · ${start.name}` : "New topic"}</DialogTitle>
-      <DialogContent
-        sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "8px !important" }}
-      >
-        <TextField
-          size="small"
-          label="Name"
-          autoFocus={!start}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <Box role="group" aria-label="Projects">
-          <Typography variant="body2" color="text.secondary">
-            Projects
-          </Typography>
-          <Box sx={grid}>
-            {props.projects.map((p) =>
-              check(p.name, projects.includes(p.slug), (on) =>
-                setProjects((old) =>
-                  on ? [...old, p.slug] : old.filter((slug) => slug !== p.slug),
-                ),
-              ),
-            )}
-          </Box>
-        </Box>
-        <Box role="group" aria-label="Also read">
-          <Typography variant="body2" color="text.secondary">
-            Also read
-          </Typography>
-          <Box sx={grid}>
-            {(Object.keys(ITEMS) as (keyof typeof ITEMS)[]).map((key) =>
-              check(ITEMS[key], items[key], (on) => setItems((old) => ({ ...old, [key]: on }))),
-            )}
-          </Box>
-        </Box>
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-          <TextField
-            size="small"
-            label="Every"
-            value={every}
-            onChange={(e) => {
-              setEvery(e.target.value);
-              const minutes = parseEvery(e.target.value);
-              if (minutes !== null) setS({ ...s, every_min: minutes });
-            }}
-            error={parseEvery(every) === null}
-            helperText={
-              parseEvery(every) === null ? "1m to 24h, for example 15m or 1h30m" : undefined
+      <DialogContent>
+        <Stack spacing={4} sx={{ pt: 1 }}>
+          <FormSection title="Topic">
+            <TextField
+              label="Name"
+              autoFocus={!start}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Box role="group" aria-label="Projects">
+              <Typography variant="body2" color="text.secondary">
+                Projects
+              </Typography>
+              <Box sx={grid}>
+                {props.projects.map((p) =>
+                  check(p.name, projects.includes(p.slug), (on) =>
+                    setProjects((old) =>
+                      on ? [...old, p.slug] : old.filter((slug) => slug !== p.slug),
+                    ),
+                  ),
+                )}
+              </Box>
+            </Box>
+            <Box role="group" aria-label="Also read">
+              <Typography variant="body2" color="text.secondary">
+                Also read
+              </Typography>
+              <Box sx={grid}>
+                {(Object.keys(ITEMS) as (keyof typeof ITEMS)[]).map((key) =>
+                  check(ITEMS[key], items[key], (on) => setItems((old) => ({ ...old, [key]: on }))),
+                )}
+              </Box>
+            </Box>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                label="Every"
+                value={every}
+                onChange={(e) => {
+                  setEvery(e.target.value);
+                  const minutes = parseEvery(e.target.value);
+                  if (minutes !== null) setS({ ...s, every_min: minutes });
+                }}
+                error={parseEvery(every) === null}
+                helperText={
+                  parseEvery(every) === null ? "1m to 24h, for example 15m or 1h30m" : undefined
+                }
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                type="time"
+                label="From"
+                value={s.from ?? ""}
+                onChange={(e) => setS({ ...s, from: e.target.value || null })}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                type="time"
+                label="To"
+                value={s.to ?? ""}
+                onChange={(e) => setS({ ...s, to: e.target.value || null })}
+                sx={{ flex: 1 }}
+              />
+            </Stack>
+            <ToggleButtonGroup
+              size="small"
+              value={s.days}
+              onChange={(_e, days: number[]) =>
+                setS({ ...s, days: days.toSorted((x, y) => x - y) })
+              }
+              aria-label="Days"
+            >
+              {DAYS.map((d, i) => (
+                <ToggleButton key={d} value={i + 1}>
+                  {d}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            <TextField
+              label="Instruction"
+              multiline
+              minRows={3}
+              value={s.instruction}
+              onChange={(e) => setS({ ...s, instruction: e.target.value })}
+            />
+            <TextField
+              label="Time limit of a batch"
+              value={limit}
+              onChange={(e) => {
+                setLimit(e.target.value);
+                const minutes = parseEvery(e.target.value);
+                if (minutes !== null) setS({ ...s, batch_limit_min: minutes });
+              }}
+              error={parseEvery(limit) === null}
+              helperText={
+                parseEvery(limit) === null
+                  ? "1m to 24h, for example 15m or 1h30m"
+                  : "AW sends the messages again when the agent does nothing for this time."
+              }
+            />
+          </FormSection>
+          <TopicSessionFields
+            ws={props.ws}
+            collector={props.collector}
+            session={s}
+            onChange={setS}
+            waiting={
+              start && {
+                device: topicDevice({ collector: props.collector }, start),
+                count: props.waiting,
+              }
             }
-            sx={{ flex: 1 }}
-          />
-          <TextField
-            size="small"
-            type="time"
-            label="From"
-            value={s.from ?? ""}
-            onChange={(e) => setS({ ...s, from: e.target.value || null })}
-            slotProps={{ inputLabel: { shrink: true } }}
-            sx={{ flex: 1 }}
-          />
-          <TextField
-            size="small"
-            type="time"
-            label="To"
-            value={s.to ?? ""}
-            onChange={(e) => setS({ ...s, to: e.target.value || null })}
-            slotProps={{ inputLabel: { shrink: true } }}
-            sx={{ flex: 1 }}
           />
         </Stack>
-        <ToggleButtonGroup
-          size="small"
-          value={s.days}
-          onChange={(_e, days: number[]) => setS({ ...s, days: days.toSorted((x, y) => x - y) })}
-          aria-label="Days"
-        >
-          {DAYS.map((d, i) => (
-            <ToggleButton key={d} value={i + 1}>
-              {d}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        <TextField
-          size="small"
-          label="Instruction"
-          multiline
-          minRows={3}
-          value={s.instruction}
-          onChange={(e) => setS({ ...s, instruction: e.target.value })}
-        />
-        <TextField
-          size="small"
-          label="Time limit of a batch"
-          value={limit}
-          onChange={(e) => {
-            setLimit(e.target.value);
-            const minutes = parseEvery(e.target.value);
-            if (minutes !== null) setS({ ...s, batch_limit_min: minutes });
-          }}
-          error={parseEvery(limit) === null}
-          helperText={
-            parseEvery(limit) === null
-              ? "1m to 24h, for example 15m or 1h30m"
-              : "AW sends the messages again when the agent does nothing for this time."
-          }
-        />
-        <TopicSessionFields
-          ws={props.ws}
-          collector={props.collector}
-          session={s}
-          onChange={setS}
-          waiting={
-            start && {
-              device: topicDevice({ collector: props.collector }, start),
-              count: props.waiting,
-            }
-          }
-        />
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
+      <DialogActions>
         {start && (
           <Button color="error" onClick={props.onDelete}>
             Delete topic

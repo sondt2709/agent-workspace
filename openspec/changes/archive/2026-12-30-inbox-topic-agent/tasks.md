@@ -26,6 +26,7 @@
 ## 4. Apps
 
 - [x] 4.1 Desktop topic dialog and topic block.
+- [x] 4.1a Use one set of session fields (`SessionFields.tsx`) in the topic dialog, New task, the Inbox card and Start session.
 - [x] 4.2 Desktop Inbox: topic, filters, counts, invalid card, stopped session row.
 - [x] 4.3 Phone Inbox: topic, filters, counts, invalid card, "Mark valid", the stopped rows of each topic device.
 - [x] 4.4 Check the desktop and the phone screens, and take screenshots.

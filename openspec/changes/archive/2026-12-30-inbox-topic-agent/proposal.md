@@ -5,7 +5,7 @@ The agent of an Inbox topic can only sort messages into cards, on the one comput
 ## What Changes
 
 **Session of a topic**
-- Each topic gets the session choices of a task: the computer ("Runs on"), the agent, tmux or Orca, the folder, the permissions and the options of the agent plugin (for example the model).
+- Each topic gets the session choices of a task: the computer ("Device"), the agent, tmux or Orca, the folder, the permissions and the options of the agent plugin (for example the model).
 - **BREAKING** AW fixes no model. With no choice, the agent uses its own default. The Claude Code plugin no longer adds `--model haiku`.
 - "Agent access" has 2 values. **Sort only** (default) is the closed session of today. **Full access** gives the agent its shell, its skills, the user settings and the user MCP servers, in the folder that the person selects.
 - AW gives the current instruction of the topic with each batch. A changed instruction applies to the next batch.

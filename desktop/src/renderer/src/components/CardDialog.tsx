@@ -43,10 +43,11 @@ import {
   useSources,
   useTask,
 } from "../queries.ts";
-import { AgentSessionSection, SectionTitle, useAgentSession } from "./AgentSession.tsx";
+import { AgentSessionSection, useAgentSession } from "./AgentSession.tsx";
 import { AttachButton, AttachmentBox, AttachmentThumbs } from "./Attachments.tsx";
 import { MarkdownText } from "./common.tsx";
 import { cardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
+import { FormSection } from "./SessionFields.tsx";
 import { topicName, topicsOf } from "./TopicFilter.tsx";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -129,8 +130,7 @@ function CardTaskForm(props: {
   const startBlocked = session.form.start && (session.loading || session.problem !== null);
   return (
     <Box2 title="New task" accent>
-      <Stack spacing={2} component="section" aria-label="Task">
-        <SectionTitle>Task</SectionTitle>
+      <FormSection title="Task">
         <TextField
           label="Title"
           size="small"
@@ -161,7 +161,7 @@ function CardTaskForm(props: {
           value={form.first_message}
           onChange={(e) => setForm({ ...form, first_message: e.target.value })}
         />
-      </Stack>
+      </FormSection>
       {!missing && <AgentSessionSection ws={ws} session={session} />}
       {create.isError && <Alert severity="error">{errorText(create.error)}</Alert>}
       <Stack direction="row" spacing={1}>

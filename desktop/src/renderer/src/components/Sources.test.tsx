@@ -348,19 +348,18 @@ describe("Sources page", () => {
   it("saves a topic on another computer with Full access, and shows both in the block", async () => {
     const bodies = stored();
     const dialog = await settings("API platform");
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Runs on" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Device" }));
     expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
-      "Collecting device · Ubuntu",
-      "MacBook Pro",
-      "Ubuntu",
+      "macbook-pro",
+      "ubuntu-01",
     ]);
-    await userEvent.click(screen.getByRole("option", { name: "MacBook Pro" }));
-    expect(within(dialog).queryByRole("textbox", { name: "Folder" })).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: "macbook-pro" }));
+    expect(within(dialog).queryByRole("textbox", { name: /^Folder/ })).toBeNull();
     await userEvent.click(within(dialog).getByRole("radio", { name: "Full access" }));
     expect(within(dialog).getByText(/Other people write these messages/)).toBeTruthy();
     // Full access needs an absolute folder.
     expect(save(dialog).hasAttribute("disabled")).toBe(true);
-    const folder = within(dialog).getByRole("textbox", { name: "Folder" });
+    const folder = within(dialog).getByRole("textbox", { name: "Folder on macbook-pro" });
     await userEvent.type(folder, "reviews");
     expect(save(dialog).hasAttribute("disabled")).toBe(true);
     await userEvent.clear(folder);
@@ -408,6 +407,9 @@ describe("Sources page", () => {
     });
     let dialog = await settings("Direct messages");
     expect(within(dialog).getByRole("combobox", { name: "Model" }).textContent).toBe("Default");
+    // A person who goes back to the default stores no option.
+    await choose(dialog, "Model", "sonnet");
+    await choose(dialog, "Model", "Default");
     await userEvent.click(save(dialog));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(byId(bodies[0]!, "direct").session).toEqual(SESSION);
@@ -428,11 +430,54 @@ describe("Sources page", () => {
     await screen.findByText(/2 messages wait/);
     const dialog = await settings("Billing");
     expect(within(dialog).queryByText(/messages wait on/)).toBeNull();
-    await choose(dialog, "Runs on", "MacBook Pro");
-    expect(within(dialog).getByText(/3 messages wait on Ubuntu/)).toBeTruthy();
-    // The same computer by its name moves nothing.
-    await choose(dialog, "Runs on", "Ubuntu");
+    await choose(dialog, "Device", "macbook-pro");
+    expect(within(dialog).getByText(/3 messages wait on ubuntu-01/)).toBeTruthy();
+    await choose(dialog, "Device", "ubuntu-01");
     expect(within(dialog).queryByText(/messages wait on/)).toBeNull();
+  });
+
+  it("follows the collecting device when the person selects it", async () => {
+    const bodies = stored({
+      topics: [
+        topic("direct", "Direct messages", {
+          direct: true,
+          session: { ...SESSION, device: "macbook-pro" },
+        }),
+      ],
+    });
+    const dialog = await settings("Direct messages");
+    expect(within(dialog).getByRole("combobox", { name: "Device" }).textContent).toBe(
+      "macbook-pro",
+    );
+    await choose(dialog, "Device", "ubuntu-01");
+    await userEvent.click(save(dialog));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "direct").session).toEqual(SESSION);
+  });
+
+  it("keeps the saved device and host that no computer reports", async () => {
+    const session = {
+      ...SESSION,
+      device: "mac-mini-lab",
+      access: "full" as const,
+      folder: "/work/reviews",
+      host: "orca" as const,
+    };
+    // No health of a device: the offer has tmux only.
+    const bodies = stored(
+      { topics: [topic("direct", "Direct messages", { direct: true, session })] },
+      [],
+      { sessionHosts: () => ({ devices: [] }) },
+    );
+    const dialog = await settings("Direct messages");
+    expect(within(dialog).getByRole("combobox", { name: "Device" }).textContent).toBe(
+      "mac-mini-lab",
+    );
+    const orca = within(dialog).getByRole("radio", { name: "orca" });
+    expect((orca as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(save(dialog));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "direct").session).toEqual(session);
   });
 
   it("shows the running turn with its time, and why the session runs in another way", async () => {
