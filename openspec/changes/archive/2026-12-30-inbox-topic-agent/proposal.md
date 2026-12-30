@@ -30,6 +30,7 @@ The agent of an Inbox topic can only sort messages into cards, on the one comput
 - `inbox-cards`: the topic, the invalid state, the unread counts, the topic filter and the stopped session on the desktop.
 - `mcp-server`: the tools `inbox_cards`, `inbox_card` and `card_invalid`, and the topic boundary.
 - `local-api`: the caller rule for the processes of an Inbox session, and the card state `valid`.
+- `session-host-orca`: a folder that is no git repository.
 - `aw-cli`: the options of `aw source topic set`, `aw inbox list --topic` and `aw inbox valid`.
 
 ## Impact

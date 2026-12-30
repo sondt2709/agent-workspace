@@ -25,6 +25,8 @@ interface Repo {
   id: string;
   path: string;
   displayName: string;
+  /** `git` or `folder`, as `repo list` of Orca gives it. */
+  kind: string;
 }
 interface Worktree {
   id: string;
@@ -302,12 +304,15 @@ switch (command) {
     ok({ repos: state.repos });
     break;
   case "repo add": {
-    const path = realpathSync(option(argv, "--path") ?? "");
+    const given = option(argv, "--path") ?? "";
+    if (!existsSync(given)) fail("runtime_error", `The path does not exist: ${given}`);
+    const path = realpathSync(given);
     // As orca 1.4.240 (fixtures/orca-1.4.240/repo-add-not-git.json): the default kind is git.
-    if (git(["-C", path, "rev-parse", "--git-dir"]).code !== 0) {
+    const kind = option(argv, "--kind") ?? "git";
+    if (kind === "git" && git(["-C", path, "rev-parse", "--git-dir"]).code !== 0) {
       fail("runtime_error", `Not a valid git repository: ${path}`);
     }
-    const repo: Repo = { id: randomUUID(), path, displayName: basename(path) };
+    const repo: Repo = { id: randomUUID(), path, displayName: basename(path), kind };
     state.repos.push(repo);
     save(state);
     ok({ repo });

@@ -63,8 +63,12 @@ afterEach(async () => {
 const NOW = Date.now();
 const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
 
-async function setup(source: FakeSource): Promise<SessionTestDaemon> {
-  const d = await startSessionDaemon({ openSource: () => source, inboxTickMs: 200 });
+async function setup(source: FakeSource, orca?: "fake"): Promise<SessionTestDaemon> {
+  const d = await startSessionDaemon({
+    openSource: () => source,
+    inboxTickMs: 200,
+    ...(orca ? { orca } : {}),
+  });
   const added = await d.aw(["credential", "add", "mattermost-alex"], {
     stdin: () => Promise.resolve("test-token-not-real\n"),
   });
@@ -514,4 +518,33 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     expect(valid.code, valid.stderr).toBe(0);
     expect(await inbox.cards("acme", { state: "invalid" })).toHaveLength(1);
   }, 120_000);
+
+  it("runs a Full access topic in Orca, in a folder that is no git repository", async () => {
+    const work = await tempDir("aw-reviews-");
+    const source = new FakeSource();
+    source.add({ id: "m1", conversation: "ch-billing", text: "Please review 41", at: iso(5) });
+    awd = await setup(source, "fake");
+    const d = awd;
+    await configure(d, { ...SESSION, instruction: "run: pwd", paused: true });
+    const args = ["--access", "full", "--folder", work, "--permissions", "skip", "--host", "orca"];
+    const saved = await d.aw(["source", "topic", "set", "billing", ...args]);
+    expect(saved.code, saved.stderr).toBe(0);
+    expect((await d.aw(["source", "start", "billing"])).code).toBe(0);
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    const inbox = new InboxClient(d.client);
+    await until(d, async () => (await inbox.cards("acme", { topic: "billing" })).length === 1);
+    expect((await inbox.cards("acme", { topic: "billing" }))[0]!.summary).toContain(basename(work));
+    const ws = d.server.daemon.workspace("acme").id;
+    const billing = () =>
+      d.server.daemon.inbox.health(ws)?.sessions.find((s) => s.topic === "billing");
+    expect(billing()).toMatchObject({ state: "running", cause: null, notice: null });
+    const { pane } = billing()!.host_ref!;
+    expect(pane).toMatch(/^term_/);
+    // The next batch goes to the same terminal, after the turn ends.
+    await until(d, () => Promise.resolve(billing()?.working_since === null));
+    source.add({ id: "m2", conversation: "ch-billing", text: "And 42?", at: iso(1) });
+    expect((await d.aw(["inbox", "run"])).code).toBe(0);
+    await until(d, async () => (await inbox.cards("acme", { topic: "billing" })).length === 2);
+    expect(billing()!.host_ref!.pane).toBe(pane);
+  }, 90_000);
 });

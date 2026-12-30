@@ -35,3 +35,4 @@
 - [x] 5.1 Write `docs/decisions/2026-12-30-inbox-topic-agent.md`. Update the decision of 2026-11-27, `docs/design.md`, `docs/architecture.md` and `README.md`.
 - [x] 5.2 Run `task check`, the e2e tests on Linux and macOS, and `task leakcheck`.
 - [x] 5.3 Run one real Full access session on a Linux computer with a cheap model and a private test topic. Check that no approval prompt waits.
+- [x] 5.4 Add a folder that is no git repository to Orca with `--kind folder` in `plugins/host-orca`, so that a topic can run in Orca in any folder.
