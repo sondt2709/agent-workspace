@@ -191,3 +191,91 @@ function byCodeUnit(a: string, b: string): number {
 /** The ask of the button "Run again" of a card: the agent does the work of the card again. */
 export const RUN_AGAIN_TEXT =
   "Run this card again. Read the current instruction and the messages of this card. Do the work of the instruction, then update this card.";
+
+// ---- The times and the plain text of a card (openspec inbox-mark-read) ----------------------
+
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/** The parts of a time in a time zone (the zone of the device with no `zone`). */
+function timeParts(ms: number, zone?: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    ...(zone === undefined ? {} : { timeZone: zone }),
+    hourCycle: "h23",
+    weekday: "short",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZoneName: "shortOffset",
+  }).formatToParts(ms);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  const [year, month, day] = [Number(get("year")), Number(get("month")), Number(get("day"))];
+  return {
+    year,
+    date: `${day} ${MONTHS[month - 1]}`,
+    /** The number of the calendar day, to compare days with no clock change in between. */
+    dayNumber: Date.UTC(year, month - 1, day) / 86_400_000,
+    clock: `${get("hour")}:${get("minute")}`,
+    seconds: get("second"),
+    weekday: get("weekday"),
+    // One text for UTC: "GMT+0" and "GMT" are different ICU versions.
+    offset: get("timeZoneName").replace(/^GMT\+0$/, "GMT"),
+  };
+}
+
+/** "Today 10:41", "Yesterday 10:41", "28 Dec 10:41", or "28 Dec 2025 10:41" for another year. */
+export function cardTime(iso: string, now: number, zone?: string): string {
+  const at = timeParts(Date.parse(iso), zone);
+  const today = timeParts(now, zone);
+  const days = today.dayNumber - at.dayNumber;
+  if (days === 0) return `Today ${at.clock}`;
+  if (days === 1) return `Yesterday ${at.clock}`;
+  return `${at.date}${at.year === today.year ? "" : ` ${at.year}`} ${at.clock}`;
+}
+
+/** The full time: "Mon 28 Dec 2026, 10:41:05 GMT+7". */
+export function fullTime(iso: string, zone?: string): string {
+  const at = timeParts(Date.parse(iso), zone);
+  return `${at.weekday} ${at.date} ${at.year}, ${at.clock}:${at.seconds} ${at.offset}`;
+}
+
+/** The marks of each step, in order. A step keeps the text of its first group. */
+const MARKS: RegExp[] = [
+  // The marks at the start of a line: a heading and a quote.
+  /^ {0,3}(?:>[ \t]?|#{1,6}[ \t]+)+/gm,
+  // An image or a link; the address can have one pair of brackets and a title.
+  /!?\[([^[\]]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g,
+  // A link that the source cut in its address.
+  /!?\[([^[\]]*)\]\([^)\n]*$/g,
+  /<(https?:\/\/[^\s<>]+)>/g,
+  // Bold, italic and strikethrough: only around a word, so 2 * 3 and snake_case stay.
+  /(?<![\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu,
+  /\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)/g,
+  /(?<![\p{L}\p{N}_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\p{L}\p{N}_])/gu,
+  /(?<![\p{L}\p{N}*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\p{L}\p{N}*])/gu,
+  /~~(?=\S)(.+?)(?<=\S)~~/g,
+];
+
+/**
+ * A title or a quoted message with no Markdown marks. Each other character stays. It is no parser: a
+ * parser does not know a link that the source cut. The phone has the same rule (`CardTexts.plain`).
+ */
+export function plainText(text: string): string {
+  // The code and the escaped characters keep their characters: they wait in `kept`.
+  const kept: string[] = [];
+  const keep = (value: string) => `\u{E000}${kept.push(value) - 1}\u{E001}`;
+  let result = text
+    .replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) => keep(char))
+    .replace(/(`+)(?!`)(.+?)(?<!`)\1(?!`)/g, (_, _ticks, code: string) => keep(code.trim()));
+  for (const mark of MARKS) result = result.replace(mark, (_, inner?: unknown) => textOf(inner));
+  // A code part can have an escaped character in it, so the parts come back from the last one.
+  for (let i = kept.length - 1; i >= 0; i--)
+    result = result.replace(`\u{E000}${i}\u{E001}`, () => kept[i]!);
+  return result;
+}
+
+/** The first group of a match; a match with no group gives its offset (a number). */
+const textOf = (group: unknown): string => (typeof group === "string" ? group : "");

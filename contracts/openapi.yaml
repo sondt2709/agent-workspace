@@ -11998,6 +11998,102 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/inbox/cards/read:
+    post:
+      operationId: setInboxCardsRead
+      summary: "Mark many cards read or unread: one event for each changed card, one
+        merge"
+      tags:
+        - inbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cards:
+                  minItems: 1
+                  maxItems: 5000
+                  type: array
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                  description: The card ids, or id prefixes of 8+ characters
+                read:
+                  type: boolean
+              required:
+                - cards
+                - read
+              additionalProperties: false
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed:
+                    type: array
+                    items:
+                      type: string
+                    description: The ids of the cards whose read state changed
+                required:
+                  - changed
+                additionalProperties: {}
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /v1/workspaces/{ws}/inbox/cards/{card}/ask:
     post:
       operationId: askInboxCard

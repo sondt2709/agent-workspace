@@ -5,6 +5,8 @@
 import type { AttachmentType } from "@aw/client/attachments";
 import type { DoctorReply } from "@aw/client/doctor-types";
 import type {
+  CardsReadInput,
+  CardsReadReply,
   CardStateInput,
   CardTaskInput,
   InboxCard,
@@ -65,6 +67,8 @@ import type { OpenTerminalResult, TerminalAction } from "./terminal-types.ts";
 
 export type { DoctorCheck, DoctorReply } from "@aw/client/doctor-types";
 export type {
+  CardsReadInput,
+  CardsReadReply,
   CardStateInput,
   CardTaskInput,
   InboxCard,
@@ -200,6 +204,7 @@ export interface CallMap extends SetupCallMap {
   inboxCards: { args: Ws & { state?: "open" | "done" | "invalid" | "all" }; result: InboxCard[] };
   inboxCard: { args: Ws & { card: string }; result: InboxCard };
   setCardState: { args: Ws & { card: string; body: CardStateInput }; result: InboxCard };
+  setCardsRead: { args: Ws & CardsReadInput; result: CardsReadReply };
   askCard: {
     args: Ws & { card: string; text: string; attachments?: string[] };
     result: { ask: string; card: InboxCard };

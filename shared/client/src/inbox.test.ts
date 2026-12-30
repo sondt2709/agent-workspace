@@ -4,9 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   cardCounts,
   cardRows,
+  cardTime,
   fenceText,
   filterByProjects,
+  fullTime,
   parseProjectFilter,
+  plainText,
   projectFilterLabel,
   projectFilterRows,
   topicUnread,
@@ -73,5 +76,35 @@ describe("inbox cards", () => {
 
   it.each(f.fence)("fence: $name", (c) => {
     expect(fenceText(c.text)).toBe(c.result);
+  });
+});
+
+// Openspec inbox-mark-read: the phone runs the same cases (CardTextsTest).
+describe("the times and the plain text of a card", () => {
+  const read = (name: string): unknown =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../../../contracts/fixtures/inbox/${name}.json`, import.meta.url),
+        "utf8",
+      ),
+    );
+  interface TimeCase {
+    name: string;
+    now?: string;
+    at: string;
+    zone: string;
+    text: string;
+    full?: string;
+  }
+  const times = read("times") as { now: string; cases: TimeCase[]; days: TimeCase[] };
+  const texts = read("plain-text") as { cases: { name: string; text: string; plain: string }[] };
+
+  it.each([...times.cases, ...times.days])("shows the time: $name", (c) => {
+    expect(cardTime(c.at, Date.parse(c.now ?? times.now), c.zone)).toBe(c.text);
+    if (c.full) expect(fullTime(c.at, c.zone)).toBe(c.full);
+  });
+
+  it.each(texts.cases)("removes the Markdown marks: $name", (c) => {
+    expect(plainText(c.text)).toBe(c.plain);
   });
 });

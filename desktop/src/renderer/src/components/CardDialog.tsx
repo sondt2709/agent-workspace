@@ -2,7 +2,7 @@
 // category, the urgency, the summary, the suggestion (a task for an action, an answer for a
 // question), the original messages, the asks of the person and the answers of the triage agent.
 // Keys: ↑ ↓ j k (previous, next), r (reply), t (ask), d (done), u (unread), Esc (close).
-import { RUN_AGAIN_TEXT, type CardCategory } from "@aw/client/inbox";
+import { cardTime, plainText, RUN_AGAIN_TEXT, type CardCategory } from "@aw/client/inbox";
 import Check from "@mui/icons-material/CheckOutlined";
 import Close from "@mui/icons-material/CloseOutlined";
 import ContentCopy from "@mui/icons-material/ContentCopyOutlined";
@@ -46,7 +46,7 @@ import {
 import { AgentSessionSection, useAgentSession } from "./AgentSession.tsx";
 import { AttachButton, AttachmentBox, AttachmentThumbs } from "./Attachments.tsx";
 import { MarkdownText } from "./common.tsx";
-import { cardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
+import { CardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
 import { FormSection } from "./SessionFields.tsx";
 import { topicName, topicsOf } from "./TopicFilter.tsx";
 
@@ -205,7 +205,7 @@ function TaskBox({ ws, card }: { ws: string; card: InboxCard }) {
     const project = suggestion.project ?? card.project;
     return (
       <Box2 title="Suggested task" accent>
-        <Typography>{suggestion.title}</Typography>
+        <Typography>{plainText(suggestion.title)}</Typography>
         <Typography variant="caption" color={project ? "text.secondary" : "warning.main"}>
           {project
             ? (projects.find((p) => p.slug === project)?.name ?? project)
@@ -217,7 +217,7 @@ function TaskBox({ ws, card }: { ws: string; card: InboxCard }) {
             size="small"
             onClick={() =>
               setForm({
-                title: suggestion.title,
+                title: plainText(suggestion.title),
                 project: project ?? "",
                 first_message: suggestion.first_message,
               })
@@ -308,7 +308,7 @@ function AnswerBox(props: {
               }
             >
               {sent.state === "sent"
-                ? `Sent ${sent.result_hlc ? cardTime(sent.result_hlc.slice(0, 24), now) : ""}`
+                ? `Sent${sent.result_hlc ? `: ${cardTime(sent.result_hlc.slice(0, 24), now)}` : ""}`
                 : sent.state === "failed"
                   ? `Not sent: ${sent.error ?? "error"}`
                   : "Not synced: the collecting device sends it"}
@@ -556,7 +556,7 @@ export function CardDialog(props: {
                 component="h2"
                 sx={{ flex: 1, textWrap: "balance" }}
               >
-                {card.title}
+                {plainText(card.title)}
               </Typography>
               <IconButton
                 aria-label="Previous (k)"
@@ -582,7 +582,7 @@ export function CardDialog(props: {
               direction="row"
               spacing={1.5}
               useFlexGap
-              sx={{ alignItems: "center", flexWrap: "wrap", pl: "40px", color: "text.secondary" }}
+              sx={{ alignItems: "center", flexWrap: "wrap", pl: "32px", color: "text.secondary" }}
             >
               <Chip
                 size="small"
@@ -648,7 +648,7 @@ export function CardDialog(props: {
               )}
               <Typography variant="caption">{card.conversation.name}</Typography>
               <Typography variant="caption">·</Typography>
-              <Typography variant="caption">{cardTime(card.last_message_at, now)}</Typography>
+              <CardTime iso={card.last_message_at} now={now} />
             </Stack>
           </Stack>
           <Stack spacing={3} sx={{ px: 4, py: 3, overflowY: "auto" }}>
@@ -702,9 +702,8 @@ export function CardDialog(props: {
                     <Box component="span" sx={{ fontWeight: "fontWeightMedium" }}>
                       {m.author}
                     </Box>
-                    <Typography component="span" variant="caption" color="text.secondary">
-                      {`  ${cardTime(m.at, now)}`}
-                    </Typography>
+                    {"  "}
+                    <CardTime iso={m.at} now={now} />
                   </Typography>
                   {m.quote && (
                     <Typography
@@ -712,7 +711,7 @@ export function CardDialog(props: {
                       color="text.secondary"
                       sx={{ borderLeft: 2, borderColor: "divider", pl: 1 }}
                     >
-                      {m.quote}
+                      {plainText(m.quote)}
                     </Typography>
                   )}
                   {/* The words of the source as Markdown, like Mattermost shows them. */}

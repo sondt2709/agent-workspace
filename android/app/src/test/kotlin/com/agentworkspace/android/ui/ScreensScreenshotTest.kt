@@ -3,9 +3,12 @@ package com.agentworkspace.android.ui
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import com.agentworkspace.control.CardFilter
 import com.agentworkspace.control.InboxCard
 import com.agentworkspace.control.InboxCards
 import com.agentworkspace.control.LastSessionChoices
@@ -19,6 +22,8 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +32,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.TimeZone
 
 /**
  * The golden screenshots of the Tasks list and the task page (openspec phone-desktop-parity), dark
@@ -39,6 +45,15 @@ import java.nio.file.Path
 class ScreensScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private val zone: TimeZone = TimeZone.getDefault()
+
+    /** The card times are in the time zone of the device: a fixed one gives the same image on each computer. */
+    @Before
+    fun fixedZone() = TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+
+    @After
+    fun deviceZone() = TimeZone.setDefault(zone)
 
     private val snapshot: WorkspaceSnapshot by lazy {
         val dir = Path.of(requireNotNull(System.getProperty("aw.schema.dir")))
@@ -110,11 +125,15 @@ class ScreensScreenshotTest {
         name: String,
         stopped: Boolean = false,
         cards: WorkspaceSnapshot = inbox,
+        act: () -> Unit = {},
     ) {
         val shown = if (stopped) cards.copy(health = mapOf("ubuntu-01" to stoppedTopic)) else cards
         compose.setContent {
-            AwTheme { Surface { InboxScreen(shown, openCard = null, onOpen = {}, onRun = {}) } }
+            CompositionLocalProvider(LocalNowMs provides NOW) {
+                AwTheme { Surface { InboxScreen(shown, openCard = null, onOpen = {}, onRun = {}) } }
+            }
         }
+        act()
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
 
@@ -125,19 +144,21 @@ class ScreensScreenshotTest {
     ) {
         val question = shown.cards.first(select)
         compose.setContent {
-            AwTheme {
-                Surface {
-                    CardScreen(
-                        card = question,
-                        snapshot = shown,
-                        onSet = { _, _, _ -> },
-                        onProject = {},
-                        creating = false,
-                        onReply = {},
-                        onAsk = {},
-                        onCreateTask = {},
-                        onOpenTask = {},
-                    )
+            CompositionLocalProvider(LocalNowMs provides NOW) {
+                AwTheme {
+                    Surface {
+                        CardScreen(
+                            card = question,
+                            snapshot = shown,
+                            onSet = { _, _, _ -> },
+                            onProject = {},
+                            creating = false,
+                            onReply = {},
+                            onAsk = {},
+                            onCreateTask = {},
+                            onOpenTask = {},
+                        )
+                    }
                 }
             }
         }
@@ -274,6 +295,17 @@ class ScreensScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
     fun inboxWithTopics() = inboxList("inbox-topics-412dp", cards = topics)
+
+    /** The selection of the Inbox (openspec inbox-mark-read). */
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
+    fun inboxSelection() =
+        inboxList("inbox-selected-412dp", cards = topics) {
+            for (card in InboxCards.rows(topics.cards, CardFilter()).take(2).withIndex()) {
+                val row = compose.onNodeWithText(card.value.title)
+                if (card.index == 0) row.performTouchInput { longClick() } else row.performClick()
+            }
+        }
 
     @Test
     @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")

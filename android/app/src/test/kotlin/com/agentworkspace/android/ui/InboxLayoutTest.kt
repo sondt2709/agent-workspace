@@ -5,13 +5,20 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import com.agentworkspace.control.CardFilter
+import com.agentworkspace.control.CardTexts
+import com.agentworkspace.control.InboxCard
 import com.agentworkspace.control.InboxCards
 import com.agentworkspace.control.WorkspaceSnapshot
 import kotlinx.serialization.json.Json
@@ -180,5 +187,87 @@ class InboxLayoutTest {
         val done = compose.onNodeWithText("Done").getUnclippedBoundsInRoot().top
         val messages = compose.onNodeWithText("Messages").getUnclippedBoundsInRoot().top
         assertTrue("Done at $done is not above Messages at $messages", done < messages)
+    }
+
+    private fun textOf(card: InboxCard) = CardTexts.plain(card.title)
+
+    private fun selectable(
+        shown: WorkspaceSnapshot,
+        onOpen: (String) -> Unit = {},
+        onMarkRead: (List<String>) -> Unit = {},
+    ) = compose.setContent {
+        AwTheme {
+            Surface { InboxScreen(shown, openCard = null, onOpen = onOpen, onRun = {}, onMarkRead = onMarkRead) }
+        }
+    }
+
+    /** Openspec inbox-mark-read: a long press starts the selection, then a tap selects and opens no card. */
+    @Test
+    fun aLongPressSelectsAndMarkReadGivesOnlyTheSelectedCards() {
+        val rows = InboxCards.rows(topics.cards, CardFilter())
+        val opened = mutableListOf<String>()
+        var marked = emptyList<String>()
+        selectable(topics, { opened += it }, { marked = it })
+        val title = compose.onNodeWithText(textOf(rows[0]))
+        val before = title.getUnclippedBoundsInRoot()
+        title.performTouchInput { longClick() }
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        // The actions have the height of "Run now": no row moves under the finger.
+        for (label in listOf("Select all", "Mark read")) {
+            compose.onNodeWithText(label).assertIsDisplayed().assertHeightIsEqualTo(36.dp)
+        }
+        compose.onNodeWithContentDescription("Clear selection").assertIsDisplayed()
+        assertEquals(before.top, compose.onNodeWithText(textOf(rows[0])).getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText(textOf(rows[1])).performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        compose.onNodeWithText("Mark read").performClick()
+        assertEquals(rows.take(2).map { it.card }.toSet(), marked.toSet())
+        assertEquals(emptyList<String>(), opened)
+        // The selection is clear: a tap opens a card again.
+        compose.onNodeWithText("Run now").assertIsDisplayed()
+        compose.onNodeWithText(textOf(rows[1])).performClick()
+        assertEquals(listOf(rows[1].card), opened)
+    }
+
+    @Test
+    fun selectAllSelectsTheCardsOfTheFilterOnly() {
+        var marked = emptyList<String>()
+        selectable(topics, onMarkRead = { marked = it })
+        compose.onNodeWithText("Unread 5").performScrollTo().performClick()
+        val rows = InboxCards.rows(topics.cards, CardFilter(unread = true))
+        compose.onNodeWithText(textOf(rows[0])).performTouchInput { longClick() }
+        compose.onNodeWithText("Select all").performClick()
+        compose.onNodeWithText("${rows.size} selected").assertIsDisplayed()
+        compose.onNodeWithText("Mark read").performClick()
+        assertEquals(rows.map { it.card }, marked)
+    }
+
+    @Test
+    fun markReadIsDisabledForReadCardsAndClearSelectionEndsTheSelection() {
+        val shown = snapshot.copy(cards = snapshot.cards.map { it.copy(read = true) })
+        selectable(shown)
+        val first = InboxCards.rows(shown.cards, CardFilter()).first()
+        compose.onNodeWithText(textOf(first)).performTouchInput { longClick() }
+        compose.onNodeWithText("Mark read").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Clear selection").performClick()
+        compose.onNodeWithText("Run now").assertIsDisplayed()
+    }
+
+    /** Openspec inbox-mark-read: the date and the time on one line, and a title with no Markdown marks. */
+    @Test
+    fun aRowHasTheDateAndTheTimeOnOneLineAndAPlainTitle() {
+        val card =
+            snapshot.cards.first { !it.done && it.invalid == null }.copy(
+                title = "**Review** [ACME-12](https://example.com/12)",
+                conversationName = "~a-channel-with-a-name-that-is-longer-than-the-row-of-a-phone",
+                lastMessageAt = "2025-12-02T17:30:00.000Z",
+            )
+        selectable(snapshot.copy(cards = listOf(card)))
+        compose.onNodeWithText("Review ACME-12").assertIsDisplayed()
+        val shown = CardTexts.time(card.lastMessageAt, 0L)
+        val time = compose.onNodeWithText(shown, useUnmergedTree = true).assertIsDisplayed()
+        val bounds = time.getUnclippedBoundsInRoot()
+        assertTrue("The time has more than one line: $bounds", bounds.bottom - bounds.top < 24.dp)
+        assertTrue("The time is not in view: $bounds", bounds.right <= 412.dp)
     }
 }

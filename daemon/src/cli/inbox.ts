@@ -1,6 +1,7 @@
 // The Inbox commands of the aw CLI (openspec inbox-mattermost, spec aw-cli "Inbox and source
 // commands"): `aw inbox …` and `aw source …`. They call the inbox routes of the local API.
 import type { AwClient } from "@aw/client";
+import { plainText } from "@aw/client/inbox";
 import {
   InboxClient,
   sourceInputOf,
@@ -33,19 +34,22 @@ const URGENCY: Record<string, string> = { high: "high  ", normal: "normal", low:
 /** One line of a card: the short id, the category, the urgency, the project and the title. */
 export function cardLine(card: InboxCard): string {
   const flags = `${card.read ? " " : "*"}${card.done ? "d" : " "}`;
-  return `${card.card.slice(-8)} ${flags} ${card.category.padEnd(8)} ${URGENCY[card.urgency] ?? card.urgency} ${(card.project ?? "-").padEnd(14)} ${card.title}`;
+  return `${card.card.slice(-8)} ${flags} ${card.category.padEnd(8)} ${URGENCY[card.urgency] ?? card.urgency} ${(card.project ?? "-").padEnd(14)} ${plainText(card.title)}`;
 }
 
 export function cardText(card: InboxCard): string {
   const lines = [
-    `${card.title}`,
+    plainText(card.title),
     ...(card.invalid ? [`Invalid: ${card.invalid.reason}`] : []),
     `${card.category} · ${card.urgency} · ${card.topic ?? "no topic"} · ${card.project ?? "no project"} · ${card.conversation.name} · ${card.read ? "read" : "unread"}${card.done ? " · done" : ""}`,
     "",
     card.summary,
   ];
   if (card.task)
-    lines.push("", `Suggested task: ${card.task.title} (${card.task.project ?? "no project"})`);
+    lines.push(
+      "",
+      `Suggested task: ${plainText(card.task.title)} (${card.task.project ?? "no project"})`,
+    );
   if (card.answer) lines.push("", `Suggested answer: ${card.answer.text}`);
   lines.push("", "Messages:");
   for (const m of card.messages)
@@ -133,8 +137,20 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
         const value = await inbox.setState(ctx.wsName(), card, body);
         ctx.print(value, () => cardLine(value));
       });
-  state("read", "Mark a card read", { read: true });
-  state("unread", "Mark a card unread", { read: false });
+  for (const [name, read] of [
+    ["read", true],
+    ["unread", false],
+  ] as const) {
+    group
+      .command(name)
+      .description(`Mark one or more cards ${name}`)
+      .argument("<card...>", "the card ids or their last 8 characters")
+      .action(async (cards) => {
+        const reply = await inbox.setRead(ctx.wsName(), { cards, read });
+        const n = reply.changed.length;
+        ctx.print(reply, () => `${n} ${n === 1 ? "card" : "cards"} marked ${name}`);
+      });
+  }
   state("done", "Mark a card done", { done: true });
   state("undone", "Mark a card not done", { done: false });
   state("valid", "Make an invalid card valid again", { valid: true });

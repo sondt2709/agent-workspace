@@ -110,6 +110,9 @@ export const cardListQuery = z.object({
   unread: z.enum(["true", "false"]).optional(),
   topic: slug.optional().describe("The topic id; `none` for the cards with no topic"),
 });
+/** The most cards of one request that sets the read state. */
+export const MAX_CARDS_READ = 5000;
+
 export const cardStateBody = z
   .object({
     read: z.boolean().optional(),
@@ -119,6 +122,19 @@ export const cardStateBody = z
     valid: z.literal(true).optional().describe("Make an invalid card valid again"),
   })
   .strict();
+export const cardsReadBody = z
+  .object({
+    cards: z
+      .array(selector)
+      .min(1)
+      .max(MAX_CARDS_READ)
+      .describe("The card ids, or id prefixes of 8+ characters"),
+    read: z.boolean(),
+  })
+  .strict();
+export const cardsReadReply = z.looseObject({
+  changed: z.array(z.string()).describe("The ids of the cards whose read state changed"),
+});
 export const cardAskBody = z
   .object({ text: z.string().min(1).max(8000), attachments: attachmentIds.optional() })
   .strict();
@@ -350,6 +366,8 @@ export const replyReply = z.looseObject({ reply: z.string(), card: cardView });
 export const cardTaskReply = z.looseObject({ task: z.string(), key: z.string(), card: cardView });
 export const okReply = z.looseObject({ ok: z.boolean() });
 
+export type CardsReadInput = z.infer<typeof cardsReadBody>;
+export type CardsReadReply = z.infer<typeof cardsReadReply>;
 export type CardStateInput = z.infer<typeof cardStateBody>;
 export type CardTaskInput = z.infer<typeof cardTaskBody>;
 export type SourceInput = z.infer<typeof sourceBody>;
@@ -418,6 +436,14 @@ export class InboxClient {
       "POST",
       `${this.#base(ws)}/inbox/cards/${encode(card)}/state`,
       cardView,
+      { body },
+    );
+  /** Sets the read state of many cards with one merge (openspec inbox-mark-read). */
+  setRead = (ws: string, body: CardsReadInput) =>
+    this.#client.request<CardsReadReply>(
+      "POST",
+      `${this.#base(ws)}/inbox/cards/read`,
+      cardsReadReply,
       { body },
     );
   ask = (ws: string, card: string, text: string, attachments?: string[]) =>

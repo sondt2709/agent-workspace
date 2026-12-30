@@ -517,6 +517,17 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     const valid = await d.aw(["inbox", "valid", invalid[0]!.card]);
     expect(valid.code, valid.stderr).toBe(0);
     expect(await inbox.cards("acme", { state: "invalid" })).toHaveLength(1);
+    // Many cards in one command (openspec inbox-mark-read); an unknown card changes nothing.
+    const open = (await inbox.cards("acme", { topic: "billing" })).map((c) => c.card);
+    expect(open.length).toBeGreaterThan(1);
+    const unknown = await d.aw(["inbox", "read", ...open, "00000000-none"]);
+    expect(unknown.code).not.toBe(0);
+    expect(await inbox.cards("acme", { unread: "true" })).toHaveLength(open.length);
+    const read = await d.aw(["inbox", "read", ...open.map((c) => c.slice(-8))]);
+    expect(read.stdout.trim(), read.stderr).toBe(`${open.length} cards marked read`);
+    expect(await inbox.cards("acme", { unread: "true" })).toEqual([]);
+    const undo = await inbox.setRead("acme", { cards: open, read: false });
+    expect(undo.changed.sort()).toEqual([...open].sort());
   }, 120_000);
 
   it("runs a topic in Orca, in a folder that is no git repository", async () => {

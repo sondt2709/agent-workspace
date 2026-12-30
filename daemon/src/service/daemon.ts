@@ -1,5 +1,6 @@
 // The awd service of one computer: the workspaces of `config.yaml`, the heartbeat loop and the
 // event bus of the local API (docs/architecture.md 3.2, 3.3).
+import { plainText } from "@aw/client/inbox";
 import { assigneeDevice, openWorkspace, systemClock, type Clock } from "@aw/core";
 import { newId } from "@aw/schema";
 import { EventEmitter } from "node:events";
@@ -219,7 +220,7 @@ export class Daemon {
           key: null,
           kind: "inbox",
           gate_kind: card.category,
-          text: card.title,
+          text: plainText(card.title),
         });
       },
       pushStopped: async (service, cause) => {
