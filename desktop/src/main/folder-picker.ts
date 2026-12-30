@@ -5,7 +5,7 @@ import { stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 /** What the person picks the folder for. */
-export type FolderPurpose = "checkout" | "workspace" | "session";
+export type FolderPurpose = "checkout" | "workspace" | "session" | "knowledge";
 
 export interface ChooseFolderInput {
   purpose: FolderPurpose;
@@ -58,6 +58,11 @@ const TEXT: Record<
   session: {
     title: "Choose the folder of the session",
     message: "The agent works in this folder as it is. AW makes no worktree and changes no branch.",
+    buttonLabel: "Choose",
+  },
+  knowledge: {
+    title: "Choose a folder of knowledge",
+    message: "AW syncs the files of this folder to the other computers of the workspace.",
     buttonLabel: "Choose",
   },
 };

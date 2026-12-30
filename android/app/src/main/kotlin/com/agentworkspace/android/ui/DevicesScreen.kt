@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.android.R
 import com.agentworkspace.control.DeviceRowState
+import com.agentworkspace.control.LinkedFolderRow
 import com.agentworkspace.control.PushState
 import com.agentworkspace.engine.EngineState
 import com.agentworkspace.engine.WorkspaceNetwork
@@ -59,6 +60,7 @@ fun DevicesScreen(
     onKeyReplacedRead: () -> Unit = {},
     network: WorkspaceNetwork? = null,
     onNetwork: (WorkspaceNetwork) -> Unit = {},
+    linkedFolders: List<LinkedFolderRow> = emptyList(),
 ) {
     val uri = LocalUriHandler.current
     var notices by remember { mutableStateOf(false) }
@@ -116,6 +118,10 @@ fun DevicesScreen(
         item { SectionHeader("Devices · ${devices.size}") }
         if (devices.isEmpty()) item { EmptyText("No device record yet. The records arrive with the first sync.") }
         items(devices, key = { it.slug }) { DeviceLine(it) }
+        if (linkedFolders.isNotEmpty()) {
+            item { SectionHeader("Linked folders · ${linkedFolders.size}") }
+            items(linkedFolders, key = { "linked-${it.id}" }) { LinkedFolderLine(it) }
+        }
         item { SectionHeader("About") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
@@ -131,6 +137,15 @@ fun DevicesScreen(
                 TextButton(onClick = { notices = true }) { Text("Third-party notices") }
             }
         }
+    }
+}
+
+/** A linked folder of the knowledge with its state on each computer. */
+@Composable
+private fun LinkedFolderLine(folder: LinkedFolderRow) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(folder.name, style = MaterialTheme.typography.bodyLarge)
+        folder.states.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

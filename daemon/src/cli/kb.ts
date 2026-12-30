@@ -1,7 +1,13 @@
 // The knowledge commands of the aw CLI: `aw kb …` and `aw learn` (add-knowledge-store). They call
 // the knowledge routes of the local API through KnowledgeClient and print the reply.
 import type { AwClient } from "@aw/client";
-import { KnowledgeClient, type LearnResult } from "@aw/client/knowledge";
+import {
+  KnowledgeClient,
+  type LearnResult,
+  type LinkedFolder,
+  type LinkedFolderList,
+  type LinkedFolderPreview,
+} from "@aw/client/knowledge";
 import type {
   ChangeResult,
   HistoryEntry,
@@ -10,6 +16,7 @@ import type {
   Suggestion,
 } from "@aw/plugin-api";
 import type { Command } from "@commander-js/extra-typings";
+import { basename, resolve } from "node:path";
 
 export interface KbCommandContext {
   client: AwClient;
@@ -18,6 +25,8 @@ export interface KbCommandContext {
   print: (value: unknown, text: () => string) => void;
   /** Reads a file, or stdin for `-`. */
   readText: (path: string) => Promise<string>;
+  /** The current folder: awd gets absolute paths. */
+  cwd: string;
   /** Makes the input error of the CLI (exit code 2). */
   inputError: (message: string) => Error;
   /** Writes the message to stderr and sets exit code 1: a write that the merge did not apply. */
@@ -87,7 +96,74 @@ function formatSuggestions(list: Suggestion[]): string {
 
 function formatHits(hits: SearchHit[]): string {
   if (hits.length === 0) return "No match";
-  return hits.map((h) => `${h.path}:${h.line}  ${h.snippet}`).join("\n");
+  return hits.map((h) => `${h.absolute_path ?? h.path}:${h.line}  ${h.snippet}`).join("\n");
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function formatSize(bytes: number): string {
+  const units = ["bytes", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+}
+
+function formatRules(rules: LinkedFolder["rules"]): string[] {
+  return rules.map((r) => `  ${r.file}:${r.line}  ${r.rule}  ${r.reason}`);
+}
+
+function formatPreview(preview: LinkedFolderPreview): string {
+  const keys = preview.key_files;
+  return [
+    `${preview.path}: ${plural(preview.files, "file")}, ${formatSize(preview.bytes)}`,
+    ...preview.folders.map(
+      (f) => `  ${f.path}/  ${plural(f.files, "file")}, ${formatSize(f.bytes)}`,
+    ),
+    ...(keys.count > 0
+      ? [
+          `Key files that stay on this computer: ${keys.count}`,
+          ...keys.paths.map((path) => `  ${path}`),
+        ]
+      : []),
+    ...(preview.rules.length > 0
+      ? ["Rules that AW does not use as written:", ...formatRules(preview.rules)]
+      : []),
+    `AW syncs the files to: ${preview.computers.join(", ") || "no other computer yet"}`,
+  ].join("\n");
+}
+
+function formatFolder(folder: LinkedFolder): string {
+  const copies = (at: { ignored_copies: number; ignored_paths: string[] }) =>
+    at.ignored_copies === 0
+      ? []
+      : [
+          `    ${at.ignored_copies} ${at.ignored_copies === 1 ? "copy" : "copies"} of ignored files (delete: aw kb clean "${folder.name}")`,
+          ...at.ignored_paths.map((path) => `      ${path}`),
+        ];
+  const need = folder.need_items > 0 ? `, ${plural(folder.need_items, "item")} to get` : "";
+  return [
+    `${folder.name}  (${folder.project ?? "all projects"})  ${folder.card}`,
+    `  this computer: ${folder.state}${need}  ${folder.folder ?? "no path"}`,
+    ...(folder.error === null ? [] : [`    ${folder.error}`]),
+    ...copies(folder),
+    ...folder.computers.flatMap((c) => [
+      `  ${c.device}: ${c.state ?? "no state yet"}`,
+      ...copies(c),
+    ]),
+    ...formatRules(folder.rules),
+  ].join("\n");
+}
+
+function formatFolders(list: LinkedFolderList): string {
+  const parts = [
+    ...list.folders.map(formatFolder),
+    ...list.problems.map((p) => `Not used: ${p.path}: ${p.message}`),
+  ];
+  return parts.length === 0 ? "No linked folders" : parts.join("\n");
 }
 
 function collect(value: string, previous: string[] = []): string[] {
@@ -182,6 +258,73 @@ export function addKnowledgeCommands(program: Command, ctx: KbCommandContext): v
         ...(options.limit ? { limit: options.limit } : {}),
       });
       ctx.print(hits, () => formatHits(hits));
+    });
+
+  group
+    .command("folders")
+    .description("List the linked folders with the path and the state on each computer")
+    .action(async () => {
+      const list = await kb.folders(ctx.wsName());
+      ctx.print(list, () => formatFolders(list));
+    });
+
+  group
+    .command("link")
+    .description("Link a folder of this computer as knowledge: AW syncs it to the other computers")
+    .argument("<path>", "the folder")
+    .option("--yes", "link it; without this option the command only shows what syncs")
+    .option("--name <name>", "the name (default: the name of the folder)")
+    .option("--description <text>", "what the folder has: an agent reads it")
+    .option("--start <file>", "the file that an agent reads first, for example README.md")
+    .option("--project <slug>", "only for this project (default: all projects)")
+    .action(async (path, options) => {
+      const folder = resolve(ctx.cwd, path);
+      if (!options.yes) {
+        const preview = await kb.previewFolder(ctx.wsName(), folder);
+        ctx.print(preview, () => formatPreview(preview));
+        ctx.notApplied("aw: the folder is not linked. Add --yes to link it");
+        return;
+      }
+      const linked = await kb.linkFolder(ctx.wsName(), {
+        path: folder,
+        name: options.name ?? basename(folder),
+        ...(options.description !== undefined ? { description: options.description } : {}),
+        ...(options.start !== undefined ? { start: options.start } : {}),
+        ...(options.project !== undefined ? { project: options.project } : {}),
+      });
+      ctx.print(linked, () => `Linked.\n${formatFolder(linked)}`);
+    });
+
+  const folderArgument = "the name, the card path or the id: see aw kb folders";
+  group
+    .command("set-path")
+    .description("Change the path of a linked folder on this computer. AW moves no file")
+    .argument("<folder>", folderArgument)
+    .argument("<path>", "the new path")
+    .action(async (folder, path) => {
+      const changed = await kb.setFolderPath(ctx.wsName(), folder, resolve(ctx.cwd, path));
+      ctx.print(changed, () => formatFolder(changed));
+    });
+
+  group
+    .command("clean")
+    .description("Delete the copies of ignored files on the computers that did not link the folder")
+    .argument("<folder>", folderArgument)
+    .action(async (folder) => {
+      const cleaned = await kb.cleanFolder(ctx.wsName(), folder);
+      ctx.print(
+        cleaned,
+        () => `Requested: each other computer deletes its copies of ${cleaned.name}`,
+      );
+    });
+
+  group
+    .command("unlink")
+    .description("Unlink a folder: the sync stops, and each computer keeps its files")
+    .argument("<folder>", folderArgument)
+    .action(async (folder) => {
+      const gone = await kb.unlinkFolder(ctx.wsName(), folder);
+      ctx.print(gone, () => `Unlinked ${gone.name}. Each computer keeps its files.`);
     });
 
   group

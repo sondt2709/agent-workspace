@@ -1,0 +1,23 @@
+## ADDED Requirements
+
+### Requirement: Add a folder
+The Knowledge page SHALL have the button "Add folder". The dialog SHALL let the person choose a folder with the system dialog, then SHALL show the preview, and the fields "Name", "Description", "Start file" and "Used by" ("All projects" or one project). On the page of a project, "Used by" SHALL start with this project. The dialog SHALL name the computers that get the files. It SHALL link nothing before the person selects "Add". A refused folder SHALL show the cause.
+
+#### Scenario: Add for the workspace
+- **WHEN** the person chooses the folder `team-notes`, writes a description and selects "Add"
+- **THEN** the group "Knowledge" shows `team-notes` with a folder icon, and its view is open
+
+### Requirement: View of a linked folder
+The view of a linked folder SHALL show the description, the start file, the path on this computer, the state on each computer, and the rules that AW does not use with their line. It SHALL have "Change path" and "Unlink". When a computer has copies of ignored files, the view SHALL show their number and paths, with "Delete copies". "Unlink" and "Delete copies" SHALL ask for a confirmation that names the effect. The page SHALL show a link and an unlink of another computer in 10 seconds after the sync. When the open folder is unlinked, its view SHALL close, and its card SHALL NOT open as a file.
+
+#### Scenario: Copies on another computer
+- **WHEN** `ubuntu-01` has 2 copies of ignored files
+- **THEN** the view shows the 2 paths for `ubuntu-01` and the button "Delete copies"
+
+#### Scenario: Folder missing
+- **WHEN** the folder does not exist on this computer
+- **THEN** the view shows "Folder missing" and "Change path"
+
+#### Scenario: Unlink on another computer
+- **WHEN** the view of `team-notes` is open on `macbook-pro`, and a person unlinks the folder on `ubuntu-01`
+- **THEN** the view closes, and the list does not show `team-notes`

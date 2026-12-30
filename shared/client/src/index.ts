@@ -128,6 +128,8 @@ export class AwClient {
       okStatus?: number[];
       /** The content type of a raw body (Uint8Array). A JSON body has none. */
       contentType?: string;
+      /** Time limit of this request in ms. Default: the limit of the client. */
+      timeoutMs?: number;
     } = {},
   ): Promise<R> {
     const params = Object.fromEntries(
@@ -139,6 +141,7 @@ export class AwClient {
         method,
         url: path,
         params,
+        ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
         // A POST with no body still sends `{}` as JSON, so each write has one content type.
         ...(options.body !== undefined
           ? { data: options.body }

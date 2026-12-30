@@ -4,6 +4,9 @@ import {
   changeResultView,
   contextView,
   digestView,
+  folderLinkBody,
+  folderPathBody,
+  folderPreviewView,
   historyEntryView,
   kbAcceptBody,
   kbCallerHeaders,
@@ -23,6 +26,9 @@ import {
   knowledgeFileView,
   knowledgeVersionView,
   learnResultView,
+  linkedFolderList,
+  linkedFolderParams,
+  linkedFolderView,
   searchHitView,
   suggestionView,
 } from "@aw/client/knowledge";
@@ -114,6 +120,102 @@ export function registerKnowledgeRoutes(api: ZodApi, daemon: Daemon): void {
       },
     },
     (request) => reply(kb(request.params.ws).list(scopeOf(request.query))),
+  );
+
+  // ---- Linked folders (openspec knowledge-linked-folders) --------------------------------------
+
+  const folders = daemon.linkedFolders;
+  api.get(
+    `${base}/folders`,
+    {
+      schema: {
+        tags,
+        operationId: "listLinkedFolders",
+        summary: "The linked folders with the path and the state on each computer",
+        params: kbWsParams,
+        response: { 200: linkedFolderList, ...errorReplies },
+      },
+    },
+    (request) => folders.list(workspace(request.params.ws)),
+  );
+
+  api.post(
+    `${base}/folders/preview`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "previewLinkedFolder",
+        summary: "What syncs when the person links this folder. It changes nothing",
+        params: kbWsParams,
+        body: folderPathBody,
+        response: { 200: folderPreviewView, ...errorReplies },
+      },
+    },
+    (request) => folders.preview(workspace(request.params.ws), request.body.path),
+  );
+
+  api.post(
+    `${base}/folders`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "linkFolder",
+        summary: "Link a folder of this computer: AW syncs it to the other computers",
+        params: kbWsParams,
+        body: folderLinkBody,
+        response: { 200: linkedFolderView, ...errorReplies },
+      },
+    },
+    (request) => folders.link(workspace(request.params.ws), request.body),
+  );
+
+  api.put(
+    `${base}/folders/:id/path`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "setLinkedFolderPath",
+        summary: "Change the path of a linked folder on this computer. AW moves no file",
+        params: linkedFolderParams,
+        body: folderPathBody,
+        response: { 200: linkedFolderView, ...errorReplies },
+      },
+    },
+    (request) =>
+      folders.setPath(workspace(request.params.ws), request.params.id, request.body.path),
+  );
+
+  api.post(
+    `${base}/folders/:id/clean`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "cleanLinkedFolder",
+        summary: "Delete the copies of ignored files on the computers that did not link the folder",
+        params: linkedFolderParams,
+        response: { 200: linkedFolderView, ...errorReplies },
+      },
+    },
+    (request) => folders.clean(workspace(request.params.ws), request.params.id),
+  );
+
+  api.delete(
+    `${base}/folders/:id`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "unlinkFolder",
+        summary: "Unlink a folder: the sync stops, and each computer keeps its files",
+        params: linkedFolderParams,
+        response: { 200: linkedFolderView, ...errorReplies },
+      },
+    },
+    (request) => folders.unlink(workspace(request.params.ws), request.params.id),
   );
 
   api.get(

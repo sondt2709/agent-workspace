@@ -16,6 +16,7 @@ import type {
   AppSettings,
   CreateTaskInput,
   EventRow,
+  FolderLinkInput,
   GateListQuery,
   SessionOptionsInput,
   Task,
@@ -74,6 +75,7 @@ export const keys = {
   kbHistory: (ws: string, path: string) => ["aw", "ws", ws, "kb", "history", path] as const,
   kbSuggestions: (ws: string) => ["aw", "ws", ws, "kb", "suggestions"] as const,
   kbDigest: (ws: string) => ["aw", "ws", ws, "kb", "digest"] as const,
+  kbFolders: (ws: string) => ["aw", "ws", ws, "kb", "folders"] as const,
   taskFilesAll: (ws: string) => ["aw", "ws", ws, "files"] as const,
   taskFiles: (ws: string, task: string) => ["aw", "ws", ws, "files", task] as const,
   terminal: (ws: string, task: string) => ["aw", "ws", ws, "terminal", task] as const,
@@ -542,6 +544,8 @@ export const useKbList = (
     queryKey: keys.kbList(ws, scope, project),
     queryFn: () =>
       call("kbList", { ws, scope, ...(project && scope !== "shared" ? { project } : {}) }),
+    // awd sends no event for a knowledge file that another computer changed.
+    refetchInterval: 10_000,
   });
 
 export const useKbFile = (ws: string, path: string | null) =>
@@ -588,6 +592,45 @@ export const useKbAccept = (ws: string) =>
 export const useKbReject = (ws: string) =>
   useWrite(
     (args: { suggestion: string; comment?: string }) => call("kbReject", { ws, ...args }),
+    () => [keys.kb(ws)],
+  );
+
+/** The state of a folder changes on another computer with no event, so the screen asks again. */
+export const useKbFolders = (ws: string) =>
+  useQuery({
+    queryKey: keys.kbFolders(ws),
+    queryFn: () => call("kbFolders", { ws }),
+    refetchInterval: 10_000,
+  });
+
+export const usePreviewFolder = (ws: string) =>
+  useMutation({ mutationFn: (path: string) => call("previewFolder", { ws, path }) });
+
+export const useLinkFolder = (ws: string) =>
+  useWrite(
+    (body: FolderLinkInput) => call("linkFolder", { ws, body }),
+    () => [keys.kb(ws)],
+  );
+
+export const useSetFolderPath = (ws: string) =>
+  useWrite(
+    (args: { folder: string; path: string }) => call("setFolderPath", { ws, ...args }),
+    () => [keys.kb(ws)],
+  );
+
+export const useCleanFolder = (ws: string) =>
+  useWrite(
+    (folder: string) => call("cleanFolder", { ws, folder }),
+    () => [keys.kb(ws)],
+  );
+
+/** `onUnlinked` runs before the lists load again: the page must not open the deleted card. */
+export const useUnlinkFolder = (ws: string, onUnlinked: () => void) =>
+  useWrite(
+    async (folder: string) => {
+      await call("unlinkFolder", { ws, folder });
+      onUnlinked();
+    },
     () => [keys.kb(ws)],
   );
 

@@ -317,6 +317,27 @@ describe("calls of the devices, knowledge and files screens", () => {
     expect(accept).toHaveBeenCalledWith("-", "s1", { force: true, comment: "ok" });
   });
 
+  it("sends the actions of a linked folder, and refuses a relative path and other fields", async () => {
+    const setFolderPath = vi.fn(() => Promise.resolve({}));
+    const linkFolder = vi.fn(() => Promise.resolve({}));
+    const d = deps(
+      {},
+      {
+        knowledge: { setFolderPath, linkFolder } as unknown as Partial<KnowledgeCallClient>,
+      },
+    );
+    const send = async (method: string, args: unknown) =>
+      (await dispatchCall({ method, args }, d)).ok;
+    expect(await send("setFolderPath", { ws: "-", folder: "f1", path: "/data/notes" })).toBe(true);
+    expect(setFolderPath).toHaveBeenCalledWith("-", "f1", "/data/notes");
+    const body = { path: "/data/notes", name: "team-notes", project: null };
+    expect(await send("linkFolder", { ws: "-", body })).toBe(true);
+    expect(linkFolder).toHaveBeenCalledWith("-", body);
+    expect(await send("setFolderPath", { ws: "-", folder: "f1", path: "notes" })).toBe(false);
+    expect(await send("previewFolder", { ws: "-", path: "../notes" })).toBe(false);
+    expect(await send("linkFolder", { ws: "-", body: { ...body, clean: true } })).toBe(false);
+  });
+
   it("reads the instructions file of a project, or null when it does not exist", async () => {
     const read = vi.fn((_ws: string, path: string) =>
       path.startsWith("projects/billing-api/")

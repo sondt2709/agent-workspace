@@ -73,7 +73,21 @@ export type IdentityCallClient = Pick<
 
 export type KnowledgeCallClient = Pick<
   KnowledgeClient,
-  "list" | "read" | "write" | "history" | "undo" | "suggestions" | "accept" | "reject" | "digest"
+  | "list"
+  | "read"
+  | "write"
+  | "history"
+  | "undo"
+  | "suggestions"
+  | "accept"
+  | "reject"
+  | "digest"
+  | "folders"
+  | "previewFolder"
+  | "linkFolder"
+  | "setFolderPath"
+  | "cleanFolder"
+  | "unlinkFolder"
 >;
 
 export type DesktopCallClient = Pick<
@@ -395,6 +409,20 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
     }
     case "kbDigest":
       return deps.knowledge.digest(request.args.ws, request.args.date);
+    case "kbFolders":
+      return deps.knowledge.folders(request.args.ws);
+    case "previewFolder":
+      return deps.knowledge.previewFolder(request.args.ws, request.args.path);
+    case "linkFolder":
+      return deps.knowledge.linkFolder(request.args.ws, request.args.body);
+    case "setFolderPath": {
+      const { ws, folder, path } = request.args;
+      return deps.knowledge.setFolderPath(ws, folder, path);
+    }
+    case "cleanFolder":
+      return deps.knowledge.cleanFolder(request.args.ws, request.args.folder);
+    case "unlinkFolder":
+      return deps.knowledge.unlinkFolder(request.args.ws, request.args.folder);
     // ---- Files and issues ----
     case "issues":
       return client.issues(request.args.ws);

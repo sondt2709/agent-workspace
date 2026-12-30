@@ -34,6 +34,26 @@ export const awdConfig = z.looseObject({
   }),
   workspaces: z.array(z.object({ id: uuidv7, path: z.string().min(1) })).default([]),
   /**
+   * The linked folders of this device: workspace id, then the id of the card (openspec
+   * knowledge-linked-folders). The path is correct on this device only, so it does not sync. An
+   * entry stays after an unlink: an Undo of the unlink finds the folder again.
+   */
+  linked_folders: z
+    .record(
+      uuidv7,
+      z.record(
+        z.string(),
+        z.looseObject({
+          path: z.string().min(1),
+          /** This device linked the folder: it never deletes a file of it. */
+          origin: z.boolean().default(false),
+          /** The last "Delete copies" of the card that this device did. */
+          cleaned: z.string().nullable().default(null),
+        }),
+      ),
+    )
+    .optional(),
+  /**
    * The sync settings of this device: the Relay and Discovery choices of each workspace (openspec
    * sync-relay-discovery). They do not sync. A missing entry is `none`. The token of an own relay
    * is in the keystore, never here. awd ignores the old `community` key.
@@ -64,6 +84,8 @@ export const awdConfig = z.looseObject({
 });
 export type AwdConfig = z.infer<typeof awdConfig>;
 export type WorkspaceEntry = AwdConfig["workspaces"][number];
+
+export type LinkedFolderEntry = NonNullable<AwdConfig["linked_folders"]>[string][string];
 
 /** A device slug from a host name: lower case, each other character to `-`, at most 63 characters. */
 export function slugFromHostname(name: string): string {

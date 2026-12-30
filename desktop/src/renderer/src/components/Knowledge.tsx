@@ -2,6 +2,8 @@
 // view (Markdown), the history with Undo, the learned entries, the suggestions that wait for
 // approval, and the digest card of the Inbox. Editing stays in the CLI and the file editor.
 import AutoAwesome from "@mui/icons-material/AutoAwesomeOutlined";
+import CreateNewFolder from "@mui/icons-material/CreateNewFolderOutlined";
+import Folder from "@mui/icons-material/FolderOutlined";
 import Gavel from "@mui/icons-material/GavelOutlined";
 import MenuBook from "@mui/icons-material/MenuBookOutlined";
 import {
@@ -31,6 +33,7 @@ import type {
   ChangeResult,
   KnowledgeChange,
   KnowledgeFile,
+  LinkedFolder,
   Suggestion,
 } from "../../../shared/channels.ts";
 import { BridgeCallError, errorText } from "../bridge.ts";
@@ -49,6 +52,7 @@ import {
   useKbAccept,
   useKbDigest,
   useKbFile,
+  useKbFolders,
   useKbHistory,
   useKbList,
   useKbReject,
@@ -56,6 +60,7 @@ import {
   useKbUndo,
 } from "../queries.ts";
 import { CodeBlock, Empty, LoadingRows, MarkdownText, PropertyRow } from "./common.tsx";
+import { AddFolderDialog, FolderView } from "./KnowledgeFolders.tsx";
 import { ListDetail } from "./ListDetail.tsx";
 
 const GROUP_ICON: Record<KbGroup, React.ReactNode> = {
@@ -292,6 +297,8 @@ export function SuggestionCard({ ws, suggestion }: { ws: string; suggestion: Sug
  */
 function FileTree(props: {
   files: KnowledgeFile[];
+  /** The linked folders by the path of their card. */
+  folders: Map<string, LinkedFolder>;
   tagShared: boolean;
   selected: string | null;
   onSelect: (path: string) => void;
@@ -319,10 +326,18 @@ function FileTree(props: {
                 onClick={() => props.onSelect(file.path)}
                 sx={{ pl: 4 }}
               >
-                <ListItemIcon sx={{ minWidth: 28 }}>{GROUP_ICON[group]}</ListItemIcon>
+                <ListItemIcon sx={{ minWidth: 28 }}>
+                  {props.folders.has(file.path) ? (
+                    <Folder fontSize="small" titleAccess="Linked folder" />
+                  ) : (
+                    GROUP_ICON[group]
+                  )}
+                </ListItemIcon>
                 <ListItemText
-                  primary={file.title ?? fileName(file.path)}
-                  secondary={file.title ? fileName(file.path) : null}
+                  primary={props.folders.get(file.path)?.name ?? file.title ?? fileName(file.path)}
+                  secondary={
+                    file.title && !props.folders.has(file.path) ? fileName(file.path) : null
+                  }
                   slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
                 />
                 {props.tagShared && file.scope === "shared" && (
@@ -362,6 +377,11 @@ export function KnowledgePage({ scope }: { scope: "project" | "shared" }) {
   const sharedFiles = useKbList(ws, "shared", null);
   const suggestions = useKbSuggestions(ws);
   const digest = useKbDigest(ws);
+  const linked = useKbFolders(ws);
+  const [adding, setAdding] = useState(false);
+  // The card that the page showed last as a folder.
+  const [card, setCard] = useState<string | null>(null);
+  const folders = new Map((linked.data?.folders ?? []).map((f) => [f.card, f]));
   const pending = (suggestions.data ?? []).filter(
     (s) =>
       scope === "shared" ||
@@ -385,9 +405,25 @@ export function KnowledgePage({ scope }: { scope: "project" | "shared" }) {
   const loading = (scope === "project" && projectFiles.isPending) || sharedFiles.isPending;
   // From 840 px the first file opens when nothing is selected (prototype; docs/design.md 8.16).
   const first = groupFiles(files)[0]?.files[0]?.path ?? null;
-  const shown = selected ?? (wide && view !== "suggestions" && pending.length === 0 ? first : null);
+  const wanted =
+    selected ?? (wide && view !== "suggestions" && pending.length === 0 ? first : null);
+  const folder = wanted === null ? undefined : folders.get(wanted);
+  if (folder && card !== wanted) setCard(wanted);
+  // After an unlink, the folders, the files and the address change in any order. The card of a
+  // folder that is gone must not open as a file, until the person selects it.
+  const shown = !folder && wanted === card ? null : wanted;
   const list = (
     <List aria-label="Knowledge files" sx={{ py: 2 }}>
+      <Box component="li" sx={{ listStyle: "none", px: 4, pb: 2 }}>
+        <Button
+          variant="outlined"
+          startIcon={<CreateNewFolder />}
+          onClick={() => setAdding(true)}
+          fullWidth
+        >
+          Add folder
+        </Button>
+      </Box>
       <ListItemButton
         selected={view === "suggestions"}
         onClick={() => select({ view: "suggestions" })}
@@ -399,14 +435,23 @@ export function KnowledgePage({ scope }: { scope: "project" | "shared" }) {
           {errorText(error)}
         </Alert>
       )}
+      {(linked.data?.problems ?? []).map((problem) => (
+        <Alert key={problem.path} severity="warning" sx={{ m: 2 }}>
+          {problem.path}: {problem.message}
+        </Alert>
+      ))}
       {loading ? (
         <LoadingRows rows={4} height={28} label="Loading the files" />
       ) : (
         <FileTree
           files={files}
+          folders={folders}
           tagShared={scope === "project"}
           selected={shown}
-          onSelect={(path) => select({ path })}
+          onSelect={(path) => {
+            setCard(null);
+            select({ path });
+          }}
         />
       )}
       <ListSubheader sx={{ bgcolor: "transparent", lineHeight: "32px", mt: 2 }}>
@@ -424,25 +469,43 @@ export function KnowledgePage({ scope }: { scope: "project" | "shared" }) {
     </List>
   );
   let detail;
-  if (shown) detail = <FileView key={shown} ws={ws} path={shown} />;
+  if (folder)
+    detail = <FolderView key={folder.id} ws={ws} folder={folder} onUnlinked={() => select(null)} />;
+  // A card must not open as a file before the page knows the linked folders.
+  else if (shown && linked.isPending) detail = <LoadingRows rows={6} label="Loading the file" />;
+  else if (shown) detail = <FileView key={shown} ws={ws} path={shown} />;
   else if (view === "suggestions" || pending.length > 0)
     detail = <SuggestionsPanel ws={ws} suggestions={pending} />;
   else if (!loading && files.length === 0)
     detail = (
       <Empty title="No knowledge files yet">
-        Agents add learned files when a task ends. A person adds a file with aw kb write.
+        Agents add learned files when a task ends. A person adds a folder here, or a file with aw kb
+        write.
       </Empty>
     );
   else
     detail = <Empty title="Select a file">Rules, knowledge and learned files of this scope.</Empty>;
   return (
-    <ListDetail
-      list={list}
-      detail={detail}
-      selected={!!selected || view === "suggestions"}
-      onBack={() => select(null)}
-      listWidth={320}
-    />
+    <>
+      <ListDetail
+        list={list}
+        detail={detail}
+        selected={(!!selected && shown !== null) || view === "suggestions"}
+        onBack={() => select(null)}
+        listWidth={320}
+      />
+      {adding && (
+        <AddFolderDialog
+          ws={ws}
+          project={scope === "project" ? project : null}
+          onClose={() => setAdding(false)}
+          onAdded={(added) => {
+            setAdding(false);
+            select({ path: added.card });
+          }}
+        />
+      )}
+    </>
   );
 }
 

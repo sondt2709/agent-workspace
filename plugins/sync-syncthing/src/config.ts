@@ -5,6 +5,7 @@ import { execa } from "execa";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parseLinkedFolderId } from "./linked.ts";
 
 export interface EngineConfigInput {
   /** The engine home, `<AW_HOME>/sync`. */
@@ -44,13 +45,16 @@ function unescapeXml(value: string): string {
 }
 
 /** The id of an engine folder of a workspace (not of a pairing). */
-const WORKSPACE_FOLDER_ID = /^aw-(?!pair-).+-(tasks|knowledge|secure)$/;
+const WORKSPACE_FOLDER_ID = /^aw-(?!pair-).+-(tasks|knowledge|secure|linked-[0-9a-f-]{36})$/;
 
 /**
  * Pauses in config.xml each workspace folder whose path is not a folder, before the engine
  * starts (openspec workspace-move). Else the engine starts the folder, makes its path with a
  * `.stfolder` marker, finds no file, and can send a delete of each file to the peers. awd resumes
- * a folder when its workspace opens. Returns the paused folder ids.
+ * a folder when its workspace opens. Returns the ids of the folders with a missing path.
+ *
+ * It pauses each linked folder too: awd writes the ignore rules of now before the engine scans it
+ * (openspec knowledge-linked-folders).
  */
 export async function pauseMissingFolders(file: string): Promise<string[]> {
   const text = await readFile(file, "utf8").catch(() => null);
@@ -66,7 +70,7 @@ export async function pauseMissingFolders(file: string): Promise<string[]> {
       (info) => info.isDirectory(),
       () => false,
     );
-    if (isFolder) continue;
+    if (isFolder && !parseLinkedFolderId(id!)) continue;
     parts.push(
       text.slice(last, match.index),
       open!,
@@ -74,9 +78,9 @@ export async function pauseMissingFolders(file: string): Promise<string[]> {
       close!,
     );
     last = match.index + whole!.length;
-    paused.push(id!);
+    if (!isFolder) paused.push(id!);
   }
-  if (paused.length === 0) return [];
+  if (parts.length === 0) return [];
   parts.push(text.slice(last));
   const temp = `${file}.aw-new`;
   await writeFile(temp, parts.join(""), { mode: 0o600 });

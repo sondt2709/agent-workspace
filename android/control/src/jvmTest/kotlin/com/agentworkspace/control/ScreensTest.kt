@@ -8,6 +8,8 @@ import com.agentworkspace.shared.merge.NeedsYouReason
 import com.agentworkspace.shared.merge.TerminalView
 import com.agentworkspace.shared.model.IsoTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -208,6 +210,42 @@ class ScreensTest {
                     "No sync state: the sync engine of this phone is stopped",
                     rows.single { it.slug == "ubuntu-01" }.sync,
                 )
+            }
+        }
+
+    @Test
+    fun linkedFoldersOfTheComputers() =
+        runTest {
+            TestWorkspace().use { ws ->
+                ws.refresh()
+                val snapshot = ws.model(backgroundScope).reload()
+                assertTrue(LinkedFolders.rows(snapshot).isEmpty())
+                val health = { state: String ->
+                    Json.parseToJsonElement(
+                        """{"linked_folders":[{"id":"b","name":"runbooks","state":"new_state"},
+                           {"id":"a","name":"Notes","state":"$state"},{"id":"c"}]}""",
+                    ) as JsonObject
+                }
+                val base = snapshot.devices.first()
+                val devices =
+                    listOf("macbook-pro" to false, "ubuntu-01" to false, "old-laptop" to true).map { (slug, revoked) ->
+                        base.copy(slug = slug, revoked = revoked)
+                    }
+                val rows =
+                    LinkedFolders.rows(
+                        snapshot.copy(
+                            devices = devices,
+                            health =
+                                mapOf(
+                                    "ubuntu-01" to health("syncing"),
+                                    "macbook-pro" to health("synced"),
+                                    "old-laptop" to health("error"),
+                                ),
+                        ),
+                    )
+                assertEquals(listOf("Notes", "runbooks"), rows.map { it.name })
+                assertEquals(listOf("macbook-pro: Synced", "ubuntu-01: Syncing"), rows.first().states)
+                assertEquals(listOf("macbook-pro: new state", "ubuntu-01: new state"), rows.last().states)
             }
         }
 

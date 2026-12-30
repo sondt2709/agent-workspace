@@ -2,7 +2,7 @@
 // `tasks/devices/<device>/health.yaml`, written at most once per 60 s.
 import type { TaskView } from "@aw/core";
 import type { AgentDescription, HostDescription } from "@aw/plugin-api";
-import type { HealthInbox } from "@aw/schema";
+import type { HealthInbox, HealthLinkedFolder } from "@aw/schema";
 import type { SessionRecord } from "../sessions/records.ts";
 import { commitOf } from "./git-branch.ts";
 import type { UsageState } from "./usage.ts";
@@ -34,6 +34,8 @@ function window(w: UsageState["five_hour"]) {
 export interface HealthInput {
   /** The collector of this device (openspec inbox-mattermost), or null. */
   inbox?: HealthInbox | null;
+  /** The linked folders of this device (openspec knowledge-linked-folders). */
+  linkedFolders?: HealthLinkedFolder[];
   device: string;
   updated: string;
   bootTime: string;
@@ -129,6 +131,7 @@ export function healthDocument(input: HealthInput) {
     sync: [],
     repairs: [],
     ...(input.inbox ? { inbox: input.inbox } : {}),
+    ...(input.linkedFolders?.length ? { linked_folders: input.linkedFolders } : {}),
     ...(input.agents ? { agents: input.agents.map(agentEntry) } : {}),
     ...(input.hosts ? { hosts: input.hosts.map(hostEntry) } : {}),
     /** A placeholder until the backup (a second computer) is in the health view. */

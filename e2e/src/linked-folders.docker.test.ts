@@ -1,0 +1,259 @@
+// The linked folders on 2 awd containers (openspec knowledge-linked-folders): macbook-pro links a
+// folder, ubuntu-01 gets it at its default path, and its agent gets that path. Then an edit on each
+// side, a new ignore rule, "Delete copies", a restart with a missing folder, a new path and the
+// unlink. Run it with "task e2e". Each step writes one "EVIDENCE {json}" line to stdout.
+import type { SyncStatusReply, Task } from "@aw/client";
+import type { PairingView } from "@aw/client/identity";
+import type { LinkedFolder, LinkedFolderList } from "@aw/client/knowledge";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { aw, awJson, compose, exec, waitFor, WORKSPACE, type Device } from "./compose.ts";
+
+const A: Device = "macbook-pro";
+const B: Device = "ubuntu-01";
+const NOTES = "/aw/team-notes";
+/** The default path on the other computer: next to the workspace folder. */
+const NOTES_B = `${WORKSPACE}-linked/team-notes`;
+const SECRET = "synthetic-key-value";
+
+function evidence(step: string, data: Record<string, unknown>): void {
+  process.stdout.write(`EVIDENCE ${JSON.stringify({ step, ...data })}\n`);
+}
+
+const status = (device: Device) => awJson<SyncStatusReply>(device, ["sync", "status"]);
+const folders = async (device: Device) =>
+  (await awJson<LinkedFolderList>(device, ["kb", "folders"])).folders;
+const folder = async (device: Device): Promise<LinkedFolder | undefined> =>
+  (await folders(device))[0];
+
+async function write(device: Device, path: string, content: string): Promise<void> {
+  const result = await exec(
+    device,
+    ["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", path],
+    content,
+  );
+  if (result.code !== 0) throw new Error(result.stderr);
+}
+
+async function read(device: Device, path: string): Promise<string | null> {
+  const result = await exec(device, ["cat", path]);
+  return result.code === 0 ? result.stdout : null;
+}
+
+/** The files of a linked folder, without the files of the sync engine. */
+async function list(device: Device, path: string): Promise<string[]> {
+  const result = await exec(device, [
+    "find",
+    path,
+    "-type",
+    "f",
+    "-not",
+    "-path",
+    "*/.stfolder*",
+    "-not",
+    "-name",
+    ".stignore",
+    "-printf",
+    "%P\n",
+  ]);
+  return result.stdout.split("\n").filter(Boolean).sort();
+}
+
+const has = (device: Device, path: string, content: string, what: string) =>
+  waitFor(async () => (await read(device, path)) === content, 90_000, what, 500);
+
+beforeAll(async () => {
+  await compose(["down", "-v", "--remove-orphans"]);
+  const up = await compose(["up", "-d", "--build"]);
+  if (up.code !== 0) throw new Error(`docker compose up failed: ${up.stderr}`);
+  for (const device of [A, B]) {
+    await waitFor(
+      async () => (await status(device)).engine === "running",
+      60_000,
+      `engine on ${device}`,
+    );
+  }
+  expect((await aw(A, ["workspace", "init", WORKSPACE, "--name", "demo"])).code).toBe(0);
+  for (const slug of ["billing-api", "web-shop"]) {
+    expect((await aw(A, ["project", "add", slug])).code).toBe(0);
+  }
+  await waitFor(
+    async () =>
+      (await exec(A, ["test", "-f", `${WORKSPACE}/tasks/devices/${A}/device.yaml`])).code === 0,
+    30_000,
+    "the own record of A",
+  );
+  const offer = await awJson<PairingView>(A, ["device", "add", "--no-wait"]);
+  const joined = await awJson<PairingView>(B, [
+    "pair",
+    offer.code!,
+    "--path",
+    WORKSPACE,
+    "--no-wait",
+  ]);
+  await waitFor(
+    async () =>
+      (await aw(A, ["--json", "device", "approve", offer.id, joined.check_code!])).code === 0,
+    60_000,
+    "the approval of ubuntu-01",
+    1000,
+  );
+  await waitFor(
+    async () => (await status(A)).peers.find((p) => p.device === B && p.connected),
+    120_000,
+    "A connected to B",
+  );
+}, 900_000);
+
+afterAll(async () => {
+  await compose(["down", "-v", "--remove-orphans"]);
+});
+
+describe("a linked folder on 2 computers", () => {
+  it("1. the preview changes nothing, and names the files and the computers", async () => {
+    await write(A, `${NOTES}/README.md`, "# Team notes\n");
+    await write(A, `${NOTES}/docs/deploy.md`, "The deploy of the invoice service.\n");
+    await write(A, `${NOTES}/logs/run.log`, "log 1\n");
+    await write(A, `${NOTES}/logs/keep.txt`, "keep\n");
+    await write(A, `${NOTES}/.env`, `KEY=${SECRET}\n`);
+    await write(A, `${NOTES}/node_modules/a/index.js`, "x\n");
+    await write(A, `${NOTES}/build/out.bin`, "x\n");
+    await write(A, `${NOTES}/.gitignore`, "build/\n");
+    const preview = await aw(A, ["kb", "link", NOTES]);
+    expect(preview.code).toBe(1);
+    expect(preview.stdout).toContain("5 files");
+    expect(preview.stdout).toContain(`AW syncs the files to: ${B}`);
+    expect(await folders(A)).toEqual([]);
+    evidence("preview", { text: preview.stdout });
+  }, 60_000);
+
+  it("2. ubuntu-01 gets the files at its default path, and no ignored file", async () => {
+    const linked = await awJson<LinkedFolder>(A, [
+      "kb",
+      "link",
+      NOTES,
+      "--yes",
+      "--description",
+      "How the team works",
+      "--start",
+      "README.md",
+      "--project",
+      "billing-api",
+    ]);
+    expect(linked).toMatchObject({ folder: NOTES, origin: true });
+    await has(B, `${NOTES_B}/docs/deploy.md`, "The deploy of the invoice service.\n", "the files");
+    await waitFor(async () => (await folder(B))?.state === "synced", 60_000, "synced on B", 500);
+    expect(await list(B, NOTES_B)).toEqual([
+      ".gitignore",
+      "README.md",
+      "docs/deploy.md",
+      "logs/keep.txt",
+      "logs/run.log",
+    ]);
+    // The card has no path of a computer, and the key value is nowhere on B.
+    const card = await read(B, `${WORKSPACE}/knowledge/${linked.card}`);
+    expect(card).not.toContain("/aw/");
+    expect((await exec(B, ["grep", "-rl", SECRET, "/aw"])).stdout).toBe("");
+    evidence("linked", { b: await folder(B), files: await list(B, NOTES_B), card });
+  }, 180_000);
+
+  it("3. the agent context of each computer has the path of that computer", async () => {
+    const make = async (project: string) =>
+      (
+        await awJson<{ task: Task }>(A, [
+          "task",
+          "create",
+          "--project",
+          project,
+          "--title",
+          `Task of ${project}`,
+          "--first-message",
+          "Read the notes",
+        ])
+      ).task;
+    const own = await make("billing-api");
+    const other = await make("web-shop");
+    const context = async (device: Device, task: Task) =>
+      (await aw(device, ["kb", "context", task.id])).stdout;
+    await waitFor(async () => (await context(B, other)) !== "", 60_000, "the tasks on B", 500);
+    const onB = await context(B, own);
+    expect(onB).toContain(NOTES_B);
+    expect(onB).toContain("How the team works");
+    expect(await context(A, own)).toContain(`${NOTES}`);
+    expect(await context(A, own)).not.toContain(NOTES_B);
+    expect(await context(B, other)).not.toContain(NOTES_B);
+    const search = await aw(B, ["kb", "search", "invoice"]);
+    expect(search.stdout).toContain(`${NOTES_B}/docs/deploy.md:1`);
+    evidence("context", { b: onB, search: search.stdout });
+  }, 120_000);
+
+  it("4. an edit on each computer arrives on the other one", async () => {
+    await write(B, `${NOTES_B}/docs/from-b.md`, "From ubuntu-01\n");
+    await has(A, `${NOTES}/docs/from-b.md`, "From ubuntu-01\n", "the file of B on A");
+    await write(A, `${NOTES}/README.md`, "# Team notes 2\n");
+    await has(B, `${NOTES_B}/README.md`, "# Team notes 2\n", "the edit of A on B");
+    evidence("both ways", { a: await list(A, NOTES), b: await list(B, NOTES_B) });
+  }, 200_000);
+
+  it("5. a new rule keeps the old copies until the person deletes them", async () => {
+    await write(A, `${NOTES}/.awignore`, "*.log\n");
+    // The health of B names the copy on the screen of A.
+    const seen = await waitFor(
+      async () =>
+        (await folder(A))?.computers.find((c) => c.device === B && c.ignored_copies === 1),
+      180_000,
+      "the copy of B on A",
+      1000,
+    );
+    expect(seen.ignored_paths).toEqual(["logs/run.log"]);
+    expect(await read(B, `${NOTES_B}/logs/run.log`)).toBe("log 1\n");
+    // A new log of A does not sync.
+    await write(A, `${NOTES}/logs/new.log`, "new\n");
+    expect((await aw(A, ["kb", "clean", "team-notes"])).code).toBe(0);
+    await waitFor(
+      async () => (await read(B, `${NOTES_B}/logs/run.log`)) === null,
+      120_000,
+      "the delete on B",
+      500,
+    );
+    // The computer that linked the folder keeps its file, and the other file of the folder stays.
+    expect(await read(A, `${NOTES}/logs/run.log`)).toBe("log 1\n");
+    expect(await read(B, `${NOTES_B}/logs/keep.txt`)).toBe("keep\n");
+    expect(await read(B, `${NOTES_B}/logs/new.log`)).toBeNull();
+    evidence("clean", { before: seen, a: await list(A, NOTES), b: await list(B, NOTES_B) });
+  }, 400_000);
+
+  it("6. a missing folder on ubuntu-01 deletes nothing on macbook-pro, also after a restart", async () => {
+    const before = await list(A, NOTES);
+    expect((await exec(B, ["mv", NOTES_B, "/aw/moved-notes"])).code).toBe(0);
+    await compose(["restart", B]);
+    await waitFor(async () => (await status(B)).engine === "running", 60_000, "the engine of B");
+    await waitFor(async () => (await folder(B))?.state === "missing", 60_000, "missing on B", 500);
+    await waitFor(
+      async () => (await status(A)).peers.find((p) => p.device === B && p.connected),
+      120_000,
+      "A connected to B again",
+    );
+    await write(A, `${NOTES}/docs/later.md`, "Later\n");
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    expect(await list(A, NOTES)).toEqual([...before, "docs/later.md"].sort());
+    expect((await exec(B, ["test", "-e", NOTES_B])).code).toBe(1);
+
+    // The person gives the new path. The files are there, and the new file arrives.
+    expect((await aw(B, ["kb", "set-path", "team-notes", "/aw/moved-notes"])).code).toBe(0);
+    await has(B, "/aw/moved-notes/docs/later.md", "Later\n", "the new file at the new path");
+    expect(await list(A, NOTES)).toEqual([...before, "docs/later.md"].sort());
+    evidence("missing", { a: await list(A, NOTES), b: await list(B, "/aw/moved-notes") });
+  }, 400_000);
+
+  it("7. the unlink stops the sync on both computers and keeps the files", async () => {
+    expect((await aw(A, ["kb", "unlink", "team-notes"])).code).toBe(0);
+    await waitFor(async () => (await folders(B)).length === 0, 90_000, "the unlink on B", 500);
+    await write(A, `${NOTES}/after.md`, "After\n");
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    expect(await read(B, "/aw/moved-notes/after.md")).toBeNull();
+    expect(await read(B, "/aw/moved-notes/README.md")).toBe("# Team notes 2\n");
+    expect(await read(A, `${NOTES}/README.md`)).toBe("# Team notes 2\n");
+    expect((await exec(B, ["test", "-e", "/aw/moved-notes/.stfolder"])).code).toBe(1);
+    evidence("unlink", { a: await list(A, NOTES), b: await list(B, "/aw/moved-notes") });
+  }, 200_000);
+});

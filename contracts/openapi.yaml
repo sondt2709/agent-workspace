@@ -1468,6 +1468,7 @@ components:
                   - tasks
                   - knowledge
                   - secure
+                  - linked
               needItems:
                 type: integer
                 minimum: -9007199254740991
@@ -2964,6 +2965,254 @@ components:
           - kind
           - last_message_at
         additionalProperties: {}
+    LinkedFolder:
+      type: object
+      properties:
+        id:
+          type: string
+        card:
+          type: string
+        scope:
+          type: string
+          enum:
+            - shared
+            - project
+        project:
+          type:
+            - string
+            - "null"
+        name:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        start:
+          type:
+            - string
+            - "null"
+        folder:
+          type:
+            - string
+            - "null"
+        origin:
+          type: boolean
+        state:
+          type: string
+          enum:
+            - synced
+            - syncing
+            - missing
+            - paused
+            - error
+            - off
+        error:
+          type:
+            - string
+            - "null"
+        need_items:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        need_bytes:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        ignored_copies:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        ignored_paths:
+          type: array
+          items:
+            type: string
+        rules:
+          type: array
+          items:
+            type: object
+            properties:
+              file:
+                type: string
+                enum:
+                  - .gitignore
+                  - .awignore
+              line:
+                type: integer
+                minimum: -9007199254740991
+                maximum: 9007199254740991
+              rule:
+                type: string
+              reason:
+                type: string
+            required:
+              - file
+              - line
+              - rule
+              - reason
+            additionalProperties: {}
+        computers:
+          type: array
+          items:
+            type: object
+            properties:
+              device:
+                type: string
+              state:
+                anyOf:
+                  - type: string
+                    enum:
+                      - synced
+                      - syncing
+                      - missing
+                      - paused
+                      - error
+                      - off
+                  - type: "null"
+              ignored_copies:
+                type: integer
+                minimum: -9007199254740991
+                maximum: 9007199254740991
+              ignored_paths:
+                type: array
+                items:
+                  type: string
+            required:
+              - device
+              - state
+              - ignored_copies
+              - ignored_paths
+            additionalProperties: {}
+      required:
+        - id
+        - card
+        - scope
+        - project
+        - name
+        - description
+        - start
+        - folder
+        - origin
+        - state
+        - error
+        - need_items
+        - need_bytes
+        - ignored_copies
+        - ignored_paths
+        - rules
+        - computers
+      additionalProperties: {}
+    LinkedFolderList:
+      type: object
+      properties:
+        folders:
+          type: array
+          items:
+            $ref: "#/components/schemas/LinkedFolder"
+        problems:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type: string
+              message:
+                type: string
+            required:
+              - path
+              - message
+            additionalProperties: {}
+      required:
+        - folders
+        - problems
+      additionalProperties: {}
+    LinkedFolderPreview:
+      type: object
+      properties:
+        path:
+          type: string
+        name:
+          type: string
+        files:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        bytes:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        folders:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type: string
+              files:
+                type: integer
+                minimum: -9007199254740991
+                maximum: 9007199254740991
+              bytes:
+                type: integer
+                minimum: -9007199254740991
+                maximum: 9007199254740991
+            required:
+              - path
+              - files
+              - bytes
+            additionalProperties: {}
+        key_files:
+          type: object
+          properties:
+            count:
+              type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            paths:
+              type: array
+              items:
+                type: string
+          required:
+            - count
+            - paths
+          additionalProperties: {}
+        rules:
+          type: array
+          items:
+            type: object
+            properties:
+              file:
+                type: string
+                enum:
+                  - .gitignore
+                  - .awignore
+              line:
+                type: integer
+                minimum: -9007199254740991
+                maximum: 9007199254740991
+              rule:
+                type: string
+              reason:
+                type: string
+            required:
+              - file
+              - line
+              - rule
+              - reason
+            additionalProperties: {}
+        computers:
+          type: array
+          items:
+            type: string
+      required:
+        - path
+        - name
+        - files
+        - bytes
+        - folders
+        - key_files
+        - rules
+        - computers
+      additionalProperties: {}
     KnowledgeFile:
       type: object
       properties:
@@ -3473,6 +3722,8 @@ components:
           minimum: -9007199254740991
           maximum: 9007199254740991
         snippet:
+          type: string
+        absolute_path:
           type: string
       required:
         - path
@@ -5909,6 +6160,457 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/KnowledgeFile"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/knowledge/folders:
+    get:
+      operationId: listLinkedFolders
+      summary: The linked folders with the path and the state on each computer
+      tags: *a1
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolderList"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    post:
+      operationId: linkFolder
+      summary: "Link a folder of this computer: AW syncs it to the other computers"
+      tags: *a1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path:
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                description:
+                  default: ""
+                  type: string
+                  maxLength: 500
+                start:
+                  anyOf:
+                    - type: string
+                      maxLength: 500
+                    - type: "null"
+                project:
+                  anyOf:
+                    - type: string
+                      minLength: 1
+                    - type: "null"
+              required:
+                - path
+                - name
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolder"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/knowledge/folders/preview:
+    post:
+      operationId: previewLinkedFolder
+      summary: What syncs when the person links this folder. It changes nothing
+      tags: *a1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path:
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+              required:
+                - path
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          in: path
+          name: ws
+          required: true
+          description: The workspace id or name. `-` selects the only workspace.
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolderPreview"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/knowledge/folders/{id}/path:
+    put:
+      operationId: setLinkedFolderPath
+      summary: Change the path of a linked folder on this computer. AW moves no file
+      tags: *a1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path:
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+              required:
+                - path
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          in: path
+          name: ws
+          required: true
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolder"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/knowledge/folders/{id}/clean:
+    post:
+      operationId: cleanLinkedFolder
+      summary: Delete the copies of ignored files on the computers that did not link
+        the folder
+      tags: *a1
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          in: path
+          name: ws
+          required: true
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolder"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/knowledge/folders/{id}:
+    delete:
+      operationId: unlinkFolder
+      summary: "Unlink a folder: the sync stops, and each computer keeps its files"
+      tags: *a1
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          in: path
+          name: ws
+          required: true
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolder"
         "400":
           description: Default Response
           content:

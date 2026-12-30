@@ -33,6 +33,7 @@ import {
   type EventData,
   type EventType,
   type HealthInbox,
+  type HealthLinkedFolder,
   type PauseCause,
   type PermissionMode,
 } from "@aw/schema";
@@ -240,6 +241,8 @@ export interface SessionManagerOptions {
   bootMs?: number;
   /** The `inbox` part of health.yaml (openspec inbox-mattermost). Default: none. */
   inboxHealth?: () => HealthInbox | null;
+  /** The linked folders of health.yaml (openspec knowledge-linked-folders). Default: none. */
+  linkedHealth?: () => HealthLinkedFolder[];
   /** The TTL of a test slot lease (tests give a short one). Default 30 min. */
   slotTtlMs?: number;
   /**
@@ -419,6 +422,7 @@ export class SessionManager {
   // ---- Continuity (add-continuity) ----
   readonly #auth: () => AuthState | null;
   readonly #inboxHealth: () => HealthInbox | null;
+  readonly #linkedHealth: () => HealthLinkedFolder[];
   readonly #deviceWorking: () => number;
   readonly #revokedElsewhere: () => boolean;
   readonly #workspaceFolders: () => string[];
@@ -478,6 +482,7 @@ export class SessionManager {
     this.#work = new TaskLoop(this.#loopHost(), options.loop);
     this.#auth = options.auth ?? (() => null);
     this.#inboxHealth = options.inboxHealth ?? (() => null);
+    this.#linkedHealth = options.linkedHealth ?? (() => []);
     this.#deviceWorking = options.deviceWorking ?? (() => this.working());
     this.#revokedElsewhere = options.revokedElsewhere ?? (() => false);
     this.#workspaceFolders = options.workspaceFolders ?? (() => [this.service.root]);
@@ -1573,7 +1578,11 @@ export class SessionManager {
         agentOptions,
         adapter: plugin.adapter,
         // The images of the messages of the task (openspec image-attachments): reads only.
-        readDirs: [join(this.service.root, "tasks", task.id, "artifacts")],
+        // The linked folders of the project (openspec knowledge-linked-folders): reads only.
+        readDirs: [
+          join(this.service.root, "tasks", task.id, "artifacts"),
+          ...this.service.knowledge.linkedPaths(task.project),
+        ],
       }),
     );
     await this.#save(record);
@@ -3873,6 +3882,7 @@ export class SessionManager {
         loginValid: auth?.valid ?? null,
       },
       inbox: this.#inboxHealth(),
+      linkedFolders: this.#linkedHealth(),
       ...(await this.#plugins()),
     });
     const key = healthKey(doc);
