@@ -363,9 +363,13 @@ describe("Sources page", () => {
     await userEvent.clear(folder);
     await userEvent.type(folder, "/work/reviews");
     await userEvent.click(within(dialog).getByRole("radio", { name: "Orca" }));
-    expect(within(dialog).queryByText(/Other people write the messages/)).toBeNull();
-    await choose(dialog, "Permissions", "Skip permissions");
+    // The default is the same as in New task, with the warning about the messages.
+    expect(within(dialog).getByRole("combobox", { name: "Permissions" }).textContent).toBe(
+      "Skip permissions",
+    );
     expect(within(dialog).getByText(/Other people write the messages/)).toBeTruthy();
+    await choose(dialog, "Permissions", "Default");
+    expect(within(dialog).queryByText(/Other people write the messages/)).toBeNull();
     await choose(dialog, "Model", "sonnet");
     const limit = within(dialog).getByRole("textbox", { name: "Time limit of a batch" });
     expect((limit as HTMLInputElement).value).toBe("10m");
@@ -379,7 +383,7 @@ describe("Sources page", () => {
       device: "macbook-pro",
       folder: "/work/reviews",
       host: "orca",
-      permission_mode: "skip",
+      permission_mode: "default",
       agent_options: { model: "sonnet" },
       batch_limit_min: 45,
     });

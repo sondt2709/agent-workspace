@@ -15,8 +15,10 @@ import {
   cardMessages,
   cardSession,
   Collector,
+  OPENING_MS,
   PANE_EXITED,
   RESUME_INPUT,
+  START_INPUT,
   targetsOf,
   type PlannedSession,
   type TriageItem,
@@ -403,8 +405,10 @@ describe("Collector asks with images (openspec image-attachments)", () => {
     const { sessions, view, collector } = start();
     view.cards = [cardWithImage()];
     await collector.tick();
-    const asks = () => sessions.flatMap((t) => t.opened).filter((o) => o.text.includes("ask a1"));
+    const asks = () => sessions.flatMap((t) => t.sent).filter((text) => text.includes("ask a1"));
+    expect(sessions.flatMap((t) => t.opened).map((o) => o.text)).toEqual([START_INPUT]);
     expect(asks()).toEqual([]);
+    sessions[0]!.signal = { working: false };
     await mkdir(join(dir, "tasks", "inbox", "artifacts", "pixel-9"), { recursive: true });
     await writeFile(join(dir, "tasks", "inbox", "artifacts", "pixel-9", "error.jpg"), BYTES);
     await collector.tick();
@@ -902,7 +906,7 @@ describe("Collector topics with session choices", () => {
     });
   });
 
-  it("applies changed choices at the next item: a new conversation, or the same one again", async () => {
+  it("applies changed choices to the idle session at once: a new conversation, or the same one again", async () => {
     const t = routing({ topics: [reviews({ every_min: 1 })] });
     const next = async (session: Record<string, unknown>, id: string) => {
       const key = t.collector.item("reviews");
@@ -920,15 +924,67 @@ describe("Collector topics with session choices", () => {
     // The same choices: the item goes to the open session.
     const same = await next({}, "b2");
     expect(same.made).toBe(0);
-    expect(same.last.sent).toHaveLength(1);
-    // Another model: the same conversation, opened again.
+    expect(same.last.sent).toHaveLength(2);
+    // Another model: the same conversation, opened again before the next message.
     const model = await next({ agent_options: { model: "sonnet" } }, "b3");
+    expect(first.last.stopped).toBe(1);
     expect(model.last.id).toBe(first.last.id);
-    expect(model.last.opened.map((o) => o.mode)).toEqual(["resume"]);
+    expect(model.last.opened).toEqual([{ mode: "resume", text: START_INPUT }]);
+    expect(model.last.sent).toEqual([expect.stringMatching(/^\[AW triage batch /)]);
     // Another folder: a new conversation.
     const folder = await next({ ...FOLDER, agent_options: { model: "sonnet" } }, "b4");
     expect(folder.last.id).not.toBe(first.last.id);
-    expect(folder.last.opened.map((o) => o.mode)).toEqual(["new"]);
+    expect(folder.last.opened).toEqual([{ mode: "new", text: START_INPUT }]);
+  });
+
+  it("applies changed choices only after the turn ends", async () => {
+    const t = routing({ topics: [reviews({})] });
+    await t.collector.tick();
+    const session = t.sessions[0]!;
+    session.signal = { working: true };
+    t.view.sources = [{ ...SOURCE, topics: [reviews({ permission_mode: "default" })] }];
+    await t.collector.tick();
+    expect(session.stopped).toBe(0);
+    session.signal = { working: false };
+    await t.collector.tick();
+    expect(session.stopped).toBe(1);
+    expect(t.sessions.at(-1)!.opened).toEqual([{ mode: "resume", text: START_INPUT }]);
+  });
+
+  it("opens the session at Start with no message, and sends the next batch after the first turn", async () => {
+    const t = routing({ topics: [reviews({ every_min: 1 }, true)] });
+    await t.collector.tick();
+    expect(t.sessions).toEqual([]);
+    t.view.sources = [{ ...SOURCE, topics: [reviews({ every_min: 1 })] }];
+    await t.collector.tick();
+    const session = t.sessions[0]!;
+    expect(session.opened).toEqual([{ mode: "new", text: START_INPUT }]);
+    // The agent did not start its first turn yet: a batch now gets lost in the terminal.
+    t.clock.advance(OPENING_MS - 1000);
+    t.source.add(message(t.at(0)));
+    t.view.sources[0] = { ...t.view.sources[0]!, run_requested: { ...ref, event: "run-1" } };
+    await t.collector.tick();
+    expect(session.sent).toEqual([]);
+    session.signal = { working: false };
+    await t.collector.tick();
+    expect(session.sent).toEqual([expect.stringMatching(/^\[AW triage batch /)]);
+    expect(session.opened).toHaveLength(1);
+  });
+
+  it("keeps an open session at an AW update that changes a default", async () => {
+    const pane = { host: "tmux", window: "@1", pane: "%1", pid: 1, pgid: 1 };
+    const keys = launchKeys(topicLaunch(reviews({ permission_mode: "default" }).session));
+    const old = { triage_session: "s-old", triage_started: true, triage_pane: pane, ...keys };
+    await writeFile(
+      join(dir, "state.json"),
+      JSON.stringify({ source: "mattermost", planned: true, sessions: { reviews: old } }),
+    );
+    const t = routing({ topics: [reviews({})] });
+    vi.spyOn(FakeTriage.prototype, "alive").mockResolvedValue(true);
+    await t.collector.tick();
+    await t.collector.tick();
+    expect(t.sessions.map((s) => [s.id, s.stopped, s.opened.length])).toEqual([["s-old", 0, 0]]);
+    vi.restoreAllMocks();
   });
 
   it("starts a session of an earlier version again at the next item: it had no tools", async () => {

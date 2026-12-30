@@ -187,3 +187,7 @@ export function fenceText(text: string): string {
 function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
+
+/** The ask of the button "Run again" of a card: the agent does the work of the card again. */
+export const RUN_AGAIN_TEXT =
+  "Run this card again. Read the current instruction and the messages of this card. Do the work of the instruction, then update this card.";

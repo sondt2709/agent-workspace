@@ -146,7 +146,8 @@ describe("Topic session launch", () => {
     expect((await stat(own)).isDirectory()).toBe(true);
     const launch = await launchOf(triage.id);
     expect(launch.args[launch.args.indexOf("--plugin-dir") + 1]).toBe("/opt/aw/plugin");
-    expect(launch.args[launch.args.indexOf("--permission-mode") + 1]).toBe("default");
+    // The same permissions as New task.
+    expect(launch.args[launch.args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
     expect(launch.args).not.toContain("--model");
     // The AW guard lets the session write there, and nowhere else in AW_HOME.
     const context = {

@@ -8,12 +8,14 @@ The agent of an Inbox topic can only sort messages into cards, on the one comput
 - Each topic gets the session choices of a task: the computer ("Device"), the agent, tmux or Orca, the folder, the permissions and the options of the agent plugin (for example the model).
 - **BREAKING** AW fixes no model. With no choice, the agent uses its own default. The Claude Code plugin no longer adds `--model haiku`.
 - **BREAKING** The session is a normal agent session, as a task session is: with its shell, its skills, the user settings and the user MCP servers. It runs in the folder that the person selects, or in a folder that AW keeps for the topic.
+- "Permissions" starts with "Skip permissions", as in New task. A saved setting applies at once when the agent is idle, and Start opens the session at once.
 - AW gives the current instruction of the topic with each batch. A changed instruction applies to the next batch.
 - AW does not send a batch again while the agent works on it. The time limit of a batch is a setting of the topic (default 10 minutes).
 - awd treats each process of an Inbox session as an agent. Such a process cannot use a person route.
 - A tool that needs a permission is refused in an Inbox session, because no person is at the terminal.
 
 **Cards**
+- "Run again" on a card sends the card to the agent again.
 - A card has its topic. The card and the list show it. The person can filter by topic.
 - The agent can read all cards of its topic, merge old cards into a new card and mark a card invalid with a reason. It cannot delete a card, and it cannot read or change a card of another topic.
 - The Inbox hides invalid cards. The filter "Invalid" shows them. A person can make a card valid again.

@@ -112,7 +112,7 @@ export const topicSession = z.looseObject({
   host: sessionHost.optional(),
   /** The working folder on the device. Missing: a folder that AW keeps for the topic. */
   folder: absolutePath.optional(),
-  /** Missing: `default`. */
+  /** Missing: `skip`, as New task. */
   permission_mode: permissionMode.optional(),
   /** The options of the agent plugin, for example `{model: "sonnet"}`. Missing: its defaults. */
   agent_options: sessionOptions.shape.agent_options.unwrap().optional(),

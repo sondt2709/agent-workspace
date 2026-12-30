@@ -14,6 +14,7 @@
 - [x] 2.4 Add the panes of the Inbox sessions to the caller rule. Add the `aw source` and `aw inbox` write commands to the person commands.
 - [x] 2.5 Restart a session between 2 items when its settings change.
 - [x] 2.6 Remove the closed session and "Agent access": each topic runs a normal agent session.
+- [x] 2.7 Open the session at Start. Apply saved settings to an idle session at once. Use "Skip permissions" as the default.
 
 ## 3. Collector and tools
 
@@ -31,6 +32,7 @@
 - [x] 4.1a Use one set of session fields (`SessionFields.tsx`) in the topic dialog, New task, the Inbox card and Start session.
 - [x] 4.1b Use fixed labels in the desktop app and the phone app. Put the explanation of a label behind an info icon (`InfoLabel`).
 - [x] 4.2 Desktop Inbox: topic, filters, counts, invalid card, stopped session row.
+- [x] 4.2a Add "Run again" to the desktop card.
 - [x] 4.3 Phone Inbox: topic, filters, counts, invalid card, "Mark valid", the stopped rows of each topic device.
 - [x] 4.4 Check the desktop and the phone screens, and take screenshots.
 

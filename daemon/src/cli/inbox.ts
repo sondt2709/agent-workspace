@@ -11,6 +11,7 @@ import {
 } from "@aw/client/inbox-api";
 import {
   DEFAULT_BATCH_LIMIT_MIN,
+  DEFAULT_TOPIC_PERMISSIONS,
   sessionOf,
   topicDevice,
   topicHasItems,
@@ -68,7 +69,7 @@ function sessionLine(source: InboxSource, t: TopicInbox): string {
     ...(s.agent ? [s.agent] : []),
     s.host ?? "tmux",
     ...(s.folder ? [s.folder] : []),
-    `permissions ${s.permission_mode ?? "default"}`,
+    `permissions ${s.permission_mode ?? DEFAULT_TOPIC_PERMISSIONS}`,
     ...options,
     `limit ${s.batch_limit_min ?? DEFAULT_BATCH_LIMIT_MIN} min`,
   ].join(" · ");

@@ -1,7 +1,12 @@
 // The section "Agent session" of the topic dialog (openspec inbox-topic-agent, spec inbox-sources
 // "Sources page"). It has the fields of the task form (SessionFields.tsx): a topic
 // runs a normal agent session. A value that is a default is not stored.
-import { DEFAULT_BATCH_LIMIT_MIN, topicProblem, type TopicSession } from "@aw/client/inbox-plan";
+import {
+  DEFAULT_BATCH_LIMIT_MIN,
+  DEFAULT_TOPIC_PERMISSIONS,
+  topicProblem,
+  type TopicSession,
+} from "@aw/client/inbox-plan";
 import { Alert } from "@mui/material";
 import type { SessionHostName } from "../agent-session-model.ts";
 import { DEFAULT_CHOICES, formFromChoices, resolveForm } from "../agent-session-model.ts";
@@ -56,7 +61,7 @@ export function TopicSessionFields(props: {
   );
   // With no collecting device, the field stays empty: the topic has no device.
   const view = { ...resolved, form: { ...resolved.form, device } };
-  const mode = session.permission_mode ?? "default";
+  const mode = session.permission_mode ?? DEFAULT_TOPIC_PERMISSIONS;
   const host = session.host ?? "tmux";
   // The saved host, also when the device does not report it now.
   const offered = view.offer.hosts;

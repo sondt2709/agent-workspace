@@ -1,6 +1,7 @@
 // The Inbox of the incoming messages (openspec inbox-mattermost, spec inbox-cards "Desktop Inbox"):
 // the rows with the category icon, the filter bar, the card dialog with its keys, the task form
 // with the required project, and the reply.
+import { RUN_AGAIN_TEXT } from "@aw/client/inbox";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
@@ -348,6 +349,34 @@ describe("Card dialog", () => {
     expect(within(dialog).getByText("today").parentElement!.querySelector("br")).toBeTruthy();
     expect(within(dialog).getByText("Node 26").tagName).toBe("STRONG");
     expect(within(dialog).getByText(".nvmrc", { selector: "em" })).toBeTruthy();
+  });
+
+  it("sends the card to the agent again, once at a time", async () => {
+    let chat: InboxCard["chat"] = [];
+    const { call } = show(
+      {
+        inboxCards: cardsByState(() => [card({ chat })]),
+        askCard: ({ text }: { text: string }) => {
+          chat = [
+            { kind: "ask", id: "a1", text, by: "human@macbook-pro", hlc: ref.hlc, answered: false },
+          ];
+          return card({ chat });
+        },
+      },
+      "/w/ws-1/inbox?card=c1",
+    );
+    const dialog = await screen.findByRole("dialog");
+    const again = () => within(dialog).getByRole("button", { name: "Run again" });
+    await userEvent.click(again());
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("askCard", {
+        ws: "ws-1",
+        card: "c1",
+        text: RUN_AGAIN_TEXT,
+      }),
+    );
+    // The agent did not answer yet.
+    await waitFor(() => expect(again().hasAttribute("disabled")).toBe(true));
   });
 
   it("gives the summary and the messages the full width of the dialog", async () => {

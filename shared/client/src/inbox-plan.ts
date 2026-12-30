@@ -179,6 +179,9 @@ export function cardDevice(
   return topic ? topicDevice(source, topic) : source.collector;
 }
 
+/** The permission mode of a topic that has none: the same as New task. */
+export const DEFAULT_TOPIC_PERMISSIONS = "skip";
+
 /** The problem of the session choices of a topic, or null: a folder needs an absolute path. */
 export function topicProblem(session: Pick<TopicSession, "folder">): string | null {
   return session.folder && !session.folder.startsWith("/")

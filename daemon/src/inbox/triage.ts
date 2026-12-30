@@ -4,6 +4,7 @@
 // agent-session-link). awd sends one short input line for each item to the running session; the
 // agent reads the messages with the Inbox MCP tools. It is a normal agent session, as a task has:
 // the AW plugin with its hooks, and the tools, the skills and the settings of the person.
+import { DEFAULT_TOPIC_PERMISSIONS } from "@aw/client/inbox-plan";
 import type { AgentRuntimeAdapter, PaneRef, SessionHost } from "@aw/plugin-api";
 import type { TopicSession } from "@aw/schema";
 import { mkdir, rm } from "node:fs/promises";
@@ -37,7 +38,7 @@ export function topicLaunch(session: TopicSession): TopicLaunch {
     agent: session.agent ?? "claude",
     host: session.host ?? "tmux",
     folder: session.folder ?? null,
-    permissionMode: session.permission_mode ?? "default",
+    permissionMode: session.permission_mode ?? DEFAULT_TOPIC_PERMISSIONS,
     agentOptions: session.agent_options ?? {},
   };
 }

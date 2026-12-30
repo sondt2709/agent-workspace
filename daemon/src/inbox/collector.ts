@@ -126,11 +126,20 @@ const sessionSchema = z.object({
   waiting_cause: z.string().nullable().default(null),
   /** A "Run now" that came while the agent worked: the next batch does not wait for the schedule. */
   run_waits: z.boolean().default(false),
+  /** The choices of the topic at the last step, as the person saved them. Null: not read yet. */
+  choices: z.string().nullable().default(null),
+  /** The time when the session opened with a notice, until its first turn event. */
+  opening_since: z.number().nullable().default(null),
 });
 export type SessionState = z.infer<typeof sessionSchema>;
 
 /** The cause of an Inbox session whose pane exited. */
 export const PANE_EXITED = "The agent process of the session exited";
+/** The first input of a session that opens with no item: a person Start, or new settings. */
+export const START_INPUT =
+  "[AW notice] The Inbox session is open. Wait for the next item. End your turn.";
+/** AW waits at most this time for the first turn event of a session that opened with a notice. */
+export const OPENING_MS = 60_000;
 /** The first input of a resumed Inbox session. */
 export const RESUME_INPUT =
   "[AW notice] The person resumed the Inbox session. Wait for the next item. End your turn.";
@@ -886,6 +895,10 @@ export class Collector {
     if (run) s.run_waits = true;
     // The agent works: send nothing (openspec inbox-topic-agent, design 6).
     if (s.working_since !== null) return;
+    if (s.opening_since !== null) {
+      if (s.last_event_at === null && now - s.opening_since < OPENING_MS) return;
+      s.opening_since = null;
+    }
     const limit = itemLimitMin(settings);
     const item = s.item;
     if (item) {
@@ -903,6 +916,13 @@ export class Collector {
       s.waiting_cause = `The agent did not end the ${item.kind === "batch" ? "batch" : "answer"} in ${limit} min. AW tries again at the next schedule.`;
       return;
     }
+    // A person changed the choices: the idle session takes them now. An update changes no choice.
+    const choices = savedChoices(session.topic.session);
+    if (s.choices !== null && s.choices !== choices) {
+      await this.#applyChoices(session, state);
+      s.waiting_until = null;
+    }
+    s.choices = choices;
     if (s.waiting_until !== null) return;
     const ask = this.#nextAsk(state, session.key);
     // The images of the ask: it waits until they are on this device (openspec image-attachments).
@@ -931,8 +951,14 @@ export class Collector {
     }
     const runNow = s.run_waits;
     s.run_waits = false;
-    if (s.pending.length === 0) return;
-    if (!runNow && !scheduleAllows(settings, now, s.last_batch_at)) return;
+    if (s.pending.length === 0 || (!runNow && !scheduleAllows(settings, now, s.last_batch_at))) {
+      // A started topic has an open session, also when nothing waits.
+      if (s.triage_pane === null) {
+        await this.#applyChoices(session, state);
+        await this.#openIdle(source, session, state, START_INPUT);
+      }
+      return;
+    }
     await this.#applyChoices(session, state);
     const messages = s.pending.slice(0, MAX_BATCH_MESSAGES);
     s.pending = s.pending.slice(messages.length);
@@ -1136,11 +1162,23 @@ export class Collector {
     s.stopped_cause = null;
     s.waiting_until = null;
     await this.#applyChoices(session, state);
+    await this.#openIdle(source, session, state, RESUME_INPUT);
+  }
+
+  /** Opens the session with a notice and no item. The next item waits for the end of that turn. */
+  async #openIdle(
+    source: SourceView,
+    session: PlannedSession,
+    state: CollectorState,
+    text: string,
+  ): Promise<void> {
+    const s = this.#session(state, session.key);
     const triage = this.#triageOf(session, s);
     await this.#save();
     try {
-      await triage.open(s.triage_started ? "resume" : "new", RESUME_INPUT);
+      await triage.open(s.triage_started ? "resume" : "new", text);
       this.#opened(session, s, triage);
+      s.opening_since = this.#o.clock.now();
     } catch (error) {
       await this.#stopped(
         source,
@@ -1212,6 +1250,7 @@ export class Collector {
       s.triage_pane = null;
       s.working_since = null;
       s.last_event_at = null;
+      s.opening_since = null;
       s.notice = null;
     }
     // The ask of a stopped session goes to another topic of the card (spec inbox-triage "Asks").
@@ -1235,6 +1274,13 @@ export class Collector {
     state.planned = false;
     await this.#save();
   }
+}
+
+/** The session choices of a topic as the person saved them, with no default. */
+function savedChoices(session: TopicSession): string {
+  const { agent, host, folder, permission_mode, agent_options } = session;
+  const options = Object.entries(agent_options ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify([agent, host, folder, permission_mode, options]);
 }
 
 /** A session that awd only stops (a pane of an earlier awd, or of a deleted topic). */

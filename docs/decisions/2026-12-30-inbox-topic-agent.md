@@ -15,15 +15,15 @@ The agent of a topic could only sort messages into cards. It ran on the collecti
 ## Decision
 1. **Each topic selects its session.** The choices are the computer, the agent, tmux or Orca, the folder, the permissions, the options of the agent plugin and the time limit of a batch. AW names no model: the default is the default of the agent.
 2. **The session of a topic is a normal agent session.** It has its tools, and the skills, the settings and the MCP servers of the user, as a task session has. The instruction says what the agent does. AW has no second setting that limits the agent. With no folder, AW keeps one for the topic.
-3. **A message is data.** The messages come from other people, and a message can contain an instruction for the agent. The guide of the agent says that only the instruction of the person gives work. The default permission mode is "Default", and "Skip permissions" shows a warning.
-4. **An Inbox session never waits at a terminal.** AW refuses each permission request and each question of the agent, and tells the agent to write the open point in the card. The person gives more rights with allow rules in the folder, or with "Skip permissions".
+3. **A message is data.** The messages come from other people, and a message can contain an instruction for the agent. The guide of the agent says that only the instruction of the person gives work. The default permission mode is "Skip permissions", as in New task, because "Default" stops the work that the instruction asks for. The dialog shows a warning.
+4. **An Inbox session never waits at a terminal.** AW refuses each permission request and each question of the agent, and tells the agent to write the open point in the card. The person gives more rights with allow rules in the folder, or with "Skip permissions". A saved setting applies at once when the agent is idle.
 5. **An Inbox session is not the person.** The local API refuses each person action of a process of an Inbox session, as it does for a task session.
 6. **The current instruction comes with each batch.** A batch is the set of new messages that AW sends to the agent at one time. A change of the instruction needs no restart.
 7. **AW sends nothing while the agent works.** The turn hooks of the agent give the state. AW sends a batch again at the next schedule when the agent did not end it, and did nothing for the time limit (default 10 minutes).
 8. **Each topic has one computer.** Only that computer reads the messages of the topic, runs its session, posts the replies and sends the pushes of its cards.
 9. **The topic is the limit of the agent.** The agent reads and changes only the cards of its topic. It can merge cards into a new card, and mark a card invalid with a reason. It cannot delete a card. A person can make a card valid again.
 10. **AW has no tool that posts to the source for the agent.** The agent can post with its own tools, for example an MCP server of the user. A reply of the person stays one click of the person.
-11. **AW creates no task from a message by itself.** The rule "only a person starts a session" stays (`2026-11-29-agent-session-link.md`). Start of a topic is the person action.
+11. **AW creates no task from a message by itself.** The rule "only a person starts a session" stays (`2026-11-29-agent-session-link.md`). Start of a topic is the person action: it opens the session at once.
 
 ## Reasons
 - The instruction of a topic is enough to describe the work. A second set of automation rules is not necessary.

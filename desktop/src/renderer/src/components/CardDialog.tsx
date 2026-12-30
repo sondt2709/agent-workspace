@@ -2,7 +2,7 @@
 // category, the urgency, the summary, the suggestion (a task for an action, an answer for a
 // question), the original messages, the asks of the person and the answers of the triage agent.
 // Keys: ↑ ↓ j k (previous, next), r (reply), t (ask), d (done), u (unread), Esc (close).
-import type { CardCategory } from "@aw/client/inbox";
+import { RUN_AGAIN_TEXT, type CardCategory } from "@aw/client/inbox";
 import Check from "@mui/icons-material/CheckOutlined";
 import Close from "@mui/icons-material/CloseOutlined";
 import ContentCopy from "@mui/icons-material/ContentCopyOutlined";
@@ -451,6 +451,10 @@ export function CardDialog(props: {
   const [replying, setReplying] = useState(false);
   const askRef = useRef<HTMLTextAreaElement | null>(null);
   const [projectMenu, setProjectMenu] = useState<HTMLElement | null>(null);
+  const runAgain = useInboxWrite(ws, (id: string) =>
+    call("askCard", { ws, card: id, text: RUN_AGAIN_TEXT }),
+  );
+  const asked = card?.chat.some((c) => c.kind === "ask" && c.answered === false) ?? false;
   // Each write names its card: a write never changes a card that the dialog shows later.
   const setState = useInboxWrite(
     ws,
@@ -721,7 +725,19 @@ export function CardDialog(props: {
             <Ask key={`ask-${card.card}`} ws={ws} card={card} inputRef={askRef} />
           </Stack>
           <Divider />
-          <Stack direction="row" spacing={1} sx={{ px: 3, py: 1.5, alignItems: "center" }}>
+          {/* A narrow dialog puts the last button on a second row: no label breaks in 2 lines. */}
+          <Stack
+            direction="row"
+            useFlexGap
+            spacing={1}
+            sx={{
+              px: 3,
+              py: 1.5,
+              alignItems: "center",
+              flexWrap: "wrap",
+              "& .MuiButton-root": { whiteSpace: "nowrap" },
+            }}
+          >
             <Button size="small" variant="outlined" startIcon={<Check />} onClick={toggleDone}>
               {card.done ? "Not done" : "Done"}
             </Button>
@@ -732,10 +748,20 @@ export function CardDialog(props: {
             >
               {card.read ? "Mark unread" : "Mark read"}
             </Button>
-            <Box sx={{ flex: 1 }} />
+            {!card.invalid && (
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={runAgain.isPending || asked}
+                onClick={() => runAgain.mutate(card.card)}
+              >
+                Run again
+              </Button>
+            )}
             {link?.startsWith("https://") && (
               <Button
                 size="small"
+                sx={{ ml: "auto" }}
                 startIcon={<OpenInNew />}
                 onClick={() => void call("openExternal", { url: link })}
               >
