@@ -74,6 +74,8 @@ export const ACTIVITY: Readonly<Record<string, ActivityPlace>> = {
   "inbox.card_updated": "session",
   "inbox.card_set": "session",
   "inbox.card_project": "session",
+  "inbox.card_invalid": "session",
+  "inbox.card_valid": "session",
   "inbox.ask": "session",
   "inbox.answer": "session",
   "inbox.reply_requested": "session",

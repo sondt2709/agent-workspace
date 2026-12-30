@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,6 @@ import com.agentworkspace.control.NO_PROJECT
 import com.agentworkspace.control.NewTaskDraft
 import com.agentworkspace.control.ProjectFilter
 import com.agentworkspace.control.SessionChoices
-import com.agentworkspace.control.StoppedTopicSession
 import com.agentworkspace.control.TopicSessions
 import com.agentworkspace.control.WorkspaceSnapshot
 import com.agentworkspace.shared.merge.ProjectView
@@ -110,12 +110,14 @@ fun InboxScreen(
     var unread by rememberSaveable { mutableStateOf(false) }
     var done by rememberSaveable { mutableStateOf(false) }
     var newest by rememberSaveable { mutableStateOf(false) }
+    var invalid by rememberSaveable { mutableStateOf(false) }
     var projects by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var topics by rememberSaveable { mutableStateOf(listOf<String>()) }
     val counts = InboxCards.counts(snapshot.cards)
     val rows =
         InboxCards.rows(
             snapshot.cards,
-            CardFilter(category, projects, unread, done, if (newest) "newest" else "urgency"),
+            CardFilter(category, projects, unread, done, if (newest) "newest" else "urgency", topics, invalid),
         )
     val source = snapshot.sources.firstOrNull()
     val sourceId = source?.let { (it["source"] as? JsonPrimitive)?.contentOrNull }
@@ -161,9 +163,16 @@ fun InboxScreen(
                     label = { Text("${CATEGORY_LABEL[key]} ${counts[key]}") },
                 )
             }
+            TopicChips(snapshot, topics) { topics = it }
             ProjectChips(snapshot, projects, allowNone = true) { projects = it }
-            FilterChip(unread, { unread = !unread }, label = { Text("Unread") })
+            val waiting = counts.getValue("unread")
+            FilterChip(
+                unread,
+                { unread = !unread },
+                label = { Text(if (waiting > 0) "Unread $waiting" else "Unread") },
+            )
             FilterChip(done, { done = !done }, label = { Text("Done") })
+            FilterChip(invalid, { invalid = !invalid }, label = { Text("Invalid") })
             FilterChip(false, { newest = !newest }, label = { Text(if (newest) "Newest ↓" else "Urgency ↓") })
         }
         LazyColumn(Modifier.fillMaxSize().focusGroup()) {
@@ -177,22 +186,6 @@ fun InboxScreen(
                 key = { it.card },
             ) { card -> CardRow(card, snapshot, card.card == openCard) { onOpen(card.card) } }
         }
-    }
-}
-
-/** A topic session that stopped: "Session stopped: <topic>: <cause>" and "Resume session". */
-@Composable
-private fun StoppedTopicRow(
-    session: StoppedTopicSession,
-    onResume: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(session.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = onResume) { Text("Resume session", maxLines = 1, softWrap = false) }
     }
 }
 
@@ -245,6 +238,7 @@ private fun CardRow(
     onOpen: () -> Unit,
 ) {
     val project = card.project?.let { slug -> snapshot.projects.firstOrNull { it.slug == slug }?.label ?: slug }
+    val topic = topicLabel(snapshot, card)
     Row(
         Modifier
             .fillMaxWidth()
@@ -270,9 +264,11 @@ private fun CardRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = if (card.read) FontWeight.Normal else FontWeight.Bold,
+                textDecoration = if (card.invalid == null) null else TextDecoration.LineThrough,
             )
             Text(
                 listOfNotNull(
+                    topic,
                     project,
                     card.conversationName,
                     card.urgency.takeIf { it == "high" }?.let { "high urgency" },
@@ -305,6 +301,9 @@ fun CardScreen(
     ) -> SessionChoices = { LastSessionChoices.of(LastSessionChoices.input(snapshot, it, emptyList())) },
     /** The images of "Ask the agent" (openspec image-attachments), or null. */
     images: ImageBox? = null,
+    /** "Mark valid" of an invalid card, and the card that replaces it (openspec inbox-topic-agent). */
+    onValid: () -> Unit = {},
+    onOpenCard: (String) -> Unit = {},
 ) {
     // Opening a card marks it read, once per card: a rotation or a resize does not mark it again
     // after "Mark unread".
@@ -354,7 +353,12 @@ fun CardScreen(
             }
         }
         Text(
-            "${card.urgency} urgency · ${card.conversationName} · ${clockTime(card.lastMessageAt)}",
+            listOfNotNull(
+                "${card.urgency} urgency",
+                topicLabel(snapshot, card),
+                card.conversationName,
+                clockTime(card.lastMessageAt),
+            ).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = muted(),
         )
@@ -365,6 +369,7 @@ fun CardScreen(
                 onClick = { onSet(!card.read, null, null) },
             ) { Text(if (card.read) "Mark unread" else "Mark read") }
         }
+        InvalidPart(card, onValid, onOpenCard)
         if (card.summary.isNotBlank()) Text(card.summary)
         when (card.category) {
             "action" -> TaskPart(card, snapshot, creating, loadChoices, onCreateTask, onOpenTask)

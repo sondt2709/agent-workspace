@@ -49,10 +49,11 @@ private val VALUES_34 = setOf("direct", "group", "channel")
 private val VALUES_35 = setOf("all", "tagged", "off")
 private val PATTERN_36 = Regex("^([01]\\d|2[0-3]):[0-5]\\d\\z")
 private val VALUES_37 = setOf("all", "tagged")
-private val VALUES_38 = setOf("resume")
-private val VALUES_39 = setOf("action", "question", "info")
-private val VALUES_40 = setOf("high", "normal", "low")
-private val VALUES_41 = setOf("sent", "failed")
+private val VALUES_38 = setOf("sort", "full")
+private val VALUES_39 = setOf("resume")
+private val VALUES_40 = setOf("action", "question", "info")
+private val VALUES_41 = setOf("high", "normal", "low")
+private val VALUES_42 = setOf("sent", "failed")
 
 /** The data of an event of a known type: AW event (one JSON Lines line). */
 sealed interface EventDataV1
@@ -1298,6 +1299,14 @@ data class SourceConfiguredV1(
             @SerialName("to") val to: String? = "20:00",
             @SerialName("instruction") val instruction: String = "",
             @SerialName("paused") val paused: Boolean = false,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("device") val device: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agent") val agent: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("access") val access: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("host") val host: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("folder") val folder: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("permission_mode") val permissionMode: String? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agent_options") val agentOptions: Map<String, JsonElement>? = null,
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("batch_limit_min") val batchLimitMin: Long? = null,
         ) {
             init {
                 AwChecks.atLeast(everyMin, 1L, "every_min")
@@ -1314,6 +1323,37 @@ data class SourceConfiguredV1(
                     AwChecks.pattern(to, PATTERN_36, "to")
                 }
                 AwChecks.maxLength(instruction, 8000, "instruction")
+                if (device != null) {
+                    AwChecks.pattern(device, PATTERN_1, "device")
+                    AwChecks.maxLength(device, 63, "device")
+                }
+                if (agent != null) {
+                    AwChecks.pattern(agent, PATTERN_26, "agent")
+                    AwChecks.maxLength(agent, 63, "agent")
+                }
+                if (access != null) {
+                    AwChecks.oneOf(access, VALUES_38, "access")
+                }
+                if (host != null) {
+                    AwChecks.oneOf(host, VALUES_8, "host")
+                }
+                if (folder != null) {
+                    AwChecks.pattern(folder, PATTERN_11, "folder")
+                    AwChecks.maxLength(folder, 4096, "folder")
+                }
+                if (permissionMode != null) {
+                    AwChecks.oneOf(permissionMode, VALUES_9, "permission_mode")
+                }
+                if (agentOptions != null) {
+                    agentOptions.forEach { (key, value) ->
+                        AwChecks.pattern(key, PATTERN_12, "agent_options" + "." + key)
+                        AwChecks.maxLength(key, 64, "agent_options" + "." + key)
+                    }
+                }
+                if (batchLimitMin != null) {
+                    AwChecks.atLeast(batchLimitMin, 1L, "batch_limit_min")
+                    AwChecks.atMost(batchLimitMin, 1440L, "batch_limit_min")
+                }
             }
         }
     }
@@ -1442,7 +1482,7 @@ data class InboxSessionRequestedV1(
         AwChecks.pattern(topic, PATTERN_1, "topic")
         AwChecks.maxLength(topic, 63, "topic")
         AwChecks.pattern(request, PATTERN_6, "request")
-        AwChecks.oneOf(action, VALUES_38, "action")
+        AwChecks.oneOf(action, VALUES_39, "action")
     }
 }
 
@@ -1461,6 +1501,7 @@ data class InboxCardAddedV1(
     @SerialName("task") val task: Task? = null,
     @SerialName("answer") val answer: Answer? = null,
     @SerialName("messages") val messages: List<MessagesItem>,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("topic") val topic: String? = null,
 ) : EventDataV1 {
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
@@ -1474,13 +1515,17 @@ data class InboxCardAddedV1(
             AwChecks.pattern(project, PATTERN_1, "project")
             AwChecks.maxLength(project, 63, "project")
         }
-        AwChecks.oneOf(category, VALUES_39, "category")
-        AwChecks.oneOf(urgency, VALUES_40, "urgency")
+        AwChecks.oneOf(category, VALUES_40, "category")
+        AwChecks.oneOf(urgency, VALUES_41, "urgency")
         AwChecks.minLength(title, 1, "title")
         AwChecks.maxLength(title, 500, "title")
         AwChecks.maxLength(summary, 4000, "summary")
         AwChecks.minItems(messages, 1, "messages")
         AwChecks.maxItems(messages, 200, "messages")
+        if (topic != null) {
+            AwChecks.pattern(topic, PATTERN_1, "topic")
+            AwChecks.maxLength(topic, 63, "topic")
+        }
     }
 
     @Serializable
@@ -1568,6 +1613,7 @@ data class InboxCardUpdatedV1(
     @SerialName("task") val task: Task? = null,
     @SerialName("answer") val answer: Answer? = null,
     @SerialName("messages") val messages: List<MessagesItem> = emptyList(),
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("topic") val topic: String? = null,
 ) : EventDataV1 {
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
@@ -1576,10 +1622,10 @@ data class InboxCardUpdatedV1(
             AwChecks.maxLength(project, 63, "project")
         }
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_39, "category")
+            AwChecks.oneOf(category, VALUES_40, "category")
         }
         if (urgency != null) {
-            AwChecks.oneOf(urgency, VALUES_40, "urgency")
+            AwChecks.oneOf(urgency, VALUES_41, "urgency")
         }
         if (title != null) {
             AwChecks.minLength(title, 1, "title")
@@ -1589,6 +1635,10 @@ data class InboxCardUpdatedV1(
             AwChecks.maxLength(summary, 4000, "summary")
         }
         AwChecks.maxItems(messages, 200, "messages")
+        if (topic != null) {
+            AwChecks.pattern(topic, PATTERN_1, "topic")
+            AwChecks.maxLength(topic, 63, "topic")
+        }
     }
 
     @Serializable
@@ -1649,6 +1699,33 @@ data class InboxCardUpdatedV1(
     }
 }
 
+/** The data of `inbox.card_invalid`. */
+@Serializable
+data class InboxCardInvalidV1(
+    @SerialName("card") val card: String,
+    @SerialName("reason") val reason: String,
+    @SerialName("replaced_by") val replacedBy: String? = null,
+) : EventDataV1 {
+    init {
+        AwChecks.pattern(card, PATTERN_6, "card")
+        AwChecks.minLength(reason, 1, "reason")
+        AwChecks.maxLength(reason, 500, "reason")
+        if (replacedBy != null) {
+            AwChecks.pattern(replacedBy, PATTERN_6, "replaced_by")
+        }
+    }
+}
+
+/** The data of `inbox.card_valid`. */
+@Serializable
+data class InboxCardValidV1(
+    @SerialName("card") val card: String,
+) : EventDataV1 {
+    init {
+        AwChecks.pattern(card, PATTERN_6, "card")
+    }
+}
+
 /** The data of `inbox.card_set`. */
 @Serializable
 data class InboxCardSetV1(
@@ -1660,7 +1737,7 @@ data class InboxCardSetV1(
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_39, "category")
+            AwChecks.oneOf(category, VALUES_40, "category")
         }
     }
 }
@@ -1760,7 +1837,7 @@ data class InboxReplyResultV1(
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
         AwChecks.pattern(reply, PATTERN_6, "reply")
-        AwChecks.oneOf(state, VALUES_41, "state")
+        AwChecks.oneOf(state, VALUES_42, "state")
         if (post != null) {
             AwChecks.minLength(post, 1, "post")
             AwChecks.maxLength(post, 200, "post")
@@ -1849,6 +1926,8 @@ object EventTypesV1 {
         "inbox.session_requested" to InboxSessionRequestedV1.serializer(),
         "inbox.card_added" to InboxCardAddedV1.serializer(),
         "inbox.card_updated" to InboxCardUpdatedV1.serializer(),
+        "inbox.card_invalid" to InboxCardInvalidV1.serializer(),
+        "inbox.card_valid" to InboxCardValidV1.serializer(),
         "inbox.card_set" to InboxCardSetV1.serializer(),
         "inbox.card_project" to InboxCardProjectV1.serializer(),
         "inbox.ask" to InboxAskV1.serializer(),

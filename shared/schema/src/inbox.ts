@@ -3,12 +3,16 @@
 // the cards, the answers and the reply results.
 import { z } from "zod";
 import {
+  absolutePath,
   attachments,
   deviceSlug,
   entryName,
   isoTime,
   linkRef,
+  permissionMode,
   projectSlug,
+  sessionHost,
+  sessionOptions,
   uuidv7,
 } from "./common.ts";
 
@@ -80,8 +84,17 @@ export const topicChannel = z.looseObject({
 });
 
 /**
- * The session of a topic: the schedule, the instruction and `paused` (true is "Stopped"). No
- * model: the agent plugin selects the model of an Inbox session (openspec inbox-topics, design 5).
+ * What the agent of a topic can use (openspec inbox-topic-agent): `sort` reads and writes cards
+ * only; `full` has its own tools, the user settings and the user MCP servers in `folder`.
+ */
+export const topicAccess = z.enum(["sort", "full"]);
+/** The time limit of a batch in minutes, when the topic has none. */
+export const BATCH_LIMIT_MIN = 10;
+
+/**
+ * The session of a topic: the schedule, the instruction, `paused` (true is "Stopped") and the
+ * choices of the session (openspec inbox-topic-agent). A choice that is missing has no default in
+ * the schema, so an older event keeps its form in each fold: `@aw/client/inbox-plan` has the rules.
  */
 export const topicSession = z.looseObject({
   every_min: z.int().min(1).max(1440).default(15),
@@ -92,6 +105,25 @@ export const topicSession = z.looseObject({
   to: clockTime.default("20:00"),
   instruction: z.string().max(8000).default(""),
   paused: z.boolean().default(false),
+  /** The computer of the session. Missing: the collecting device of the source. */
+  device: deviceSlug.optional(),
+  /** The agent plugin, for example `claude`. */
+  agent: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/)
+    .max(63)
+    .optional(),
+  access: topicAccess.optional(),
+  /** The session host. Only with the access `full`: a `sort` session runs in tmux. */
+  host: sessionHost.optional(),
+  /** The working folder on the device. Only with the access `full`, which needs one. */
+  folder: absolutePath.optional(),
+  /** Only with the access `full`. */
+  permission_mode: permissionMode.optional(),
+  /** The options of the agent plugin, for example `{model: "sonnet"}`. Missing: its defaults. */
+  agent_options: sessionOptions.shape.agent_options.unwrap().optional(),
+  /** The time limit of an item in minutes. */
+  batch_limit_min: z.int().min(1).max(1440).optional(),
 });
 
 /**
@@ -232,6 +264,8 @@ export const inboxEventData = {
     task: cardFields.task.default(null),
     answer: cardFields.answer.default(null),
     messages: z.array(cardMessage).min(1).max(MAX_CARD_MESSAGES),
+    /** The topic of the card (openspec inbox-topic-agent). Missing in an older event. */
+    topic: projectSlug.optional(),
   }),
   /** The triage session changes a card; `messages` are new messages of its thread. */
   "inbox.card_updated": z.looseObject({
@@ -244,7 +278,20 @@ export const inboxEventData = {
     task: cardFields.task.optional(),
     answer: cardFields.answer.optional(),
     messages: z.array(cardMessage).max(MAX_CARD_MESSAGES).default([]),
+    /** The topic of a card of an older version: the device that knows it writes it once. */
+    topic: projectSlug.optional(),
   }),
+  /**
+   * The agent of the topic marks a card invalid (openspec inbox-topic-agent). `replaced_by` is the
+   * card of the same topic that has the current facts: it gets the messages and the task links.
+   */
+  "inbox.card_invalid": z.looseObject({
+    card: uuidv7,
+    reason: z.string().min(1).max(500),
+    replaced_by: uuidv7.nullable().default(null),
+  }),
+  /** A person makes an invalid card valid again. */
+  "inbox.card_valid": z.looseObject({ card: uuidv7 }),
   /**
    * A person action on a card. Each field that is set wins over older values. A category of a
    * person also wins over each later change of the triage agent.
@@ -289,17 +336,23 @@ export const inboxEventData = {
 /** The `inbox` part of device health: the state of the collector of this device. */
 /** The state of the Inbox session of one topic on the collecting device. */
 export const healthInboxSession = z.looseObject({
+  /** The computer of the session. Only the source status has it, not health.yaml. */
+  device: deviceSlug.optional(),
   topic: projectSlug,
   /** `crashed`: the session stopped by itself and waits for a person Resume (agent-session-link). */
   state: z.enum(["running", "waiting", "paused", "stopped", "crashed"]),
   waiting: z.int().min(0).default(0),
   last_batch_at: isoTime.nullable().default(null),
-  /** The cause of a `crashed` session. */
+  /** The cause of a `crashed` or a `waiting` session. */
   cause: z.string().max(500).nullable().default(null),
   /** The newest resume request that the collector handled. */
   request: uuidv7.nullable().default(null),
   agent_ref: linkRef.nullable().default(null),
   host_ref: linkRef.nullable().default(null),
+  /** Why the session runs in another way than the topic asks, for example with no Orca. */
+  notice: z.string().max(500).nullable().optional(),
+  /** The start of the turn that runs now; null when the agent is idle. */
+  working_since: isoTime.nullable().optional(),
 });
 
 export const healthInbox = z.looseObject({
@@ -327,6 +380,7 @@ export type SourceTriage = z.infer<typeof sourceTriage>;
 export type TopicInbox = z.infer<typeof topicInbox>;
 export type TopicChannel = z.infer<typeof topicChannel>;
 export type TopicSession = z.infer<typeof topicSession>;
+export type TopicAccess = z.infer<typeof topicAccess>;
 export type TopicReadLevel = z.infer<typeof topicReadLevel>;
 export type ProjectInbox = z.infer<typeof projectInbox>;
 export type NoProjectInbox = z.infer<typeof noProjectInbox>;

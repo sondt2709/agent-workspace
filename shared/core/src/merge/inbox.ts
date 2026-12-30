@@ -1,6 +1,7 @@
 // The fold of the sources and the Inbox cards of the workspace log (openspec inbox-mattermost,
 // design 3). A person writes the configuration and the card actions; awd (not a person) writes the
-// cards, the answers and the reply results. The newest value of a field wins in merge order.
+// cards, the answers and the reply results. The newest value of a field wins in merge order. The
+// device of a topic writes the cards of that topic (openspec inbox-topic-agent, design 2).
 import type { AwEvent, EventOf } from "@aw/schema";
 import type { Decision } from "./task.ts";
 import { isHuman } from "./task.ts";
@@ -14,6 +15,8 @@ export const INBOX_EVENT_TYPES = new Set<string>([
   "inbox.card_updated",
   "inbox.card_set",
   "inbox.card_project",
+  "inbox.card_invalid",
+  "inbox.card_valid",
   "inbox.ask",
   "inbox.answer",
   "inbox.reply_requested",
@@ -45,6 +48,22 @@ function addMessages(card: CardView, messages: readonly Message[]): boolean {
   return added;
 }
 
+/**
+ * True when the device writes the cards of the topic: the device of the topic, else the collecting
+ * device. A card with no topic, or with a deleted topic, takes the collecting device and the device
+ * of each topic (openspec inbox-topic-agent, design 2).
+ */
+export function writesTopic(
+  source: Pick<SourceView, "collector" | "topics"> | undefined,
+  topic: string | null,
+  dev: string,
+): boolean {
+  if (!source) return false;
+  const own = topic === null ? undefined : source.topics?.find((t) => t.id === topic);
+  if (own) return (own.session.device ?? source.collector) === dev;
+  return source.collector === dev || (source.topics ?? []).some((t) => t.session.device === dev);
+}
+
 /** The accumulator of the inbox events. */
 export class InboxAccumulator {
   readonly #sources = new Map<string, SourceView>();
@@ -54,12 +73,9 @@ export class InboxAccumulator {
   readonly #personCategory = new Set<string>();
   readonly #personProject = new Set<string>();
 
-  /**
-   * True when the device collects the source at this point of the merge order: only the collecting
-   * device writes cards, answers and reply results (design 4).
-   */
-  #collects(source: string, dev: string): boolean {
-    return this.#sources.get(source)?.collector === dev;
+  /** True when the device writes the cards of the topic at this point of the merge order. */
+  #writes(source: string, topic: string | null, dev: string): boolean {
+    return writesTopic(this.#sources.get(source), topic, dev);
   }
 
   /** Applies one inbox event, in merge order. */
@@ -99,7 +115,8 @@ export class InboxAccumulator {
       }
       case "inbox.card_added": {
         if (human) return reject("not_agent");
-        if (!this.#collects(e.data.source, e.dev)) return reject("not_collector");
+        if (!this.#writes(e.data.source, e.data.topic ?? null, e.dev))
+          return reject("not_collector");
         if (this.#cards.has(e.data.card)) return reject("duplicate_card");
         const d = e.data;
         const card: CardView = {
@@ -123,6 +140,8 @@ export class InboxAccumulator {
           chat: [],
           replies: [],
           tasks: [],
+          topic: d.topic ?? null,
+          invalid: null,
         };
         addMessages(card, d.messages);
         this.#cards.set(d.card, card);
@@ -132,7 +151,7 @@ export class InboxAccumulator {
         if (human) return reject("not_agent");
         const card = this.#cards.get(e.data.card);
         if (!card) return reject("unknown_card");
-        if (!this.#collects(card.source, e.dev)) return reject("not_collector");
+        if (!this.#writes(card.source, card.topic, e.dev)) return reject("not_collector");
         const d = e.data;
         if (d.project !== undefined && !this.#personProject.has(card.card)) {
           card.project = d.project;
@@ -145,6 +164,7 @@ export class InboxAccumulator {
         if (d.summary !== undefined) card.summary = d.summary;
         if (d.task !== undefined) card.task = structuredClone(d.task);
         if (d.answer !== undefined) card.answer = structuredClone(d.answer);
+        if (d.topic !== undefined && card.topic === null) card.topic = d.topic;
         if (addMessages(card, d.messages)) {
           // A new message brings the card back (spec inbox-cards "Cards").
           card.read = false;
@@ -187,6 +207,35 @@ export class InboxAccumulator {
         card.updated_hlc = e.hlc;
         return ok;
       }
+      case "inbox.card_invalid": {
+        if (human) return reject("not_agent");
+        const card = this.#cards.get(e.data.card);
+        if (!card) return reject("unknown_card");
+        if (!this.#writes(card.source, card.topic, e.dev)) return reject("not_collector");
+        const by = e.data.replaced_by;
+        if (by !== null) {
+          const next = this.#cards.get(by);
+          if (!next || by === card.card) return reject("unknown_card");
+          if (next.source !== card.source || next.topic !== card.topic) {
+            return reject("other_topic");
+          }
+          // The original words and the task links stay with the current card (principle 8).
+          addMessages(next, card.messages);
+          for (const task of card.tasks) if (!next.tasks.includes(task)) next.tasks.push(task);
+          next.updated_hlc = e.hlc;
+        }
+        card.invalid = { ...ref, reason: e.data.reason, replaced_by: by };
+        card.updated_hlc = e.hlc;
+        return ok;
+      }
+      case "inbox.card_valid": {
+        if (!human) return reject("not_human");
+        const card = this.#cards.get(e.data.card);
+        if (!card) return reject("unknown_card");
+        card.invalid = null;
+        card.updated_hlc = e.hlc;
+        return ok;
+      }
       case "inbox.ask":
       case "inbox.answer":
       case "inbox.task_created": {
@@ -194,7 +243,7 @@ export class InboxAccumulator {
         if (human !== wantsHuman) return reject(wantsHuman ? "not_human" : "not_agent");
         const card = this.#cards.get(e.data.card);
         if (!card) return reject("unknown_card");
-        if (e.type === "inbox.answer" && !this.#collects(card.source, e.dev)) {
+        if (e.type === "inbox.answer" && !this.#writes(card.source, card.topic, e.dev)) {
           return reject("not_collector");
         }
         const item: CardChatItem =
@@ -249,7 +298,7 @@ export class InboxAccumulator {
         if (!reply) return reject("unknown_reply");
         const owner = this.#cards.get(e.data.card);
         if (!owner || !owner.replies.includes(reply)) return reject("unknown_reply");
-        if (!this.#collects(owner.source, e.dev)) return reject("not_collector");
+        if (!this.#writes(owner.source, owner.topic, e.dev)) return reject("not_collector");
         // A sent reply stays sent: a later failure of a retry does not undo it.
         if (reply.state === "sent") return reject("already_sent");
         reply.state = e.data.state;

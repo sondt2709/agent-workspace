@@ -1,12 +1,13 @@
 // The Inbox sessions of the collector (openspec inbox-mattermost, spec inbox-triage "Triage
 // session" and spec inbox-sources "Move to the remote device"): a move stops the session, and a
 // session that stops by itself waits for a person Resume (openspec agent-session-link).
+import { DEFAULT_BATCH_LIMIT_MIN } from "@aw/client/inbox-plan";
 import { FakeClock, type CardView, type SourceView } from "@aw/core";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../log.ts";
 import type { WorkspaceService } from "../service/workspace.ts";
 import {
@@ -14,15 +15,17 @@ import {
   cardMessages,
   cardSession,
   Collector,
-  ITEM_TIMEOUT_MS,
   PANE_EXITED,
   RESUME_INPUT,
   targetsOf,
+  type PlannedSession,
   type TriageItem,
 } from "./collector.ts";
 import { FakeSource } from "./testing.ts";
-import type { TriageSession } from "./triage.ts";
+import { launchKeys, topicLaunch, type TriageSession, type TurnSignal } from "./triage.ts";
 
+/** The time limit of an item of a topic with no own limit. */
+const ITEM_TIMEOUT_MS = DEFAULT_BATCH_LIMIT_MIN * 60_000;
 const ref = { event: "e1", dev: "macbook-pro", hlc: "2026-11-23T09:00:00.000Z#0000" };
 const SOURCE = {
   source: "mattermost",
@@ -60,9 +63,19 @@ class FakeTriage {
   started = false;
   stopped = 0;
   live = false;
+  notice: string | null = null;
+  /** The next answer of `turn`: what the hooks said. */
+  signal: TurnSignal | null = null;
   readonly id: string;
-  constructor(id: string) {
+  readonly keys: { identity: string; options: string };
+  constructor(id: string, session?: PlannedSession) {
     this.id = id;
+    this.keys = launchKeys(topicLaunch(session?.topic.session ?? SESSION));
+  }
+  turn() {
+    const signal = this.signal;
+    this.signal = null;
+    return Promise.resolve(signal);
   }
   adopt() {}
   get pane() {
@@ -285,6 +298,8 @@ describe("Collector triage session", () => {
     source.postCalls = 0;
     const card = {
       card: "c1",
+      topic: null,
+      invalid: null,
       source: "mattermost",
       conversation: { id: "dm-lan", name: "@lan.pham", kind: "direct" },
       thread: "m1",
@@ -330,6 +345,8 @@ describe("Collector asks", () => {
     view.cards = [
       {
         card: "c1",
+        topic: null,
+        invalid: null,
         source: "mattermost",
         conversation: { id: "dm-lan", name: "@lan.pham", kind: "direct" },
         title: "Partner limit",
@@ -360,6 +377,8 @@ describe("Collector asks with images (openspec image-attachments)", () => {
   function cardWithImage() {
     return {
       card: "c1",
+      topic: null,
+      invalid: null,
       source: "mattermost",
       conversation: { id: "dm-lan", name: "@lan.pham", kind: "direct" },
       title: "Partner limit",
@@ -453,7 +472,7 @@ const topic = (
 });
 
 /** A collector with topics; each session records its key and its inputs. */
-function routing(plan: { topics: unknown[] }) {
+function routing(plan: { topics: unknown[] }, device = "macbook-pro") {
   const clock = new FakeClock("2026-11-23T10:00:00.000Z");
   const source = new FakeSource();
   source.conversationList.push({
@@ -465,7 +484,20 @@ function routing(plan: { topics: unknown[] }) {
   const at = (minutes: number) => new Date(clock.now() - minutes * 60_000).toISOString();
   const sessions: (FakeTriage & { key: string })[] = [];
   const view = { sources: [{ ...SOURCE, ...plan }], cards: [] as unknown[] };
-  const service = { device: { slug: "macbook-pro" }, view, clock } as unknown as WorkspaceService;
+  const written: { type: string; data: Record<string, unknown> }[] = [];
+  const service = {
+    device: { slug: device },
+    view,
+    clock,
+    write: async (fn: (files: unknown) => Promise<unknown>) =>
+      fn({
+        writeEvent: (_p: string, type: string, data: Record<string, unknown>) => {
+          written.push({ type, data });
+          return Promise.resolve({ id: "e1" });
+        },
+      }),
+  } as unknown as WorkspaceService;
+  const pushed: string[] = [];
   const collector = new Collector({
     service,
     clock,
@@ -473,9 +505,13 @@ function routing(plan: { topics: unknown[] }) {
     stateDir: dir,
     openSource: () => Promise.resolve(source),
     triage: (id, session) => {
-      const triage = Object.assign(new FakeTriage(id), { key: session.key });
+      const triage = Object.assign(new FakeTriage(id, session), { key: session.key });
       sessions.push(triage);
       return triage as unknown as TriageSession;
+    },
+    pushHigh: (card) => {
+      pushed.push(card.card);
+      return Promise.resolve();
     },
   });
   /** The waiting and sent message ids of each session. */
@@ -487,7 +523,7 @@ function routing(plan: { topics: unknown[] }) {
     }
     return out;
   };
-  return { clock, source, at, sessions, view, collector, routed };
+  return { clock, source, at, sessions, view, collector, routed, written, pushed };
 }
 
 describe("Collector routing", () => {
@@ -553,6 +589,8 @@ describe("Collector routing", () => {
         request: null,
         agent_ref: null,
         host_ref: null,
+        notice: null,
+        working_since: null,
       },
     ]);
   });
@@ -654,6 +692,8 @@ describe("batchThreads and cardSession", () => {
     };
     const card = {
       card: "c-web",
+      topic: null,
+      invalid: null,
       source: "mattermost",
       conversation: { id: "ch-api", name: "~api-team", kind: "channel" },
       thread: "m1",
@@ -679,5 +719,247 @@ describe("batchThreads and cardSession", () => {
     expect(cardSession(card, { "c-web": "billing" }, plan)).toBe("billing");
     // A deleted topic: the card goes to a topic of today.
     expect(cardSession(card, { "c-web": "gone" }, plan)).toBe("api-platform");
+    // The topic in the card wins (openspec inbox-topic-agent, design 10).
+    expect(cardSession({ ...card, topic: "billing" }, { "c-web": "gone" }, plan)).toBe("billing");
+  });
+});
+
+// Openspec inbox-topic-agent: each topic has a device, a time limit and session choices.
+describe("Collector topics with session choices", () => {
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "aw-collector-"));
+  });
+
+  const reviews = (session: Record<string, unknown>, paused = false) => {
+    const t = topic("reviews", [channel("ch-billing", "~billing", "all")], { paused });
+    return { ...t, session: { ...t.session, ...session } };
+  };
+  const FULL = { access: "full", folder: "/work/reviews" };
+  const message = (at: string, id = "b1") => ({
+    id,
+    conversation: "ch-billing",
+    text: "Please review 41",
+    at,
+  });
+  const cardOf = (fields: Record<string, unknown>) => ({
+    card: "c1",
+    source: "mattermost",
+    conversation: { id: "ch-billing", name: "~billing", kind: "channel" },
+    thread: "b0",
+    project: null,
+    title: "Review 41",
+    category: "action",
+    urgency: "normal",
+    summary: "",
+    read: false,
+    done: false,
+    topic: "reviews",
+    invalid: null,
+    messages: [],
+    chat: [],
+    replies: [],
+    ...fields,
+  });
+  const minute = 60_000;
+
+  it("runs only the topics of this device, and posts and pushes only for their cards", async () => {
+    const plan = {
+      topics: [topic("direct", [], { direct: true }), reviews({ device: "ubuntu-01" })],
+    };
+    const reply = { reply: "r1", text: "Yes.", in_thread: true, state: "requested" };
+    const run = async (device: string) => {
+      const t = routing(plan, device);
+      t.source.add({ id: "d1", conversation: "dm-lan", text: "Call me", at: t.at(4) });
+      t.source.add(message(t.at(3)));
+      await t.collector.tick();
+      const first = t.routed();
+      const high = { urgency: "high", replies: [reply] };
+      t.view.cards = [
+        cardOf({ card: "c1", ...high }),
+        cardOf({ card: "c2", topic: null, urgency: "high" }),
+        cardOf({ card: "c3", urgency: "high", invalid: { reason: "x", replaced_by: null } }),
+      ];
+      await t.collector.tick();
+      const topics = t.collector.health()!.sessions.map((s) => s.topic);
+      await rm(join(dir, "state.json"), { force: true });
+      return { routed: first, topics, posts: t.source.postCalls, pushed: t.pushed };
+    };
+    expect(await run("macbook-pro")).toEqual({
+      routed: { direct: ["d1"] },
+      topics: ["direct"],
+      posts: 0,
+      pushed: ["c2"],
+    });
+    expect(await run("ubuntu-01")).toEqual({
+      routed: { reviews: ["b1"] },
+      topics: ["reviews"],
+      posts: 1,
+      pushed: ["c1"],
+    });
+    // A computer with no topic of the source reads nothing.
+    const none = routing(plan, "mac-mini-lab");
+    await none.collector.tick();
+    expect(none.collector.health()).toBeNull();
+  });
+
+  it("stops the session of a topic that moves to another device, and routes no message again", async () => {
+    const other = topic("billing", [channel("ch-billing", "~billing", "all")], { paused: true });
+    const t = routing({ topics: [reviews({}), other] });
+    t.source.add(message(t.at(3)));
+    await t.collector.tick();
+    t.view.sources = [
+      { ...SOURCE, topics: [reviews({ device: "ubuntu-01" }), { ...other, session: SESSION }] },
+    ];
+    await t.collector.tick();
+    expect(t.sessions[0]!.stopped).toBe(1);
+    expect(Object.keys(t.collector.state!.sessions)).toEqual(["billing"]);
+    expect(t.routed()).toEqual({});
+  });
+
+  it("sends nothing while a turn runs, and counts the limit from the last hook event", async () => {
+    const t = routing({ topics: [reviews(FULL)] });
+    t.source.add(message(t.at(3)));
+    await t.collector.tick();
+    const session = t.sessions[0]!;
+    session.signal = { working: true };
+    await t.collector.tick();
+    expect(t.collector.health()!.sessions[0]!.working_since).not.toBeNull();
+    // 25 minutes of work: no second send, no "waiting".
+    for (let i = 0; i < 5; i++) {
+      t.clock.advance(5 * minute);
+      await t.collector.tick();
+    }
+    expect(session.sent).toEqual([]);
+    // The turn ends with no inbox_done: the limit starts now.
+    session.signal = { working: false };
+    await t.collector.tick();
+    expect(t.collector.health()!.sessions[0]!.working_since).toBeNull();
+    t.clock.advance(9 * minute);
+    await t.collector.tick();
+    expect(session.sent).toEqual([]);
+    t.clock.advance(minute);
+    await t.collector.tick();
+    expect(session.sent).toHaveLength(1);
+  });
+
+  it("sends the next item only after the turn ends, also after inbox_done", async () => {
+    const t = routing({ topics: [reviews({ ...FULL, every_min: 1 })] });
+    t.source.add(message(t.at(3)));
+    await t.collector.tick();
+    const session = t.sessions[0]!;
+    session.signal = { working: true };
+    await t.collector.tick();
+    await t.collector.done("reviews", t.collector.item("reviews")!.id);
+    t.source.add(message(t.at(0), "b2"));
+    t.clock.advance(2 * minute);
+    await t.collector.tick();
+    expect(session.sent).toEqual([]);
+    session.signal = { working: false };
+    await t.collector.tick();
+    expect(session.sent).toEqual([expect.stringMatching(/^\[AW triage batch /)]);
+  });
+
+  it("uses the time limit of the topic, and gives the cause after the second limit", async () => {
+    const t = routing({ topics: [reviews({ batch_limit_min: 30 })] });
+    t.source.add(message(t.at(3)));
+    await t.collector.tick();
+    t.clock.advance(29 * minute);
+    await t.collector.tick();
+    expect(t.sessions[0]!.sent).toEqual([]);
+    t.clock.advance(minute);
+    await t.collector.tick();
+    expect(t.sessions[0]!.sent).toHaveLength(1);
+    t.clock.advance(30 * minute);
+    await t.collector.tick();
+    expect(t.collector.health()!.sessions[0]).toMatchObject({
+      state: "waiting",
+      cause: "The agent did not end the batch in 30 min. AW tries again at the next schedule.",
+    });
+  });
+
+  it("applies changed choices at the next item: a new conversation, or the same one again", async () => {
+    const t = routing({ topics: [reviews({ every_min: 1 })] });
+    const next = async (session: Record<string, unknown>, id: string) => {
+      const key = t.collector.item("reviews");
+      if (key) await t.collector.done("reviews", key.id);
+      t.view.sources = [{ ...SOURCE, topics: [reviews({ every_min: 1, ...session })] }];
+      await t.collector.tick();
+      const before = t.sessions.length;
+      t.clock.advance(2 * minute);
+      t.source.add(message(t.at(0), id));
+      await t.collector.tick();
+      return { made: t.sessions.length - before, last: t.sessions.at(-1)! };
+    };
+    const first = await next({}, "b1");
+    expect(first.last.opened.map((o) => o.mode)).toEqual(["new"]);
+    // The same choices: the item goes to the open session.
+    const same = await next({}, "b2");
+    expect(same.made).toBe(0);
+    expect(same.last.sent).toHaveLength(1);
+    // Another model: the same conversation, opened again.
+    const model = await next({ agent_options: { model: "sonnet" } }, "b3");
+    expect(model.last.id).toBe(first.last.id);
+    expect(model.last.opened.map((o) => o.mode)).toEqual(["resume"]);
+    // Another access: a new conversation.
+    const full = await next({ ...FULL, agent_options: { model: "sonnet" } }, "b4");
+    expect(full.last.id).not.toBe(first.last.id);
+    expect(full.last.opened.map((o) => o.mode)).toEqual(["new"]);
+  });
+
+  it("does not restart a session of an earlier version, which has no stored choices", async () => {
+    const pane = { host: "tmux", window: "@1", pane: "%1", pid: 1, pgid: 1 };
+    const old = { triage_session: "s-old", triage_started: true, triage_pane: pane };
+    await writeFile(
+      join(dir, "state.json"),
+      JSON.stringify({ source: "mattermost", planned: true, sessions: { reviews: old } }),
+    );
+    const t = routing({ topics: [reviews({})] });
+    vi.spyOn(FakeTriage.prototype, "alive").mockResolvedValue(true);
+    const pane2 = vi.spyOn(FakeTriage.prototype, "pane", "get").mockReturnValue(pane);
+    const send = vi.spyOn(FakeTriage.prototype, "send").mockResolvedValue();
+    await t.collector.tick();
+    // The first step takes the choices of the topic, so a later change is seen.
+    expect(t.collector.state!.sessions.reviews!.identity).not.toBeNull();
+    t.source.add(message(t.at(0)));
+    t.clock.advance(minute);
+    await t.collector.tick();
+    expect(t.sessions.map((s) => [s.id, s.opened.length, s.stopped])).toEqual([["s-old", 0, 0]]);
+    expect(send).toHaveBeenCalledTimes(1);
+    pane2.mockRestore();
+    vi.restoreAllMocks();
+  });
+
+  it("writes the topic of an older card of its own topic once", async () => {
+    await writeFile(
+      join(dir, "state.json"),
+      JSON.stringify({ source: "mattermost", card_sessions: { c1: "reviews", c2: "gone" } }),
+    );
+    const t = routing({ topics: [reviews({})] });
+    t.view.cards = [cardOf({ topic: null }), cardOf({ card: "c2", topic: null })];
+    await t.collector.tick();
+    await t.collector.tick();
+    expect(t.written).toEqual([
+      { type: "inbox.card_updated", data: { card: "c1", topic: "reviews", messages: [] } },
+    ]);
+  });
+
+  it("gives a thread the card that replaced its old card", () => {
+    const m = {
+      id: "b2",
+      conversation: "ch-billing",
+      conversation_name: "~billing",
+      conversation_kind: "channel" as const,
+      thread: "b0",
+      author: "minh",
+      at: "2026-11-23T09:00:00.000Z",
+      text: "Any news?",
+      url: null,
+      quote: null,
+    };
+    const old = cardOf({ invalid: { reason: "Merged", replaced_by: "c9" } });
+    const current = cardOf({ card: "c9", thread: "b7", messages: [{ id: "b0" }] });
+    const cards = [old, current] as unknown as CardView[];
+    expect(batchThreads([m], cards, "mattermost")[0]!.card?.card).toBe("c9");
+    expect(batchThreads([m], cards.slice(0, 1), "mattermost")[0]!.card).toBeNull();
   });
 });

@@ -307,12 +307,6 @@ export function sessionSettings(input: SessionSettingsInput): string {
 }
 
 /**
- * The model of a session of untrusted input (an Inbox session) when AW gives none: a small, fast
- * model. The plugin selects it, so the app names no model (openspec inbox-topics, design 5).
- */
-export const UNTRUSTED_MODEL = "haiku";
-
-/**
  * The description of Claude Code (openspec agent-plugin-description): the options of
  * `session_options.agent_options` and the keys of `session.started.agent_ref`.
  */
@@ -396,8 +390,7 @@ function untrustedArgs(
     "project",
     "--permission-mode",
     "dontAsk",
-    "--model",
-    modelOf(input) ?? UNTRUSTED_MODEL,
+    ...(modelOf(input) ? ["--model", modelOf(input)!] : []),
     "--strict-mcp-config",
     "--mcp-config",
     untrusted.mcpConfigFile,

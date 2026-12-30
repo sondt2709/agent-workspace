@@ -1,0 +1,4 @@
+{
+  "description": "The device of a topic and the invalid cards (openspec inbox-topic-agent). MacBook Pro collects the source; the topic billing has no device, and the topic reviews has the device ubuntu-01. Only the device of the topic writes its cards (not_collector). A card of a deleted topic and a card with no topic take the collecting device and the device of each topic, not another computer. A card with no topic gets its topic once: a second topic changes nothing. The agent marks a card invalid; a person does not (not_agent), and an agent makes no card valid (not_human). The replacing card gets the messages and the task links of the old card, and it must have the same topic (other_topic) and be another card (unknown_card). A person makes a card valid again.",
+  "now": "2026-12-30T12:00:00.000Z"
+}

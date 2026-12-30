@@ -82,6 +82,7 @@
           "name": "@lan.pham"
         },
         "done": false,
+        "invalid": null,
         "last_message_at": "2026-11-27T10:59:00.000Z",
         "messages": [
           {
@@ -135,6 +136,7 @@
         "tasks": [],
         "thread": "p1",
         "title": "Can partner keys get a higher rate limit?",
+        "topic": null,
         "updated_hlc": "2026-11-27T11:00:00.000Z#0000",
         "urgency": "normal"
       },
@@ -154,6 +156,7 @@
           "name": "~billing"
         },
         "done": false,
+        "invalid": null,
         "last_message_at": "2026-11-27T10:06:10.000Z",
         "messages": [
           {
@@ -178,6 +181,7 @@
         "tasks": [],
         "thread": null,
         "title": "Two approvals for each PR",
+        "topic": null,
         "updated_hlc": "2026-11-27T11:00:20.000Z#0000",
         "urgency": "high"
       },
@@ -207,6 +211,7 @@
           "name": "~billing"
         },
         "done": false,
+        "invalid": null,
         "last_message_at": "2026-11-27T10:05:30.000Z",
         "messages": [
           {
@@ -231,6 +236,7 @@
         "tasks": ["01a20400-0000-7000-8000-000000000953"],
         "thread": "p5",
         "title": "Invoice CSV export fails with error 500",
+        "topic": null,
         "updated_hlc": "2026-11-27T11:00:10.000Z#0000",
         "urgency": "normal"
       }

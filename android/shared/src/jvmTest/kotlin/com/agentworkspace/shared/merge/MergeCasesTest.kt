@@ -37,6 +37,7 @@ class MergeCasesTest {
                 "far-future-hlc",
                 "gate-answered-twice",
                 "inbox-cards",
+                "inbox-topics",
                 "project-removed",
                 "session-link",
                 "session-options",

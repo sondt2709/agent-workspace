@@ -3,6 +3,7 @@ package com.agentworkspace.control
 import com.agentworkspace.shared.merge.SessionOptions
 import com.agentworkspace.shared.merge.SessionView
 import com.agentworkspace.shared.merge.TaskView
+import com.agentworkspace.shared.merge.topicDevice
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -218,32 +219,48 @@ object TopicSessions {
     fun sourceId(source: JsonObject): String? = (source["source"] as? JsonPrimitive)?.contentOrNull
 
     /**
-     * The crashed topic sessions of [source], from `health.yaml` `inbox.sessions[]` of the collecting
-     * device, in the order of the health.
+     * The crashed topic sessions of [source], from `health.yaml` `inbox.sessions[]` of the device of
+     * each topic (openspec inbox-topic-agent), in the order of the health.
      */
     fun stopped(
         source: JsonObject,
         snapshot: WorkspaceSnapshot,
     ): List<StoppedTopicSession> {
         val id = sourceId(source) ?: return emptyList()
-        val device = (source["collector"] as? JsonPrimitive)?.contentOrNull ?: return emptyList()
-        val inbox = snapshot.health[device]?.get("inbox") as? JsonObject ?: return emptyList()
-        if ((inbox["source"] as? JsonPrimitive)?.contentOrNull != id) return emptyList()
-        val sessions = inbox["sessions"] as? JsonArray ?: return emptyList()
-        val names =
+        val collector = source.text("collector")
+        val topics =
             (source["topics"] as? JsonArray)
                 .orEmpty()
                 .mapNotNull { it as? JsonObject }
-                .mapNotNull { t ->
-                    val topic = t.text("id") ?: return@mapNotNull null
-                    topic to (t.text("name") ?: topic)
-                }.toMap()
-        return sessions.mapNotNull { item ->
-            val session = item as? JsonObject ?: return@mapNotNull null
-            val topic = session.text("topic") ?: return@mapNotNull null
-            if (session.text("state") != CRASHED) return@mapNotNull null
-            StoppedTopicSession(id, topic, names[topic] ?: topic, session.text("cause") ?: "the agent exited")
+                .mapNotNull { t -> t.text("id")?.let { it to t } }
+                .toMap()
+        val devices = (listOf(collector) + topics.values.map { topicDevice(source, it) }).filterNotNull().distinct()
+        return devices.flatMap { device ->
+            sessionsOf(id, device, snapshot).mapNotNull { session ->
+                val topic = session.text("topic") ?: return@mapNotNull null
+                val own = topics[topic]
+                // An old health of another device does not count: a topic can move.
+                val runsHere = (if (own == null) collector else topicDevice(source, own)) == device
+                if (!runsHere || session.text("state") != CRASHED) return@mapNotNull null
+                StoppedTopicSession(
+                    id,
+                    topic,
+                    own?.text("name") ?: topic,
+                    session.text("cause") ?: "the agent exited",
+                )
+            }
         }
+    }
+
+    /** The items of `inbox.sessions[]` in the health of a device, when it is for this source. */
+    private fun sessionsOf(
+        source: String,
+        device: String,
+        snapshot: WorkspaceSnapshot,
+    ): List<JsonObject> {
+        val inbox = snapshot.health[device]?.get("inbox") as? JsonObject
+        if (inbox?.text("source") != source) return emptyList()
+        return (inbox["sessions"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
     }
 
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull

@@ -5,7 +5,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
-import { installBridge, PROJECT, renderApp } from "../testing.tsx";
+import { installBridge, PROJECT, renderApp, sessionHosts } from "../testing.tsx";
 import { everyText, parseEvery, SourcesPage, suggested } from "./Sources.tsx";
 
 afterEach(cleanup);
@@ -76,6 +76,19 @@ const PLAN = {
   ],
 };
 
+const device = (slug: string, name: string, role: string) => ({
+  slug,
+  name,
+  role,
+  state: "valid",
+  this_device: slug === "macbook-pro",
+});
+const DEVICES = [
+  device("macbook-pro", "MacBook Pro", "local"),
+  device("ubuntu-01", "Ubuntu", "remote"),
+  device("pixel-9", "Pixel 9", "mobile"),
+];
+
 interface Topic {
   id: string;
   name: string;
@@ -93,7 +106,7 @@ interface Body {
 /** A bridge with a stored source that each save changes, and the bodies of the saves. */
 function stored(
   start: Record<string, unknown> = PLAN,
-  sessions: { topic: string; state: string; cause: string | null }[] = [],
+  sessions: { topic: string; state: string; cause: string | null; [key: string]: unknown }[] = [],
   extra: Record<string, unknown> = {},
 ) {
   let value = { ...SOURCE, ...structuredClone(start) };
@@ -116,7 +129,8 @@ function stored(
     }),
     sourceConversations: () => CONVERSATIONS,
     credentials: () => [{ name: "mattermost-alex", added: null, imported_on: [] }],
-    devices: () => [],
+    devices: () => DEVICES,
+    sessionHosts: () => sessionHosts(),
     projects: () => [PROJECT, WEB],
     setSource: async (args: { body: Body }) => {
       // A slow save: a second change can come before the first one is back.
@@ -316,6 +330,126 @@ describe("Sources page", () => {
     );
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]!.topics.map((t) => t.id)).toEqual(["billing", "direct"]);
+  });
+
+  // Openspec inbox-topic-agent: the computer, the agent and its access.
+  const settings = async (name: string) => {
+    await userEvent.click(
+      within(await block(name)).getByRole("button", { name: `Settings of ${name}` }),
+    );
+    return screen.findByRole("dialog", { name: `Topic · ${name}` });
+  };
+  const choose = async (dialog: HTMLElement, label: string, option: string) => {
+    await userEvent.click(within(dialog).getByRole("combobox", { name: label }));
+    await userEvent.click(await screen.findByRole("option", { name: option }));
+  };
+  const save = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Save" });
+
+  it("saves a topic on another computer with Full access, and shows both in the block", async () => {
+    const bodies = stored();
+    const dialog = await settings("API platform");
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Runs on" }));
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "Collecting device · Ubuntu",
+      "MacBook Pro",
+      "Ubuntu",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: "MacBook Pro" }));
+    expect(within(dialog).queryByRole("textbox", { name: "Folder" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Full access" }));
+    expect(within(dialog).getByText(/Other people write these messages/)).toBeTruthy();
+    // Full access needs an absolute folder.
+    expect(save(dialog).hasAttribute("disabled")).toBe(true);
+    const folder = within(dialog).getByRole("textbox", { name: "Folder" });
+    await userEvent.type(folder, "reviews");
+    expect(save(dialog).hasAttribute("disabled")).toBe(true);
+    await userEvent.clear(folder);
+    await userEvent.type(folder, "/work/reviews");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Orca" }));
+    await choose(dialog, "Permissions", "Skip permissions");
+    await choose(dialog, "Model", "sonnet");
+    const limit = within(dialog).getByRole("textbox", { name: "Time limit of a batch" });
+    expect((limit as HTMLInputElement).value).toBe("10m");
+    await userEvent.clear(limit);
+    await userEvent.type(limit, "45m");
+    await userEvent.click(save(dialog));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "api-platform").session).toEqual({
+      ...SESSION,
+      paused: true,
+      device: "macbook-pro",
+      access: "full",
+      folder: "/work/reviews",
+      host: "orca",
+      permission_mode: "skip",
+      agent_options: { model: "sonnet" },
+      batch_limit_min: 45,
+    });
+    const api = await block("API platform");
+    expect(await within(api).findByText(/every 15m · macbook-pro/)).toBeTruthy();
+    expect(within(api).getByText("Full access")).toBeTruthy();
+  });
+
+  it("writes no choice that nobody made, and drops the choices of Full access with Sort only", async () => {
+    const bodies = stored({
+      topics: [
+        topic("billing", "Billing", {
+          direct: true,
+          session: {
+            ...SESSION,
+            access: "full",
+            folder: "/work/reviews",
+            host: "orca",
+            batch_limit_min: 45,
+          },
+        }),
+        topic("direct", "Direct messages", { direct: true }),
+      ],
+    });
+    let dialog = await settings("Direct messages");
+    expect(within(dialog).getByRole("combobox", { name: "Model" }).textContent).toBe("Default");
+    await userEvent.click(save(dialog));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(byId(bodies[0]!, "direct").session).toEqual(SESSION);
+    dialog = await settings("Billing");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Sort only" }));
+    // The default limit is not stored, also when the person types it.
+    const limit = within(dialog).getByRole("textbox", { name: "Time limit of a batch" });
+    await userEvent.clear(limit);
+    await userEvent.type(limit, "10m");
+    await userEvent.click(save(dialog));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(byId(bodies[1]!, "billing").session).toEqual(SESSION);
+  });
+
+  it("warns when messages wait on the old computer", async () => {
+    stored(PLAN, [{ topic: "billing", state: "running", cause: null, waiting: 3 }]);
+    await within(await block("Billing")).findByText("Running");
+    await screen.findByText(/2 messages wait/);
+    const dialog = await settings("Billing");
+    expect(within(dialog).queryByText(/messages wait on/)).toBeNull();
+    await choose(dialog, "Runs on", "MacBook Pro");
+    expect(within(dialog).getByText(/3 messages wait on Ubuntu/)).toBeTruthy();
+    // The same computer by its name moves nothing.
+    await choose(dialog, "Runs on", "Ubuntu");
+    expect(within(dialog).queryByText(/messages wait on/)).toBeNull();
+  });
+
+  it("shows the running turn with its time, and why the session runs in another way", async () => {
+    const working_since = "2026-11-23T09:47:55.000Z";
+    const notice = "Orca is off on ubuntu-01, so the session runs in tmux";
+    stored(PLAN, [
+      { topic: "billing", state: "running", cause: null, working_since, notice },
+      { topic: "direct", state: "waiting", cause: "The agent did not end the batch in 10 min." },
+    ]);
+    const billing = await block("Billing");
+    expect(await within(billing).findByText("Working 12m")).toBeTruthy();
+    expect(within(billing).getByText(notice)).toBeTruthy();
+    expect(
+      within(await block("Direct messages")).getByText(
+        "The agent did not end the batch in 10 min.",
+      ),
+    ).toBeTruthy();
   });
 
   it("adds the channels that the search finds, with the header checkbox", async () => {

@@ -225,6 +225,34 @@ class AgentSessionActionsTest {
             }
         }
 
+    // Openspec inbox-topic-agent: each topic can run on a device of its own.
+    @Test
+    fun theStoppedTopicSessionsComeFromTheDeviceOfEachTopic() =
+        runTest {
+            TestWorkspace().use { ws ->
+                ws.appendRaw(
+                    "tasks/log/macbook-pro.jsonl",
+                    topicsSourceLine.replace(
+                        "\"name\":\"Release\",\"session\":{}",
+                        "\"name\":\"Release\",\"session\":{\"device\":\"macbook-pro\"}",
+                    ),
+                )
+                val crashed = "inbox:\n  source: mattermost\n  triage: stopped\n  sessions:\n"
+                ws.root
+                    .resolve("tasks/devices/ubuntu-01/health.yaml")
+                    .appendText(crashed + "    - topic: release\n      state: crashed\n      cause: old\n")
+                ws.root
+                    .resolve("tasks/devices/macbook-pro/health.yaml")
+                    .appendText(crashed + "    - topic: release\n      state: crashed\n      cause: new\n")
+                ws.refresh()
+                val snapshot = ws.model(backgroundScope).reload()
+                assertEquals(
+                    listOf("Session stopped: Release: new"),
+                    TopicSessions.stopped(snapshot.sources.single(), snapshot).map { it.text },
+                )
+            }
+        }
+
     @Test
     fun theFormUsesTheAgentsAndHostsOfTheSelectedDevice() =
         runTest {

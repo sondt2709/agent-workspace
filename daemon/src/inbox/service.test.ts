@@ -1,11 +1,20 @@
 // The person actions of the Inbox service that the review of PR #8 changed (openspec
 // inbox-mattermost): a project change is its own event, a card gives one task, and a second reply
 // waits until the first one is sent.
-import type { CardView } from "@aw/core";
+import type { CardView, SourceView } from "@aw/core";
+import type { HealthInbox, HealthInboxSession, TopicSession } from "@aw/schema";
 import { describe, expect, it, vi } from "vitest";
 import { ServiceError } from "../service/errors.ts";
 import type { WorkspaceService } from "../service/workspace.ts";
-import { createTaskFromCard, replyCard, requestTopicResume, setCardState } from "./service.ts";
+import {
+  configureSource,
+  createTaskFromCard,
+  listCards,
+  replyCard,
+  requestTopicResume,
+  setCardState,
+  triageHealth,
+} from "./service.ts";
 
 const CARD = "01a20400-0000-7000-8000-000000000901";
 
@@ -31,6 +40,8 @@ function card(over: Partial<CardView> = {}): CardView {
     chat: [],
     replies: [],
     tasks: [],
+    topic: null,
+    invalid: null,
     ...over,
   };
 }
@@ -169,5 +180,164 @@ describe("Inbox service: Resume session of a topic (openspec agent-session-link)
       code: "not_found",
     });
     expect(written).toEqual([]);
+  });
+});
+
+// Openspec inbox-topic-agent: topics on 2 computers, the invalid cards and the topic of a card.
+describe("Inbox service: topics on more than one computer", () => {
+  const SESSION: TopicSession = {
+    every_min: 15,
+    days: [1, 2, 3, 4, 5],
+    from: null,
+    to: null,
+    instruction: "",
+    paused: false,
+  };
+  const topic = (id: string, session: Partial<TopicSession> = {}) => ({
+    id,
+    name: id,
+    projects: [],
+    channels: [],
+    direct: true,
+    mentions: false,
+    session: { ...SESSION, ...session },
+  });
+  const source = (...topics: ReturnType<typeof topic>[]) =>
+    ({
+      source: "mattermost",
+      collector: "macbook-pro",
+      removed: false,
+      topics,
+    }) as unknown as SourceView;
+  const run = (id: string, over: Partial<HealthInboxSession> = {}): HealthInboxSession => ({
+    topic: id,
+    state: "running",
+    waiting: 0,
+    last_batch_at: null,
+    cause: null,
+    request: null,
+    agent_ref: null,
+    host_ref: null,
+    ...over,
+  });
+  const health = (
+    sessions: HealthInboxSession[],
+    over: Partial<HealthInbox> = {},
+  ): HealthInbox => ({
+    source: "mattermost",
+    last_read_at: "2026-11-27T09:00:00.000Z",
+    last_batch_at: null,
+    waiting: 0,
+    triage: "running",
+    error: null,
+    sessions,
+    ...over,
+  });
+  const withHealth = (byDevice: Record<string, HealthInbox>) =>
+    ({
+      device: { slug: "macbook-pro" },
+      lastValidDocument: (path: string) => {
+        const inbox = byDevice[path.split("/")[2]!];
+        return inbox && { kind: "health", value: { inbox } };
+      },
+    }) as unknown as WorkspaceService;
+
+  it("merges the sessions of each topic from the health of its device", () => {
+    const plan = source(topic("reviews", { device: "ubuntu-01" }), topic("billing"));
+    const service = withHealth({
+      "macbook-pro": health([
+        run("billing", { waiting: 2, last_batch_at: "2026-11-27T08:00:00.000Z" }),
+        // Reviews moved to ubuntu-01: the last health of the old device does not count.
+        run("reviews", { state: "crashed", waiting: 9 }),
+      ]),
+      "ubuntu-01": health(
+        [run("reviews", { waiting: 1, last_batch_at: "2026-11-27T08:30:00.000Z" })],
+        { last_read_at: null, error: "No credential" },
+      ),
+    });
+    const merged = triageHealth(service, plan)!;
+    expect(merged.sessions.map((s) => [s.topic, s.device, s.state, s.waiting])).toEqual([
+      ["reviews", "ubuntu-01", "running", 1],
+      ["billing", "macbook-pro", "running", 2],
+    ]);
+    expect(merged).toMatchObject({
+      waiting: 3,
+      last_read_at: "2026-11-27T09:00:00.000Z",
+      last_batch_at: "2026-11-27T08:30:00.000Z",
+      error: "ubuntu-01: No credential",
+    });
+  });
+
+  it("gives the health of the other computer when the collecting device has none", () => {
+    const service = withHealth({ "ubuntu-01": health([run("reviews")]) });
+    const plan = source(topic("reviews", { device: "ubuntu-01" }), topic("billing"));
+    expect(triageHealth(service, plan)!.sessions.map((s) => s.topic)).toEqual(["reviews"]);
+    expect(triageHealth(withHealth({}), plan)).toBeNull();
+  });
+
+  it("refuses a topic on a phone or on an unknown device, and Full access with no folder", async () => {
+    const { service, written } = fakeService({ cards: [] });
+    const saved = source(topic("old", { device: "removed-device" }));
+    Object.assign(service.view, {
+      sources: [saved],
+      devices: [
+        { slug: "macbook-pro", role: "local" },
+        { slug: "ubuntu-01", role: "remote" },
+        { slug: "pixel-9", role: "mobile" },
+      ],
+    });
+    const save = (...topics: ReturnType<typeof topic>[]) =>
+      configureSource(service, "mattermost", {
+        name: "Mattermost",
+        collector: "macbook-pro",
+        topics,
+      }).then(
+        () => "saved",
+        (e: unknown) => (e as ServiceError).message,
+      );
+    expect(await save(topic("a", { device: "pixel-9" }))).toMatch(/pixel-9 is a phone/);
+    expect(await save(topic("a", { device: "mac-mini-lab" }))).toMatch(/No device mac-mini-lab/);
+    expect(await save(topic("a", { access: "full" }))).toMatch(/absolute folder/);
+    expect(await save(topic("a", { access: "full", folder: "reviews" }))).toMatch(
+      /absolute folder/,
+    );
+    expect(written).toEqual([]);
+    const full = topic("a", { device: "ubuntu-01", access: "full", folder: "/work/reviews" });
+    // The saved topic keeps its removed device: the person can still change the other topics.
+    expect(await save(topic("old", { device: "removed-device" }), full)).toBe("saved");
+    expect(written).toHaveLength(1);
+  });
+
+  it("lists the invalid cards only for the state invalid, and the cards of one topic", () => {
+    const invalid = { reason: "Merged", replaced_by: null, event: "e", dev: "ubuntu-01", hlc: "h" };
+    const { service } = fakeService({
+      cards: [
+        card({ card: "a", topic: "billing" }),
+        card({ card: "b", topic: "billing", invalid }),
+        card({ card: "c", topic: "billing", done: true }),
+        card({ card: "d", topic: "reviews" }),
+        card({ card: "e" }),
+      ],
+    });
+    const ids = (filter: Parameters<typeof listCards>[1]) =>
+      listCards(service, filter)
+        .map((c) => c.card)
+        .join("");
+    expect(ids({})).toBe("ade");
+    expect(ids({ state: "all" })).toBe("acde");
+    expect(ids({ state: "done" })).toBe("c");
+    expect(ids({ state: "invalid" })).toBe("b");
+    expect(ids({ topic: "billing" })).toBe("a");
+    expect(ids({ topic: "none" })).toBe("e");
+  });
+
+  it("makes an invalid card valid with its own event, and writes nothing for a valid card", async () => {
+    const invalid = { reason: "Merged", replaced_by: null, event: "e", dev: "ubuntu-01", hlc: "h" };
+    const { service, written } = fakeService({ cards: [card({ invalid })] });
+    await setCardState(service, CARD, { valid: true });
+    expect(written).toEqual([{ type: "inbox.card_valid", data: { card: CARD } }]);
+    const already = fakeService({ cards: [card()] });
+    await setCardState(already.service, CARD, { valid: true });
+    expect(already.written).toEqual([]);
   });
 });

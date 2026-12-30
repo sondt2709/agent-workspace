@@ -220,6 +220,7 @@ data class HealthV1(
 
         @Serializable
         data class SessionsItem(
+            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("device") val device: String? = null,
             @SerialName("topic") val topic: String,
             @SerialName("state") val state: String,
             @SerialName("waiting") val waiting: Long = 0L,
@@ -228,8 +229,14 @@ data class HealthV1(
             @SerialName("request") val request: String? = null,
             @SerialName("agent_ref") val agentRef: Map<String, String>? = null,
             @SerialName("host_ref") val hostRef: Map<String, String>? = null,
+            @SerialName("notice") val notice: String? = null,
+            @SerialName("working_since") val workingSince: String? = null,
         ) {
             init {
+                if (device != null) {
+                    AwChecks.pattern(device, PATTERN_0, "device")
+                    AwChecks.maxLength(device, 63, "device")
+                }
                 AwChecks.pattern(topic, PATTERN_0, "topic")
                 AwChecks.maxLength(topic, 63, "topic")
                 AwChecks.oneOf(state, VALUES_8, "state")
@@ -259,6 +266,12 @@ data class HealthV1(
                         AwChecks.minLength(value, 1, "host_ref" + "." + key)
                         AwChecks.maxLength(value, 500, "host_ref" + "." + key)
                     }
+                }
+                if (notice != null) {
+                    AwChecks.maxLength(notice, 500, "notice")
+                }
+                if (workingSince != null) {
+                    AwChecks.pattern(workingSince, PATTERN_2, "working_since")
                 }
             }
         }

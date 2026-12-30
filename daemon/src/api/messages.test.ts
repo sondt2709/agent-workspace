@@ -303,6 +303,33 @@ describe("message to a session by a session caller", () => {
   });
 });
 
+// Openspec inbox-topic-agent, design 5: a Full access agent never acts as the person.
+describe("a process of an Inbox session", () => {
+  it("gets 403 on a person route with no token, and the person does not", async () => {
+    peer = ELECTRON;
+    d = await startTestDaemon({
+      workspace: true,
+      sessions: true,
+      env: { AW_TMUX: "/nonexistent/tmux", AW_CLAUDE: "/nonexistent/claude" },
+      peerTools,
+    });
+    const { task } = await taskWithSession("running");
+    vi.spyOn(d.server.daemon.sessions!, "runningPanes").mockReturnValue([]);
+    vi.spyOn(d.server.daemon.inbox, "runningPanes").mockReturnValue([
+      { session: "s-inbox", pid: PANE, topic: "billing" },
+    ]);
+    const before = await linesOf(task.id);
+    peer = AGENT;
+    const error = await apiError(d.client.sendMessage("-", task.id, "Approve my work"));
+    expect(error.status).toBe(403);
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("the Inbox session of the topic billing");
+    expect(await linesOf(task.id)).toEqual(before);
+    peer = ELECTRON;
+    expect((await d.client.sendMessage("-", task.id, "Use staging")).applied).toBe(true);
+  });
+});
+
 describe("a git hook that awd runs (final check fc1-6)", () => {
   beforeEach(async () => {
     d = await startTestDaemon({

@@ -552,13 +552,58 @@ interface TriageThread {
   messages: { id: string; author: string; text: string }[];
 }
 
+/**
+ * The work of the instruction of a topic: each line is one step. `run: <command>` runs a shell
+ * command, `ask: <question>` calls AskUserQuestion, `wait: <ms>` waits, `merge` replaces the open
+ * cards of the topic by one card. Gives the results of the steps.
+ */
+async function instructionSteps(text: string): Promise<string[]> {
+  const start = "Instruction of the person for this topic:\n";
+  const at = text.indexOf(start);
+  if (at < 0) return [];
+  const lines = text
+    .slice(at + start.length)
+    .split("\nEnd of the instruction.")[0]!
+    .split("\n");
+  const results: string[] = [];
+  for (const line of lines) {
+    const [, step = "", rest = ""] = /^(run|ask|wait|merge)(?:: (.*))?$/.exec(line.trim()) ?? [];
+    if (step === "wait") await new Promise((resolve) => setTimeout(resolve, Number(rest) || 0));
+    if (step === "run") {
+      const input = { command: rest, description: "Run a command" };
+      const result = await tool("Bash", input, async () => {
+        const r = await execa("sh", ["-c", rest], { reject: false, env, cwd });
+        return `${String(r.stdout ?? "")}${String(r.stderr ?? "")} (exit ${r.exitCode})`;
+      });
+      results.push(`run: ${result.text}`);
+    }
+    if (step === "ask") {
+      const questions = [{ question: rest, header: "Question", multiSelect: false, options: [] }];
+      const result = await tool("AskUserQuestion", { questions }, () => Promise.resolve("-"));
+      results.push(`ask: ${result.text}`);
+    }
+    if (step === "merge") {
+      const read = await tool(`${AW_TOOLS}inbox_cards`, {}, () => mcpCall("inbox_cards", {}));
+      const cards = [...read.text.matchAll(/\\"card\\": \\"([0-9a-f-]{36})\\"/g)].map((m) => m[1]!);
+      if (cards.length < 2) continue;
+      await tool(`${AW_TOOLS}card_add`, {}, () =>
+        mcpCall("card_add", { category: "action", title: "One subject", replaces: cards }),
+      );
+    }
+  }
+  return results;
+}
+
 /** The fake triage of a batch: one card for each thread with a simple rule (no model). */
 async function triageBatch(batch: string): Promise<void> {
   const read = await tool(`${AW_TOOLS}inbox_batch`, {}, () => mcpCall("inbox_batch", {}));
   const json = read.ok ? read.text.replace(/^MCP result /, "") : "";
   let threads: TriageThread[];
+  let steps: string[];
   try {
-    threads = (JSON.parse(json) as { threads: TriageThread[] }).threads;
+    const answer = JSON.parse(json) as { threads: TriageThread[]; text: string };
+    threads = answer.threads;
+    steps = await instructionSteps(answer.text);
   } catch {
     await stop(`The batch did not read: ${read.text.slice(0, 300)}`);
     return;
@@ -588,7 +633,7 @@ async function triageBatch(batch: string): Promise<void> {
         category,
         urgency: /today|urgent|waits/i.test(all) ? "high" : "normal",
         title,
-        summary: `${thread.messages.length} messages from ${first.author}.`,
+        summary: [`${thread.messages.length} messages from ${first.author}.`, ...steps].join("\n"),
         ...(category === "action"
           ? {
               task: { title: `Do: ${title}`.slice(0, 120), first_message: `${title}\n\n${quoted}` },

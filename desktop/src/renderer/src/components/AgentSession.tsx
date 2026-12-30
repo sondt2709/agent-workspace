@@ -69,7 +69,7 @@ import { WorksInRow } from "./SessionOptions.tsx";
 import { StopSessionDialog } from "./TaskActions.tsx";
 import { OpenTerminalButton } from "./TerminalView.tsx";
 
-const MODES: PermissionMode[] = ["default", "accept_edits", "skip"];
+export const MODES: PermissionMode[] = ["default", "accept_edits", "skip"];
 const WORK_IN: WorkIn[] = ["worktree", "checkout", "folder"];
 
 /**
@@ -129,7 +129,7 @@ export function SectionTitle({ children }: { children: ReactNode }) {
   );
 }
 
-function OptionField(props: {
+export function OptionField(props: {
   option: PluginOption;
   value: string | boolean | undefined;
   onChange: (value: string | boolean) => void;

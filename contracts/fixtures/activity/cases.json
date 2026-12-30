@@ -17,6 +17,8 @@
     "inbox.card_added": "session",
     "inbox.card_set": "session",
     "inbox.card_project": "session",
+    "inbox.card_invalid": "session",
+    "inbox.card_valid": "session",
     "inbox.card_updated": "session",
     "inbox.reply_requested": "session",
     "inbox.reply_result": "session",

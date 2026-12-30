@@ -1,7 +1,8 @@
 // The Inbox service (openspec inbox-mattermost): the person actions on the sources and the cards,
 // and the writes of the collecting awd. The local API, the `aw` CLI and the MCP tools of the triage
 // session call these functions; no transport has logic of its own.
-import { inboxPlan } from "@aw/client/inbox-plan";
+import { NO_PROJECT } from "@aw/client/inbox";
+import { inboxPlan, topicDevice, topicProblem, type InboxPlan } from "@aw/client/inbox-plan";
 import type { CardView, SourceView } from "@aw/core";
 import {
   MAX_CARD_MESSAGES,
@@ -9,7 +10,9 @@ import {
   type CardMessage,
   type EventData,
   type HealthInbox,
+  type HealthInboxSession,
   type SourceConfigured,
+  type TopicInbox,
 } from "@aw/schema";
 import { invalid, notFound, ServiceError } from "../service/errors.ts";
 import type { SessionOptionsInput, WorkspaceService } from "../service/workspace.ts";
@@ -51,9 +54,24 @@ export function getSource(service: WorkspaceService, id: string): SourceView {
   return source;
 }
 
-/** The source that this device collects, or null (design 4: one collecting device). */
-export function collectedHere(service: WorkspaceService): SourceView | null {
-  return listSources(service).find((s) => s.collector === service.device.slug) ?? null;
+/** The topics of a source that run on a device (openspec inbox-topic-agent, design 2). */
+export function topicsOn(source: SourceView, plan: InboxPlan, device: string): Set<string> {
+  return new Set(
+    plan.topics.filter((t) => topicDevice(source, t) === device).map((topic) => topic.id),
+  );
+}
+
+/**
+ * The source that this device reads, or null: it is the collecting device, or it is the device of
+ * one topic or more.
+ */
+export function readHere(service: WorkspaceService): SourceView | null {
+  const me = service.device.slug;
+  return (
+    listSources(service).find(
+      (s) => s.collector === me || topicsOn(s, inboxPlan(s), me).size > 0,
+    ) ?? null
+  );
 }
 
 export type SourceInput = Omit<EventData<"source.configured">, "source" | "kind"> & {
@@ -67,14 +85,24 @@ export async function configureSource(
   input: SourceInput,
 ): Promise<SourceView> {
   const view = service.view;
-  const collector = input.collector as string | null;
-  if (collector !== null) {
-    const device = view.devices.find((d) => d.slug === collector);
-    if (!device) throw invalid(`No device ${collector} in this workspace`);
+  const computer = (slug: string, use: string) => {
+    const device = view.devices.find((d) => d.slug === slug);
+    if (!device) throw invalid(`No device ${slug} in this workspace`);
     // The phone never reads a source (spec inbox-sources "One collecting device").
     if (device.role === "mobile") {
-      throw invalid(`${collector} is a phone. Select a computer as the collecting device.`);
+      throw invalid(`${slug} is a phone. Select a computer as the ${use}.`);
     }
+  };
+  const collector = input.collector as string | null;
+  if (collector !== null) computer(collector, "collecting device");
+  for (const topic of (input.topics ?? []) as TopicInbox[]) {
+    const device = topic.session.device;
+    // A saved topic of a device that a person removed: the other topics can still change.
+    const old = listSources(service).find((s) => s.source === id);
+    const same = old?.topics?.find((t) => t.id === topic.id)?.session.device === device;
+    if (device !== undefined && !same) computer(device, `device of ${topic.name}`);
+    const problem = topicProblem(topic.session);
+    if (problem !== null) throw invalid(problem);
   }
   const known = (project: string) => {
     if (!view.projects.some((p) => p.slug === project)) throw invalid(`No project ${project}`);
@@ -108,20 +136,68 @@ export async function requestRun(service: WorkspaceService, id?: string): Promis
   await writeEvent(service, "inbox.run_requested", { source: source.source }, person(service));
 }
 
+/** The `inbox` health of a device for a source, or null. */
+function deviceHealth(
+  service: WorkspaceService,
+  source: SourceView,
+  device: string,
+  local: HealthInbox | null,
+): HealthInbox | null {
+  if (device === service.device.slug && local?.source === source.source) return local;
+  const doc = service.lastValidDocument(`tasks/devices/${device}/health.yaml`);
+  const inbox = doc?.kind === "health" ? (doc.value as { inbox?: HealthInbox }).inbox : undefined;
+  return inbox?.source === source.source ? inbox : null;
+}
+
 /**
- * The `inbox` health of the collecting device of the source, or null. `local` is the live health
- * of the collector of this device: health.yaml changes at most once a minute.
+ * The state of a source: the health of the collecting device, with the session of each topic from
+ * the device of that topic (openspec inbox-topic-agent, design 14). `local` is the live health of
+ * this device: health.yaml changes at most once a minute.
  */
 export function triageHealth(
   service: WorkspaceService,
   source: SourceView,
   local: HealthInbox | null = null,
 ): HealthInbox | null {
-  if (source.collector === null) return null;
-  if (source.collector === service.device.slug && local?.source === source.source) return local;
-  const doc = service.lastValidDocument(`tasks/devices/${source.collector}/health.yaml`);
-  const inbox = doc?.kind === "health" ? (doc.value as { inbox?: HealthInbox }).inbox : undefined;
-  return inbox?.source === source.source ? inbox : null;
+  const plan = inboxPlan(source);
+  const devices = new Set([source.collector, ...plan.topics.map((t) => topicDevice(source, t))]);
+  const parts = [...devices].flatMap((device) => {
+    if (device === null) return [];
+    const health = deviceHealth(service, source, device, local);
+    return health ? [{ device, health }] : [];
+  });
+  if (parts.length === 0) return null;
+  const main = parts.find((p) => p.device === source.collector) ?? parts[0]!;
+  const order = new Map(plan.topics.map((t, i) => [t.id, i]));
+  const sessions: HealthInboxSession[] = parts
+    .flatMap(({ device, health }) => {
+      const own = topicsOn(source, plan, device);
+      // A topic that moved can still be in the last health of its old device.
+      return health.sessions.filter((s) => own.has(s.topic)).map((s) => ({ ...s, device }));
+    })
+    .sort((a, b) => order.get(a.topic)! - order.get(b.topic)!);
+  const batches = sessions.map((s) => s.last_batch_at).filter((t): t is string => t !== null);
+  const failed = parts.find((p) => p.health.error !== null);
+  return {
+    ...main.health,
+    last_batch_at: batches.sort().at(-1) ?? null,
+    waiting: sessions.reduce((n, s) => n + s.waiting, 0),
+    triage: overallState(sessions),
+    error:
+      failed === undefined
+        ? null
+        : failed === main
+          ? failed.health.error
+          : `${failed.device}: ${failed.health.error}`,
+    sessions,
+  };
+}
+
+/** The state of all sessions of a source in one word. */
+export function overallState(sessions: readonly HealthInboxSession[]): HealthInbox["triage"] {
+  if (sessions.some((s) => s.state === "running")) return "running";
+  if (sessions.some((s) => s.state === "waiting")) return "waiting";
+  return sessions.every((s) => s.state === "paused") ? "paused" : "stopped";
 }
 
 /**
@@ -150,15 +226,24 @@ export async function requestTopicResume(
 // ---- Cards: person actions ----------------------------------------------------------------
 
 export interface CardListFilter {
-  state?: "open" | "done" | "all";
+  /** Only `invalid` has the invalid cards. */
+  state?: "open" | "done" | "invalid" | "all";
   unread?: boolean;
+  /** The topic id; `none` for the cards with no topic. */
+  topic?: string;
 }
 
 export function listCards(service: WorkspaceService, filter: CardListFilter = {}): CardView[] {
   const state = filter.state ?? "open";
+  const matches = (c: CardView) => {
+    if (state === "invalid" || c.invalid !== null) return state === "invalid" && c.invalid !== null;
+    return state === "all" || c.done === (state === "done");
+  };
   return service.view.cards.filter(
     (c) =>
-      (state === "all" || (state === "done" ? c.done : !c.done)) && (!filter.unread || !c.read),
+      matches(c) &&
+      (!filter.unread || !c.read) &&
+      (filter.topic === undefined || (c.topic ?? NO_PROJECT) === filter.topic),
   );
 }
 
@@ -181,6 +266,8 @@ export interface CardStateInput {
   done?: boolean;
   category?: "action" | "question" | "info";
   project?: string | null;
+  /** Make an invalid card valid again. */
+  valid?: true;
 }
 
 export async function setCardState(
@@ -193,7 +280,7 @@ export async function setCardState(
   if (input.project && !service.view.projects.some((p) => p.slug === input.project)) {
     throw invalid(`No project ${input.project}`);
   }
-  const { project, ...set } = input;
+  const { project, valid, ...set } = input;
   const fields = Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined));
   if (Object.keys(fields).length > 0) {
     await writeEvent(service, "inbox.card_set", { card: card.card, ...fields }, person(service));
@@ -201,6 +288,9 @@ export async function setCardState(
   // The project is its own event: a read or a done never writes a project.
   if (project !== undefined) {
     await writeEvent(service, "inbox.card_project", { card: card.card, project }, person(service));
+  }
+  if (valid && card.invalid !== null) {
+    await writeEvent(service, "inbox.card_valid", { card: card.card }, person(service));
   }
   return showCard(service, card.card);
 }
@@ -352,6 +442,17 @@ export async function updateCard(
   for (const chunk of rest) {
     await writeEvent(service, "inbox.card_updated", { card, messages: chunk }, awd(service));
   }
+}
+
+/** Marks a card invalid; `replacedBy` is the card that has the current facts, or null. */
+export async function invalidateCard(
+  service: WorkspaceService,
+  card: string,
+  reason: string,
+  replacedBy: string | null = null,
+): Promise<void> {
+  const data = { card, reason, replaced_by: replacedBy };
+  await writeEvent(service, "inbox.card_invalid", data, awd(service));
 }
 
 export async function answerAsk(

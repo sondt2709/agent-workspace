@@ -90,10 +90,14 @@ class InboxCardsTest {
                     lastMessageAt = o.getValue("last_message_at").jsonPrimitive.content,
                     read = o.getValue("read").jsonPrimitive.boolean,
                     done = o.getValue("done").jsonPrimitive.boolean,
+                    topic = o["topic"]?.jsonPrimitive?.contentOrNull,
+                    invalid = if (o.getValue("invalid").jsonPrimitive.boolean) CardInvalid("x", null) else null,
                 )
             }
         val counts = f.getValue("counts").jsonObject.mapValues { it.value.jsonPrimitive.int }
         assertEquals(counts, InboxCards.counts(cards))
+        val unread = f.getValue("topic_unread").jsonObject.mapValues { it.value.jsonPrimitive.int }
+        assertEquals(unread, InboxCards.topicUnread(cards))
         for (case in f.getValue("rows").jsonArray.map { it.jsonObject }) {
             val c = case.getValue("filter").jsonObject
             val filter =
@@ -103,6 +107,8 @@ class InboxCardsTest {
                     unread = c.getValue("unread").jsonPrimitive.boolean,
                     done = c.getValue("done").jsonPrimitive.boolean,
                     sort = c.getValue("sort").jsonPrimitive.content,
+                    topics = strings(c["topics"]),
+                    invalid = c.getValue("invalid").jsonPrimitive.boolean,
                 )
             assertEquals(
                 strings(case["cards"]),

@@ -78,6 +78,14 @@ function gitHookRefusal(what: string): ServiceError {
   );
 }
 
+/** The refusal of a person route for a process of an Inbox session (openspec inbox-topic-agent). */
+function inboxRefusal(what: string, topic: string): ServiceError {
+  return new ServiceError(
+    "refused",
+    `${what} is an action of a person, and this caller is a process of the Inbox session of the topic ${topic}. Use the Inbox tools of the AW MCP server.`,
+  );
+}
+
 /**
  * The session of a process of a running session tree, or null. A process under a git command
  * that awd runs (a hook of the repository: a checkpoint or wake push, a worktree add) gives
@@ -91,7 +99,7 @@ async function sessionOfPeer(
   request: FastifyRequest,
   tools: PeerTools,
 ): Promise<string | null> {
-  const panes = daemon.sessions?.runningPanes() ?? [];
+  const panes = [...(daemon.sessions?.runningPanes() ?? []), ...daemon.inbox.runningPanes()];
   const gits = runningGitPids();
   if (panes.length === 0 && gits.length === 0) return null;
   const started = daemon.clock.now();
@@ -150,6 +158,10 @@ export function registerCallerRule(
       const session = await sessionOfPeer(daemon, request, tools);
       if (session === GIT_OF_AWD) {
         throw gitHookRefusal(`${request.method} ${request.routeOptions.url ?? request.url}`);
+      }
+      const topic = daemon.inbox.runningPanes().find((p) => p.session === session)?.topic;
+      if (topic !== undefined) {
+        throw inboxRefusal(`${request.method} ${request.routeOptions.url ?? request.url}`, topic);
       }
       if (session !== null) caller = daemon.sessions.caller(session);
     }

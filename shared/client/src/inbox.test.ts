@@ -9,6 +9,7 @@ import {
   parseProjectFilter,
   projectFilterLabel,
   projectFilterRows,
+  topicUnread,
   type CardFilter,
   type CardRowInput,
 } from "./inbox.ts";
@@ -24,6 +25,7 @@ interface ProjectsFixture {
 interface CardsFixture {
   cards: CardRowInput[];
   counts: Record<string, number>;
+  topic_unread: Record<string, number>;
   rows: { name: string; filter: CardFilter; cards: string[] }[];
   fence: { name: string; text: string; result: string }[];
 }
@@ -56,6 +58,10 @@ describe("project filter", () => {
 describe("inbox cards", () => {
   const f = fixture<CardsFixture>("inbox/cards.json");
   const cards = f.cards;
+
+  it("counts the unread open cards of each topic", () => {
+    expect(topicUnread(cards)).toEqual(f.topic_unread);
+  });
 
   it("counts the open cards", () => {
     expect(cardCounts(cards)).toEqual(f.counts);

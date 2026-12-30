@@ -14,7 +14,7 @@ import type { WorkspaceService } from "../service/workspace.ts";
 import type { SessionTools } from "../sessions/manager.ts";
 import type { Settings } from "../settings.ts";
 import { Collector } from "./collector.ts";
-import { TriageSession } from "./triage.ts";
+import { topicLaunch, TriageSession } from "./triage.ts";
 
 /** The wait between 2 steps of the loop. A change of the workspace runs a step at once. */
 export const INBOX_TICK_MS = 5000;
@@ -34,6 +34,8 @@ export interface InboxManagerOptions {
   /** Sends the push of an Inbox session that stopped by itself, with the cause. */
   pushStopped?: (service: WorkspaceService, cause: string) => Promise<void>;
   tickMs?: number;
+  /** The registered workspace folders of this device. Default: the folder of the workspace. */
+  workspaceFolders?: () => string[];
 }
 
 interface Entry {
@@ -99,7 +101,10 @@ export class InboxManager {
           topic: session.topic.name,
           projects: session.topic.projects,
           model: this.#o.settings.sessions.claudeModel,
-          instruction: session.topic.session.instruction,
+          launch: topicLaunch(session.topic.session),
+          device: service.device.slug,
+          useOrca: async () => (await readBindings(service).catch(() => null))?.use_orca ?? false,
+          workspaceFolders: () => [service.root, ...(this.#o.workspaceFolders?.() ?? [])],
         }),
       ...(this.#o.push ? { pushHigh: (card) => this.#o.push!(service, card) } : {}),
       ...(this.#o.pushStopped
@@ -157,6 +162,11 @@ export class InboxManager {
       if (key !== null) return { workspace, session, key };
     }
     return null;
+  }
+
+  /** The pane process of each open Inbox session: the peer check of the local API. */
+  runningPanes(): { session: string; pid: number; topic: string }[] {
+    return [...this.#entries.values()].flatMap((entry) => entry.collector.panes());
   }
 
   collector(workspace: string): Collector | null {

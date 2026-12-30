@@ -4,7 +4,14 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { InboxCard } from "../../../shared/channels.ts";
-import { eventRow, installBridge, makeTask, PROJECT, renderApp } from "../testing.tsx";
+import {
+  cardsByState,
+  eventRow,
+  installBridge,
+  makeTask,
+  PROJECT,
+  renderApp,
+} from "../testing.tsx";
 import { CardDialog } from "./CardDialog.tsx";
 import { DialogsProvider, NewTaskDialog } from "./dialogs.tsx";
 import { TaskDetail } from "./TaskDetail.tsx";
@@ -193,7 +200,7 @@ describe("AttachmentBox in New task and the Inbox ask", () => {
       tasks: [],
     } as unknown as InboxCard;
     const call = installBridge({
-      inboxCards: () => [card],
+      inboxCards: cardsByState(() => [card]),
       inboxCard: () => card,
       sources: () => [],
       projects: () => [PROJECT],

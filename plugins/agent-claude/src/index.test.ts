@@ -38,7 +38,6 @@ import {
   transcriptPath,
   trustWorktree,
   UNTRUSTED_MCP_TOOLS,
-  UNTRUSTED_MODEL,
   untrustedMcpConfig,
 } from "./index.ts";
 import { capturedPayloads, payload } from "./testing/index.ts";
@@ -195,7 +194,6 @@ describe("Claude adapter", () => {
       mcpConfigFile: "/opt/aw/triage-mcp.json",
       readDirs: ["/srv/aw/Personal/knowledge"],
     };
-    // No model from AW: the plugin selects a small model (openspec inbox-topics, design 5).
     const argv = launchArgv(
       { ...launch, mode: "new", model: null, untrusted },
       "[AW triage batch b1]",
@@ -205,7 +203,13 @@ describe("Claude adapter", () => {
     }
     const value = (flag: string) => argv[argv.indexOf(flag) + 1];
     expect(value("--permission-mode")).toBe("dontAsk");
-    expect(value("--model")).toBe(UNTRUSTED_MODEL);
+    // No model from AW: Claude Code uses the default of the user (openspec inbox-topic-agent).
+    expect(argv).not.toContain("--model");
+    const sonnet = launchArgv(
+      { ...launch, mode: "new", model: null, agentOptions: { model: "sonnet" }, untrusted },
+      "[AW triage batch b1]",
+    );
+    expect(sonnet[sonnet.indexOf("--model") + 1]).toBe("sonnet");
     expect(help).toContain('"dontAsk"');
     expect(value("--setting-sources")).toBe("project");
     expect(argv).toContain("--strict-mcp-config");

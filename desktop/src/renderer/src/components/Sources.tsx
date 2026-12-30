@@ -3,10 +3,14 @@
 // projects, its session and its channels as a vertical list. Each change writes the whole
 // configuration (`source.configured`) with the topics.
 import {
+  DEFAULT_BATCH_LIMIT_MIN,
   inboxPlan,
   sessionOf,
+  topicAccessOf,
+  topicDevice,
   topicHasItems,
   topicId,
+  topicProblem,
   type InboxPlan,
   type TopicInbox,
   type TopicSession,
@@ -42,7 +46,7 @@ import {
 } from "@mui/material";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
-import type { InboxSource, SourceInput } from "../../../shared/channels.ts";
+import type { InboxSource, InboxSourceStatus, SourceInput } from "../../../shared/channels.ts";
 import { call, errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
 import {
@@ -57,6 +61,7 @@ import {
 } from "../queries.ts";
 import { LoadingRows } from "./common.tsx";
 import { ago } from "./Inbox.tsx";
+import { cleanSession, TopicSessionFields } from "./TopicSession.tsx";
 
 const SOURCE = "mattermost";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -67,6 +72,7 @@ const RECENT = 20;
 type Level = "all" | "tagged";
 type Conversation = { id: string; name: string; kind: string; last_message_at: string | null };
 type Project = { slug: string; name: string };
+type SessionHealth = NonNullable<NonNullable<InboxSourceStatus["health"]>["sessions"]>[number];
 type Input = SourceInput & { topics: TopicInbox[] };
 
 /** Minutes from a text like `15`, `15m`, `2h` or `1h30m`; null when the text is not valid. */
@@ -330,22 +336,31 @@ function TopicBlock(props: {
   topic: TopicInbox;
   plan: InboxPlan;
   names: (slug: string) => string;
-  /** The cause when the session stopped by itself (health of the collecting device), or null. */
-  stoppedCause: string | null;
+  /** The device of the topic, or null with no collecting device. */
+  device: string | null;
+  /** The session in the health of the device of the topic, or null. */
+  health: SessionHealth | null;
   onChange: (fn: (t: TopicInbox) => void) => void;
   onResume: () => void;
   resuming: boolean;
   onAdd: () => void;
   onSettings: () => void;
 }) {
-  const { topic, plan, names, onChange } = props;
+  const { topic, plan, names, onChange, health } = props;
+  const now = useNow(30_000);
   const state: SessionState = !topicHasItems(topic)
     ? "none"
     : topic.session.paused
       ? "stopped"
-      : props.stoppedCause !== null
+      : health?.state === "crashed"
         ? "crashed"
         : "running";
+  const working =
+    state === "running" && health?.working_since
+      ? Math.floor((now - Date.parse(health.working_since)) / 60_000)
+      : null;
+  // The cause of a wait, or why the session runs in another way than the topic asks.
+  const notice = state === "running" ? (health?.cause ?? health?.notice ?? null) : null;
   const item = (key: keyof typeof ITEMS) => (
     <Box key={key} role="listitem" sx={rowSx}>
       <AlternateEmail fontSize="small" sx={{ color: "text.secondary" }} />
@@ -370,6 +385,7 @@ function TopicBlock(props: {
       <Stack
         direction="row"
         spacing={1.5}
+        useFlexGap
         sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}
       >
         <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>
@@ -379,59 +395,74 @@ function TopicBlock(props: {
         {state !== "none" && (
           <Typography variant="body2" color="text.secondary">
             every {everyText(topic.session.every_min)}
+            {props.device ? ` · ${props.device}` : ""}
           </Typography>
         )}
-        <Box sx={{ flex: 1 }} />
-        {state === "crashed" && (
-          <Button
-            size="small"
-            variant="contained"
-            startIcon={<PlayArrow />}
-            disabled={props.resuming}
-            onClick={props.onResume}
-          >
-            Resume session
-          </Button>
+        {topicAccessOf(topic) === "full" && (
+          <Chip size="small" variant="outlined" color="warning" label="Full access" />
         )}
-        {state === "running" || state === "crashed" ? (
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<Stop />}
-            onClick={() =>
-              onChange((t) => {
-                t.session.paused = true;
-              })
-            }
-          >
-            Stop
-          </Button>
-        ) : (
-          <Button
-            size="small"
-            variant="contained"
-            startIcon={<PlayArrow />}
-            disabled={state === "none"}
-            onClick={() =>
-              onChange((t) => {
-                t.session.paused = false;
-              })
-            }
-          >
-            Start
-          </Button>
+        {working !== null && (
+          <Typography variant="body2" color="text.secondary">
+            {working < 1 ? "Working" : `Working ${everyText(working)}`}
+          </Typography>
         )}
-        <IconButton
-          size="small"
-          aria-label={`Settings of ${topic.name}`}
-          onClick={props.onSettings}
-        >
-          <Settings fontSize="small" />
-        </IconButton>
+        <Stack direction="row" spacing={1.5} sx={{ ml: "auto", alignItems: "center" }}>
+          {state === "crashed" && (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<PlayArrow />}
+              disabled={props.resuming}
+              onClick={props.onResume}
+            >
+              Resume session
+            </Button>
+          )}
+          {state === "running" || state === "crashed" ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<Stop />}
+              onClick={() =>
+                onChange((t) => {
+                  t.session.paused = true;
+                })
+              }
+            >
+              Stop
+            </Button>
+          ) : (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<PlayArrow />}
+              disabled={state === "none"}
+              onClick={() =>
+                onChange((t) => {
+                  t.session.paused = false;
+                })
+              }
+            >
+              Start
+            </Button>
+          )}
+          <IconButton
+            size="small"
+            aria-label={`Settings of ${topic.name}`}
+            onClick={props.onSettings}
+          >
+            <Settings fontSize="small" />
+          </IconButton>
+        </Stack>
       </Stack>
       {state === "crashed" && (
         <Typography variant="body2" color="error">
-          Session stopped: {props.stoppedCause}
+          Session stopped: {health?.cause ?? "The session stopped"}
+        </Typography>
+      )}
+      {notice && (
+        <Typography variant="body2" color="text.secondary">
+          {notice}
         </Typography>
       )}
       <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75 }}>
@@ -740,6 +771,10 @@ interface TopicFields {
 
 /** The dialog of a new topic, or of the settings of a topic. */
 function TopicDialog(props: {
+  ws: string;
+  collector: string | null;
+  /** The messages that wait for the topic. */
+  waiting: number;
   topic: TopicInbox | null;
   projects: Project[];
   newSession: TopicSession;
@@ -756,7 +791,12 @@ function TopicDialog(props: {
   });
   const [s, setS] = useState<TopicSession>(start?.session ?? props.newSession);
   const [every, setEvery] = useState(everyText(s.every_min));
-  const valid = parseEvery(every) !== null && name.trim() !== "";
+  const [limit, setLimit] = useState(everyText(s.batch_limit_min ?? DEFAULT_BATCH_LIMIT_MIN));
+  const valid =
+    parseEvery(every) !== null &&
+    parseEvery(limit) !== null &&
+    name.trim() !== "" &&
+    topicProblem(s) === null;
   const check = (label: string, checked: boolean, onChange: (on: boolean) => void) => (
     <Box
       component="label"
@@ -860,6 +900,34 @@ function TopicDialog(props: {
           value={s.instruction}
           onChange={(e) => setS({ ...s, instruction: e.target.value })}
         />
+        <TextField
+          size="small"
+          label="Time limit of a batch"
+          value={limit}
+          onChange={(e) => {
+            setLimit(e.target.value);
+            const minutes = parseEvery(e.target.value);
+            if (minutes !== null) setS({ ...s, batch_limit_min: minutes });
+          }}
+          error={parseEvery(limit) === null}
+          helperText={
+            parseEvery(limit) === null
+              ? "1m to 24h, for example 15m or 1h30m"
+              : "AW sends the messages again when the agent does nothing for this time."
+          }
+        />
+        <TopicSessionFields
+          ws={props.ws}
+          collector={props.collector}
+          session={s}
+          onChange={setS}
+          waiting={
+            start && {
+              device: topicDevice({ collector: props.collector }, start),
+              count: props.waiting,
+            }
+          }
+        />
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         {start && (
@@ -872,7 +940,9 @@ function TopicDialog(props: {
         <Button
           variant="contained"
           disabled={!valid}
-          onClick={() => props.onSave({ name: name.trim(), projects, ...items, session: s })}
+          onClick={() =>
+            props.onSave({ name: name.trim(), projects, ...items, session: cleanSession(s) })
+          }
         >
           Save
         </Button>
@@ -896,10 +966,8 @@ function Topics({ ws, source }: { ws: string; source: InboxSource }) {
     });
   const topicOf = (id: string) => plan.topics.find((t) => t.id === id) ?? null;
   const status = useSourceStatus(ws, source.source).data;
-  const stoppedCause = (topic: string) => {
-    const s = status?.health?.sessions?.find((x) => x.topic === topic);
-    return s?.state === "crashed" ? (s.cause ?? "The session stopped") : null;
-  };
+  const healthOf = (topic: string) =>
+    status?.health?.sessions?.find((x) => x.topic === topic) ?? null;
   const resume = useInboxWrite(ws, (topic: string) =>
     call("inboxResumeTopic", { ws, source: source.source, topic }),
   );
@@ -925,7 +993,8 @@ function Topics({ ws, source }: { ws: string; source: InboxSource }) {
             topic={t}
             plan={plan}
             names={names}
-            stoppedCause={stoppedCause(t.id)}
+            device={topicDevice(source, t)}
+            health={healthOf(t.id)}
             resuming={resume.isPending}
             onResume={() => resume.mutate(t.id)}
             onChange={(fn) => edit(t.id, fn)}
@@ -960,6 +1029,9 @@ function Topics({ ws, source }: { ws: string; source: InboxSource }) {
       )}
       {open?.kind === "topic" && (
         <TopicDialog
+          ws={ws}
+          collector={source.collector}
+          waiting={open.topic === null ? 0 : (healthOf(open.topic)?.waiting ?? 0)}
           topic={open.topic === null ? null : topicOf(open.topic)}
           projects={projects}
           newSession={sessionOf(source.triage, true)}

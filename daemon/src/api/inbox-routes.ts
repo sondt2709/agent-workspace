@@ -64,6 +64,7 @@ export function registerInboxRoutes(api: ZodApi, daemon: Daemon): void {
       listCards(ws(request.params.ws), {
         ...(request.query.state ? { state: request.query.state } : {}),
         ...(request.query.unread ? { unread: request.query.unread === "true" } : {}),
+        ...(request.query.topic ? { topic: request.query.topic } : {}),
       }) as never,
   );
 
@@ -89,7 +90,8 @@ export function registerInboxRoutes(api: ZodApi, daemon: Daemon): void {
       schema: {
         tags: ["inbox"],
         operationId: "setInboxCardState",
-        summary: "Mark a card read or unread, done or not done; change its category or project",
+        summary:
+          "Mark a card read or unread, done or not done, or valid again; change its category or project",
         params: cardParams,
         body: cardStateBody,
         response: { 200: cardView, ...errorReplies },

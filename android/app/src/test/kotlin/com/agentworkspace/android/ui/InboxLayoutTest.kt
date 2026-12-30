@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.control.InboxCards
 import com.agentworkspace.control.WorkspaceSnapshot
@@ -39,14 +40,19 @@ class InboxLayoutTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val snapshot: WorkspaceSnapshot by lazy {
+    private val snapshot: WorkspaceSnapshot by lazy { fixture("inbox-cards") }
+
+    /** 2 topics, a card of a deleted topic and an invalid card (openspec inbox-topic-agent). */
+    private val topics: WorkspaceSnapshot by lazy { fixture("inbox-topics") }
+
+    private fun fixture(name: String): WorkspaceSnapshot {
         val dir = Path.of(requireNotNull(System.getProperty("aw.schema.dir")))
         val expected =
             Json.parseToJsonElement(
-                Files.readString(dir.resolve("fixtures/merge/inbox-cards/expected.json")),
+                Files.readString(dir.resolve("fixtures/merge/$name/expected.json")),
             )
         val view = expected.jsonObject.getValue("view").jsonObject
-        WorkspaceSnapshot(
+        return WorkspaceSnapshot(
             workspace = "demo",
             phone = "pixel-9",
             keyPrefix = "AW",
@@ -102,6 +108,59 @@ class InboxLayoutTest {
         assertEquals("mattermost" to "direct", resumed)
         // "Run now" does not depend on the topic sessions.
         compose.onNodeWithText("Run now").assertIsEnabled()
+    }
+
+    @Test
+    fun theTopicFilterShowsTheUnreadCardsAndSelectsATopic() {
+        compose.setContent { AwTheme { Surface { InboxScreen(topics, openCard = null, onOpen = {}, onRun = {}) } } }
+        compose.onNodeWithText("Unread 5").performScrollTo().assertIsDisplayed()
+        // The invalid card is not in the list.
+        compose.onAllNodesWithText("Review 41").assertCountEquals(0)
+        compose.onNodeWithText("Topic").performScrollTo().performClick()
+        compose.onNodeWithText("   old-topic").assertIsDisplayed()
+        compose.onNodeWithText("3").assertIsDisplayed()
+        compose.onNodeWithText("   Reviews").performClick()
+        compose.onNodeWithText("Clear").assertIsDisplayed()
+        compose.onNodeWithText("Review 41 again").assertIsDisplayed()
+        compose.onAllNodesWithText("Card of a deleted topic").assertCountEquals(0)
+    }
+
+    @Test
+    fun theFilterInvalidShowsTheInvalidCards() {
+        compose.setContent { AwTheme { Surface { InboxScreen(topics, openCard = null, onOpen = {}, onRun = {}) } } }
+        compose.onNodeWithText("Invalid").performScrollTo().performClick()
+        compose.onNodeWithText("Review 41").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun anInvalidCardHasItsReasonMarkValidAndTheNewCard() {
+        val card = topics.cards.first { it.invalid != null }
+        var valid = 0
+        var opened: String? = null
+        compose.setContent {
+            AwTheme {
+                Surface {
+                    CardScreen(
+                        card,
+                        topics,
+                        { _, _, _ -> },
+                        {},
+                        false,
+                        {},
+                        {},
+                        {},
+                        {},
+                        onValid = { valid += 1 },
+                        onOpenCard = { opened = it },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Invalid: Merged").assertIsDisplayed()
+        compose.onNodeWithText("Mark valid").assertHeightIsEqualTo(36.dp).performClick()
+        compose.onNodeWithText("Open the new card").assertHeightIsEqualTo(36.dp).performClick()
+        assertEquals(1, valid)
+        assertEquals(card.invalid?.replacedBy, opened)
     }
 
     @Test

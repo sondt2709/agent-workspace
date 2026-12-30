@@ -301,6 +301,8 @@ private fun Panes(
                                 snapshot = snapshot,
                                 onSet = { read, done, category -> vm.setCard(card.card, read, done, category) },
                                 onProject = { vm.setCardProject(card.card, it) },
+                                onValid = { vm.setCardValid(card.card) },
+                                onOpenCard = { vm.navigator.open(Route.Card(it)) },
                                 creating = vm.creating,
                                 onReply = { vm.replyCard(card.card, it) },
                                 onAsk = { vm.askCard(card.card, it, vm.imageBox("card:${card.card}").draft) },

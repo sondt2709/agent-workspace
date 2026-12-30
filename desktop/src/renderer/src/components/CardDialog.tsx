@@ -18,6 +18,7 @@ import {
   Dialog,
   Divider,
   IconButton,
+  Link,
   Menu,
   MenuItem,
   Stack,
@@ -34,11 +35,19 @@ import type { InboxCard } from "../../../shared/channels.ts";
 import { uploadImages, useAttachments, type PickedImage } from "../attachments.ts";
 import { call, errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
-import { useInboxCards, useInboxWrite, useProjects, useSources, useTask } from "../queries.ts";
+import {
+  useInboxCards,
+  useInboxWrite,
+  useInvalidCards,
+  useProjects,
+  useSources,
+  useTask,
+} from "../queries.ts";
 import { AgentSessionSection, SectionTitle, useAgentSession } from "./AgentSession.tsx";
 import { AttachButton, AttachmentBox, AttachmentThumbs } from "./Attachments.tsx";
 import { MarkdownText } from "./common.tsx";
 import { cardTime, CategoryIcon, categoryLabel, UrgencyBars } from "./Inbox.tsx";
+import { topicName, topicsOf } from "./TopicFilter.tsx";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -432,7 +441,9 @@ export function CardDialog(props: {
 }) {
   const { ws } = props;
   const narrow = useMediaQuery((theme: Theme) => theme.breakpoints.down("sm"));
-  const cards = useInboxCards(ws).data ?? [];
+  const valid = useInboxCards(ws).data ?? [];
+  const invalid = useInvalidCards(ws).data ?? [];
+  const cards = [...valid, ...invalid];
   const projects = useProjects(ws).data ?? [];
   const now = useNow(60_000);
   const card = cards.find((c) => c.card === props.cardId);
@@ -452,6 +463,7 @@ export function CardDialog(props: {
       done?: boolean;
       category?: CardCategory;
       project?: string | null;
+      valid?: true;
     }) => call("setCardState", { ws, card: id, body }),
   );
   // Opening a card marks it read (spec inbox-cards "Card actions").
@@ -510,6 +522,7 @@ export function CardDialog(props: {
   const project = card?.project
     ? (projects.find((p) => p.slug === card.project)?.name ?? card.project)
     : "No project";
+  const topic = topicName(topicsOf(useSources(ws).data ?? []), card?.topic);
   const link = card?.messages.find((m) => m.url)?.url ?? null;
   return (
     <Dialog
@@ -623,12 +636,48 @@ export function CardDialog(props: {
                 )}
               </Menu>
               <Typography variant="caption">·</Typography>
+              {topic && (
+                <>
+                  <Typography variant="caption">{topic}</Typography>
+                  <Typography variant="caption">·</Typography>
+                </>
+              )}
               <Typography variant="caption">{card.conversation.name}</Typography>
               <Typography variant="caption">·</Typography>
               <Typography variant="caption">{cardTime(card.last_message_at, now)}</Typography>
             </Stack>
           </Stack>
           <Stack spacing={3} sx={{ px: 4, py: 3, overflowY: "auto" }}>
+            {card.invalid && (
+              <Alert
+                severity="warning"
+                sx={{ alignItems: "center", "& .MuiAlert-action": { pt: 0 } }}
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    sx={{ whiteSpace: "nowrap" }}
+                    onClick={() => setState.mutate({ card: card.card, valid: true })}
+                  >
+                    Mark valid
+                  </Button>
+                }
+              >
+                Invalid: {card.invalid.reason}
+                {card.invalid.replaced_by && (
+                  <>
+                    {" "}
+                    <Link
+                      component="button"
+                      sx={{ verticalAlign: "baseline" }}
+                      onClick={() => props.onSelect(card.invalid!.replaced_by!)}
+                    >
+                      Open the new card
+                    </Link>
+                  </>
+                )}
+              </Alert>
+            )}
             {card.summary && <Typography sx={{ color: "aw.text2" }}>{card.summary}</Typography>}
             {card.category === "action" && (
               <TaskBox key={`task-${card.card}`} ws={ws} card={card} />

@@ -5,7 +5,14 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { InboxCard } from "../../../shared/channels.ts";
-import { CHOICES, installBridge, PROJECT, renderApp, type Handlers } from "../testing.tsx";
+import {
+  cardsByState,
+  CHOICES,
+  installBridge,
+  PROJECT,
+  renderApp,
+  type Handlers,
+} from "../testing.tsx";
 import { Inbox } from "./Inbox.tsx";
 
 afterEach(cleanup);
@@ -43,6 +50,8 @@ function card(overrides: Partial<InboxCard>): InboxCard {
     chat: [],
     replies: [],
     tasks: [],
+    topic: null,
+    invalid: null,
     ...overrides,
   };
 }
@@ -95,10 +104,13 @@ const SOURCE = {
   run_requested: null,
 };
 
-function show(handlers: Handlers = {}, url = "/w/ws-1/inbox") {
-  const cards = [QUESTION, ACTION, INFO];
+function show(
+  handlers: Handlers = {},
+  url = "/w/ws-1/inbox",
+  cards: InboxCard[] = [QUESTION, ACTION, INFO],
+) {
   const call = installBridge({
-    inboxCards: () => cards,
+    inboxCards: cardsByState(() => cards),
     sources: () => [SOURCE],
     sourceStatus: () => ({
       source: "mattermost",
@@ -149,7 +161,7 @@ describe("Inbox list", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(async () => expect(await rows()).toEqual(["Info: Two approvals for each PR"]));
     await userEvent.click(screen.getByRole("button", { name: "Clear the project filter" }));
-    await userEvent.click(screen.getByRole("button", { name: "Unread" }));
+    await userEvent.click(screen.getByRole("button", { name: "Unread 2" }));
     await waitFor(async () => expect((await rows()).length).toBe(2));
   });
 
@@ -158,6 +170,129 @@ describe("Inbox list", () => {
     const { router } = renderApp(<Inbox />, { route: "/w/:ws/inbox", url: "/w/ws-1/inbox" });
     await userEvent.click(await screen.findByRole("button", { name: "Add a source" }));
     expect(router.state.location.pathname).toBe("/w/ws-1/sources");
+  });
+});
+
+// Openspec inbox-topic-agent: the topic of a card, the invalid cards and the unread counts.
+describe("Topics and invalid cards", () => {
+  const TOPICS = {
+    ...SOURCE,
+    topics: ["billing", "reviews"].map((id) => ({
+      id,
+      name: id === "billing" ? "Billing" : "Reviews",
+      projects: [],
+      channels: [],
+      direct: true,
+      mentions: false,
+      session: { ...SOURCE.triage, paused: false },
+    })),
+  };
+  const NEW = card({ card: "n1", title: "Export fails, fix is in review", topic: "billing" });
+  const OLD = card({
+    card: "o1",
+    title: "Export fails",
+    topic: "billing",
+    invalid: { reason: "The new card has the fix", replaced_by: "n1", hlc: ref.hlc },
+  });
+  const CARDS = [
+    NEW,
+    OLD,
+    card({ card: "b2", title: "Second export", topic: "billing" }),
+    card({ card: "b3", title: "Done export", topic: "billing", done: true }),
+    card({ card: "r1", title: "Review 41", topic: "reviews" }),
+    card({ card: "d1", title: "Old topic", topic: "removed-topic", read: true }),
+    card({ card: "x1", title: "Card of an earlier version", read: true }),
+  ];
+  const open = (url = "/w/ws-1/inbox", handlers: Handlers = {}) =>
+    show({ sources: () => [TOPICS], ...handlers }, url, CARDS);
+
+  it("shows the topic of each card, and its id when the topic is deleted", async () => {
+    open();
+    const row = await screen.findByRole("button", { name: "Question: Review 41, unread" });
+    expect(within(row).getByText("Reviews · @lan.pham")).toBeTruthy();
+    expect(screen.getByText("removed-topic · @lan.pham")).toBeTruthy();
+  });
+
+  it("filters by topic, with the unread open cards of each topic", async () => {
+    open();
+    await rows();
+    expect(screen.getByRole("button", { name: "Unread 3" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Topic" }));
+    const menu = await screen.findByRole("menu", { name: "Topics" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitemcheckbox")
+        .map((r) => r.textContent),
+    ).toEqual(["Billing2", "Reviews1", "removed-topic", "No topic"]);
+    await userEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Billing/ }));
+    await userEvent.keyboard("{Escape}");
+    expect((await rows()).toSorted()).toEqual([
+      "Question: Export fails, fix is in review, unread",
+      "Question: Second export, unread",
+    ]);
+    expect(screen.getByRole("button", { name: "Billing" })).toBeTruthy();
+  });
+
+  it("hides the invalid cards until the filter Invalid is on", async () => {
+    open();
+    expect(await rows()).not.toContain("Question: Export fails, unread, invalid");
+    await userEvent.click(screen.getByRole("button", { name: "Invalid" }));
+    expect(await rows()).toContain("Question: Export fails, unread, invalid");
+    // The count has the valid cards only.
+    expect(screen.getByRole("button", { name: "Unread 3" })).toBeTruthy();
+  });
+
+  it("shows the reason and the new card of an invalid card, and makes it valid again", async () => {
+    const { call } = open("/w/ws-1/inbox?invalid=1&card=o1");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Billing")).toBeTruthy();
+    expect(within(dialog).getByText(/Invalid: The new card has the fix/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mark valid" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("setCardState", {
+        ws: "ws-1",
+        card: "o1",
+        body: { valid: true },
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open the new card" }));
+    expect(
+      await screen.findByRole("heading", { name: "Export fails, fix is in review" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mark valid" })).toBeNull();
+  });
+
+  it("shows a stopped topic session with Resume session", async () => {
+    const resumed: unknown[] = [];
+    const session = { waiting: 3, last_batch_at: null };
+    open("/w/ws-1/inbox", {
+      sourceStatus: () => ({
+        source: "mattermost",
+        collector: "ubuntu-01",
+        user: null,
+        health: {
+          last_read_at: null,
+          last_batch_at: null,
+          waiting: 3,
+          triage: "running",
+          error: null,
+          sessions: [
+            { ...session, topic: "billing", state: "crashed", cause: "The agent process exited" },
+            { ...session, topic: "reviews", state: "running", cause: null },
+          ],
+        },
+      }),
+      inboxResumeTopic: (args: unknown) => {
+        resumed.push(args);
+        return { request: "r1" };
+      },
+    });
+    await screen.findByText("Session stopped: Billing: The agent process exited");
+    expect(screen.getAllByText(/Session stopped/)).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Resume session" }));
+    await waitFor(() =>
+      expect(resumed).toEqual([{ ws: "ws-1", source: "mattermost", topic: "billing" }]),
+    );
   });
 });
 
@@ -204,7 +339,7 @@ describe("Card dialog", () => {
         { kind: "answer", id: "a1", text: "It is in _.nvmrc_.", by: "aw@ubuntu-01", hlc: ref.hlc },
       ],
     });
-    show({ inboxCards: () => [markdown] }, "/w/ws-1/inbox?card=c1");
+    show({ inboxCards: cardsByState(() => [markdown]) }, "/w/ws-1/inbox?card=c1");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("today").tagName).toBe("STRONG");
     expect(within(dialog).getByRole("link", { name: "the runbook" })).toBeTruthy();
@@ -341,7 +476,7 @@ describe("Card dialog", () => {
       answer: { text: "Staging runs Postgres 18.", from: null },
       last_message_at: "2026-11-23T09:50:00.000Z",
     });
-    show({ inboxCards: () => [QUESTION, second] }, "/w/ws-1/inbox?card=c1");
+    show({ inboxCards: cardsByState(() => [QUESTION, second]) }, "/w/ws-1/inbox?card=c1");
     const dialog = await screen.findByRole("dialog");
     await userEvent.keyboard("r");
     expect(within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Reply" }).value).toBe(
@@ -371,7 +506,7 @@ describe("Card dialog", () => {
     const cards = [card({}), INFO];
     const { router } = show(
       {
-        inboxCards: () => cards,
+        inboxCards: cardsByState(() => cards),
         setCardState: (args: { card: string; body: { done?: boolean } }) => {
           const c = cards.find((x) => x.card === args.card)!;
           if (args.body.done !== undefined) c.done = args.body.done;
@@ -389,7 +524,7 @@ describe("Card dialog", () => {
     const cards = [card({}), card({ card: "c5", title: "Second unread question" })];
     const { router } = show(
       {
-        inboxCards: () => cards,
+        inboxCards: cardsByState(() => cards),
         setCardState: (args: { card: string; body: { read?: boolean } }) => {
           const c = cards.find((x) => x.card === args.card)!;
           if (args.body.read !== undefined) c.read = args.body.read;

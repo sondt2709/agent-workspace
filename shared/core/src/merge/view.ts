@@ -396,4 +396,8 @@ export interface CardView {
   replies: CardReplyView[];
   /** The tasks made from the card. */
   tasks: string[];
+  /** The topic of the card, or null for a card of an older version (openspec inbox-topic-agent). */
+  topic: string | null;
+  /** The reason and the replacing card when the agent marked the card invalid, else null. */
+  invalid: (EventRef & { reason: string; replaced_by: string | null }) | null;
 }

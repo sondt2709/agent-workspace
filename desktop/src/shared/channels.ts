@@ -197,7 +197,7 @@ export interface CallMap extends SetupCallMap {
   sessionHosts: { args: Ws; result: SessionHostsReply };
   queues: { args: Ws; result: QueuesReply };
   // ---- Inbox and sources (openspec inbox-mattermost) ----
-  inboxCards: { args: Ws & { state?: "open" | "done" | "all" }; result: InboxCard[] };
+  inboxCards: { args: Ws & { state?: "open" | "done" | "invalid" | "all" }; result: InboxCard[] };
   inboxCard: { args: Ws & { card: string }; result: InboxCard };
   setCardState: { args: Ws & { card: string; body: CardStateInput }; result: InboxCard };
   askCard: {

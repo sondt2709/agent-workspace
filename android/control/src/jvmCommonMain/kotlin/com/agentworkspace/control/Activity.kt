@@ -79,6 +79,8 @@ object ActivityRule {
             "inbox.card_updated" to S,
             "inbox.card_set" to S,
             "inbox.card_project" to S,
+            "inbox.card_invalid" to S,
+            "inbox.card_valid" to S,
             "inbox.ask" to S,
             "inbox.answer" to S,
             "inbox.reply_requested" to S,
