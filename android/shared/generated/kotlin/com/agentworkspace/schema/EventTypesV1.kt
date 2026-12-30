@@ -49,11 +49,10 @@ private val VALUES_34 = setOf("direct", "group", "channel")
 private val VALUES_35 = setOf("all", "tagged", "off")
 private val PATTERN_36 = Regex("^([01]\\d|2[0-3]):[0-5]\\d\\z")
 private val VALUES_37 = setOf("all", "tagged")
-private val VALUES_38 = setOf("sort", "full")
-private val VALUES_39 = setOf("resume")
-private val VALUES_40 = setOf("action", "question", "info")
-private val VALUES_41 = setOf("high", "normal", "low")
-private val VALUES_42 = setOf("sent", "failed")
+private val VALUES_38 = setOf("resume")
+private val VALUES_39 = setOf("action", "question", "info")
+private val VALUES_40 = setOf("high", "normal", "low")
+private val VALUES_41 = setOf("sent", "failed")
 
 /** The data of an event of a known type: AW event (one JSON Lines line). */
 sealed interface EventDataV1
@@ -1301,7 +1300,6 @@ data class SourceConfiguredV1(
             @SerialName("paused") val paused: Boolean = false,
             @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("device") val device: String? = null,
             @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agent") val agent: String? = null,
-            @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("access") val access: String? = null,
             @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("host") val host: String? = null,
             @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("folder") val folder: String? = null,
             @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("permission_mode") val permissionMode: String? = null,
@@ -1330,9 +1328,6 @@ data class SourceConfiguredV1(
                 if (agent != null) {
                     AwChecks.pattern(agent, PATTERN_26, "agent")
                     AwChecks.maxLength(agent, 63, "agent")
-                }
-                if (access != null) {
-                    AwChecks.oneOf(access, VALUES_38, "access")
                 }
                 if (host != null) {
                     AwChecks.oneOf(host, VALUES_8, "host")
@@ -1482,7 +1477,7 @@ data class InboxSessionRequestedV1(
         AwChecks.pattern(topic, PATTERN_1, "topic")
         AwChecks.maxLength(topic, 63, "topic")
         AwChecks.pattern(request, PATTERN_6, "request")
-        AwChecks.oneOf(action, VALUES_39, "action")
+        AwChecks.oneOf(action, VALUES_38, "action")
     }
 }
 
@@ -1515,8 +1510,8 @@ data class InboxCardAddedV1(
             AwChecks.pattern(project, PATTERN_1, "project")
             AwChecks.maxLength(project, 63, "project")
         }
-        AwChecks.oneOf(category, VALUES_40, "category")
-        AwChecks.oneOf(urgency, VALUES_41, "urgency")
+        AwChecks.oneOf(category, VALUES_39, "category")
+        AwChecks.oneOf(urgency, VALUES_40, "urgency")
         AwChecks.minLength(title, 1, "title")
         AwChecks.maxLength(title, 500, "title")
         AwChecks.maxLength(summary, 4000, "summary")
@@ -1622,10 +1617,10 @@ data class InboxCardUpdatedV1(
             AwChecks.maxLength(project, 63, "project")
         }
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_40, "category")
+            AwChecks.oneOf(category, VALUES_39, "category")
         }
         if (urgency != null) {
-            AwChecks.oneOf(urgency, VALUES_41, "urgency")
+            AwChecks.oneOf(urgency, VALUES_40, "urgency")
         }
         if (title != null) {
             AwChecks.minLength(title, 1, "title")
@@ -1737,7 +1732,7 @@ data class InboxCardSetV1(
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
         if (category != null) {
-            AwChecks.oneOf(category, VALUES_40, "category")
+            AwChecks.oneOf(category, VALUES_39, "category")
         }
     }
 }
@@ -1837,7 +1832,7 @@ data class InboxReplyResultV1(
     init {
         AwChecks.pattern(card, PATTERN_6, "card")
         AwChecks.pattern(reply, PATTERN_6, "reply")
-        AwChecks.oneOf(state, VALUES_42, "state")
+        AwChecks.oneOf(state, VALUES_41, "state")
         if (post != null) {
             AwChecks.minLength(post, 1, "post")
             AwChecks.maxLength(post, 200, "post")

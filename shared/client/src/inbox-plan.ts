@@ -179,15 +179,10 @@ export function cardDevice(
   return topic ? topicDevice(source, topic) : source.collector;
 }
 
-/** What the agent of a topic can use: `sort` when the topic says nothing. */
-export function topicAccessOf(topic: { session: Pick<TopicSession, "access"> }): "sort" | "full" {
-  return topic.session.access ?? "sort";
-}
-
-/** The problem of the session choices of a topic, or null: Full access needs an absolute folder. */
-export function topicProblem(session: Pick<TopicSession, "access" | "folder">): string | null {
-  return session.access === "full" && !session.folder?.startsWith("/")
-    ? "Full access needs an absolute folder"
+/** The problem of the session choices of a topic, or null: a folder needs an absolute path. */
+export function topicProblem(session: Pick<TopicSession, "folder">): string | null {
+  return session.folder && !session.folder.startsWith("/")
+    ? "Use an absolute folder, for example /work/reviews."
     : null;
 }
 

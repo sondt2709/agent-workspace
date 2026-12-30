@@ -458,7 +458,7 @@ The install steps are in `prd.md` 7.1 and 7.2. The feature matrix is `prd.md` 8.
 | ADR-19 (D20) | Agents use an MCP server in awd (Streamable HTTP on 127.0.0.1, per-session token). The `aw` CLI stays. Both call the same service code. | MCP on a Unix socket (Claude Code cannot connect); MCP only, with no CLI | P1 | This document, 6.4 |
 | ADR-20 (D21) | The desktop app talks to awd only from its main process over `awd.sock`. The renderer uses a preload bridge. | A TCP port; a socket in the renderer | P1 | This document, 6.3 |
 | ADR-21 (D19) | P1 ships and tests `host-tmux` (default) and `host-orca` (optional plugin, per device). | Orca in the core; Orca only after P1 | P1 | `decisions/2026-11-22-modules.md` |
-| ADR-22 | Each Inbox topic selects its computer and its agent access. With Full access, the agent of the topic does the work of the instruction with the tools of the user. | A task that AW creates from each message; an AW tool that posts to the source | P1 | `decisions/2026-12-30-inbox-topic-agent.md` |
+| ADR-22 | Each Inbox topic selects its computer and its agent session. The session is a normal agent session: the agent does the work of the instruction with the tools of the user. | A task that AW creates from each message; an AW tool that posts to the source | P1 | `decisions/2026-12-30-inbox-topic-agent.md` |
 
 ## 10. Risks
 The product risks are in `prd.md` 11. This table adds the architecture risks.

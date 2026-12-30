@@ -1,8 +1,8 @@
 // The section "Agent session" of the topic dialog (openspec inbox-topic-agent, spec inbox-sources
-// "Sources page"). It has the fields of the task form (SessionFields.tsx) and "Agent access". The app
-// names no model: a value that is the default of the plugin is not stored.
-import { DEFAULT_BATCH_LIMIT_MIN, topicAccessOf, type TopicSession } from "@aw/client/inbox-plan";
-import { Alert, Stack } from "@mui/material";
+// "Sources page"). It has the fields of the task form (SessionFields.tsx): a topic
+// runs a normal agent session. A value that is a default is not stored.
+import { DEFAULT_BATCH_LIMIT_MIN, topicProblem, type TopicSession } from "@aw/client/inbox-plan";
+import { Alert } from "@mui/material";
 import type { SessionHostName } from "../agent-session-model.ts";
 import { DEFAULT_CHOICES, formFromChoices, resolveForm } from "../agent-session-model.ts";
 import { useDevices, useSessionHosts } from "../queries.ts";
@@ -15,20 +15,14 @@ import {
   RadioField,
 } from "./SessionFields.tsx";
 
-const ACCESS = [
-  { value: "sort", label: "Sort only" },
-  { value: "full", label: "Full access" },
-] as const;
+/** The warning of "Skip permissions" for a topic: the text of the messages comes from other people. */
+const TOPIC_SKIP_WARNING =
+  "The agent runs each command as you, with no gate. Other people write the messages that it reads.";
 
-/** The session to save: with Sort only, no choice of Full access; no value that is a default. */
+/** The session to save: no value that is a default. */
 export function cleanSession(session: TopicSession): TopicSession {
   const next = { ...session };
-  if (topicAccessOf({ session }) === "sort") {
-    delete next.access;
-    delete next.host;
-    delete next.folder;
-    delete next.permission_mode;
-  }
+  if (!next.folder) delete next.folder;
   if (next.batch_limit_min === DEFAULT_BATCH_LIMIT_MIN) delete next.batch_limit_min;
   if (next.agent_options && Object.keys(next.agent_options).length === 0) delete next.agent_options;
   return next;
@@ -62,7 +56,6 @@ export function TopicSessionFields(props: {
   );
   // With no collecting device, the field stays empty: the topic has no device.
   const view = { ...resolved, form: { ...resolved.form, device } };
-  const access = topicAccessOf({ session });
   const mode = session.permission_mode ?? "default";
   const host = session.host ?? "tmux";
   // The saved host, also when the device does not report it now.
@@ -95,41 +88,24 @@ export function TopicSessionFields(props: {
         </Alert>
       )}
       <RadioField
-        label="Agent access"
-        value={access}
-        options={ACCESS}
-        onChange={(value) => set({ access: value })}
+        label="Runs in"
+        value={host}
+        options={hostList.map((h) => ({ value: h.name as SessionHostName, label: h.label }))}
+        onChange={(value) => set({ host: value })}
       />
-      {access === "full" && (
-        <Stack spacing={2}>
-          <RadioField
-            label="Runs in"
-            value={host}
-            options={hostList.map((h) => ({ value: h.name as SessionHostName, label: h.label }))}
-            onChange={(value) => set({ host: value })}
-          />
-          <FolderField
-            label={`Folder on ${device}`}
-            purpose="session"
-            value={session.folder ?? ""}
-            onPick={(picked) => set({ folder: picked.path })}
-            onChange={(folder) => set({ folder })}
-            placeholder="/work/reviews"
-          />
-          <PermissionsField
-            value={mode}
-            onChange={(value) => set({ permission_mode: value })}
-            helperText={
-              mode === "skip" ? undefined : "AW refuses each command that needs your approval."
-            }
-          />
-          <Alert severity={mode === "skip" ? "error" : "warning"}>
-            Other people write these messages. With full access, the agent can run commands and use
-            your accounts on {device}
-            {mode === "skip" ? ", with no gate." : "."}
-          </Alert>
-        </Stack>
-      )}
+      <FolderField
+        label="Folder"
+        info="The folder on the selected device where the agent works. With no folder, AW keeps one for this topic."
+        purpose="session"
+        value={session.folder ?? ""}
+        onPick={(picked) => set({ folder: picked.path })}
+        onChange={(folder) => set({ folder })}
+        error={topicProblem(session) !== null}
+        helperText={topicProblem(session)}
+        placeholder="/work/reviews"
+      />
+      <PermissionsField value={mode} onChange={(value) => set({ permission_mode: value })} />
+      {mode === "skip" && <Alert severity="error">{TOPIC_SKIP_WARNING}</Alert>}
       <AgentOptionFields
         session={view}
         onChange={(option, value) => {

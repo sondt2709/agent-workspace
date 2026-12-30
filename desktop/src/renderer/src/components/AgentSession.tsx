@@ -207,7 +207,8 @@ export function AgentSessionFields(props: {
         )}
         {form.workIn === "folder" && (
           <FolderField
-            label={`Folder on ${form.device}`}
+            label="Folder"
+            info="The folder on the selected device where the agent works."
             purpose="session"
             value={form.folder}
             onPick={(picked) => set({ folder: picked.path })}

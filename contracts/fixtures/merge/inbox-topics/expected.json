@@ -555,7 +555,6 @@
             "name": "Reviews",
             "projects": [],
             "session": {
-              "access": "full",
               "agent_options": {
                 "model": "sonnet"
               },

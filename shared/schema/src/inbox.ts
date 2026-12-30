@@ -83,11 +83,6 @@ export const topicChannel = z.looseObject({
   read: topicReadLevel,
 });
 
-/**
- * What the agent of a topic can use (openspec inbox-topic-agent): `sort` reads and writes cards
- * only; `full` has its own tools, the user settings and the user MCP servers in `folder`.
- */
-export const topicAccess = z.enum(["sort", "full"]);
 /** The time limit of a batch in minutes, when the topic has none. */
 export const BATCH_LIMIT_MIN = 10;
 
@@ -113,12 +108,11 @@ export const topicSession = z.looseObject({
     .regex(/^[a-z][a-z0-9-]*$/)
     .max(63)
     .optional(),
-  access: topicAccess.optional(),
-  /** The session host. Only with the access `full`: a `sort` session runs in tmux. */
+  /** The session host. Missing: tmux. */
   host: sessionHost.optional(),
-  /** The working folder on the device. Only with the access `full`, which needs one. */
+  /** The working folder on the device. Missing: a folder that AW keeps for the topic. */
   folder: absolutePath.optional(),
-  /** Only with the access `full`. */
+  /** Missing: `default`. */
   permission_mode: permissionMode.optional(),
   /** The options of the agent plugin, for example `{model: "sonnet"}`. Missing: its defaults. */
   agent_options: sessionOptions.shape.agent_options.unwrap().optional(),
@@ -380,7 +374,6 @@ export type SourceTriage = z.infer<typeof sourceTriage>;
 export type TopicInbox = z.infer<typeof topicInbox>;
 export type TopicChannel = z.infer<typeof topicChannel>;
 export type TopicSession = z.infer<typeof topicSession>;
-export type TopicAccess = z.infer<typeof topicAccess>;
 export type TopicReadLevel = z.infer<typeof topicReadLevel>;
 export type ProjectInbox = z.infer<typeof projectInbox>;
 export type NoProjectInbox = z.infer<typeof noProjectInbox>;

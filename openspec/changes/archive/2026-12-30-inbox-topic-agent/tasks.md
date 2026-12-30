@@ -8,11 +8,12 @@
 
 ## 2. Session of a topic
 
-- [x] 2.1 Remove `UNTRUSTED_MODEL` from the Claude Code plugin, and pass the agent options to the closed session.
-- [x] 2.2 Start a Full access session in `daemon/src/inbox/triage.ts`: the folder check, the host with the Orca fallback, the plugin launch, the guide as context, `purpose` in `launch.json`.
+- [x] 2.1 Remove `UNTRUSTED_MODEL` from the Claude Code plugin, and pass the agent options to the session.
+- [x] 2.2 Start the session with the choices of the topic in `daemon/src/inbox/triage.ts`: the folder check, the host with the Orca fallback, the plugin launch, the guide as context, `purpose` in `launch.json`.
 - [x] 2.3 Refuse a permission request and a question tool of an Inbox session in `aw-hook.ts`.
 - [x] 2.4 Add the panes of the Inbox sessions to the caller rule. Add the `aw source` and `aw inbox` write commands to the person commands.
 - [x] 2.5 Restart a session between 2 items when its settings change.
+- [x] 2.6 Remove the closed session and "Agent access": each topic runs a normal agent session.
 
 ## 3. Collector and tools
 
@@ -21,12 +22,14 @@
 - [x] 3.3 Merge the health of the topic devices for the source status.
 - [x] 3.4 Add `inbox_cards`, `inbox_card` and `card_invalid`, `replaces` of `card_add`, the instruction and the topic boundary. Write the guide of the agent.
 - [x] 3.5 Add the fields to the local API and the CLI. Generate `contracts/openapi.yaml`.
-- [x] 3.6 Add an e2e test with the fake agent: a Full access topic that works longer than the limit, a refused person route, a merge of cards.
+- [x] 3.5a Keep a "Run now" that comes during a turn for the next batch.
+- [x] 3.6 Add an e2e test with the fake agent: a topic that works longer than the limit, a refused person route, a merge of cards.
 
 ## 4. Apps
 
 - [x] 4.1 Desktop topic dialog and topic block.
 - [x] 4.1a Use one set of session fields (`SessionFields.tsx`) in the topic dialog, New task, the Inbox card and Start session.
+- [x] 4.1b Use fixed labels in the desktop app and the phone app. Put the explanation of a label behind an info icon (`InfoLabel`).
 - [x] 4.2 Desktop Inbox: topic, filters, counts, invalid card, stopped session row.
 - [x] 4.3 Phone Inbox: topic, filters, counts, invalid card, "Mark valid", the stopped rows of each topic device.
 - [x] 4.4 Check the desktop and the phone screens, and take screenshots.
@@ -35,5 +38,5 @@
 
 - [x] 5.1 Write `docs/decisions/2026-12-30-inbox-topic-agent.md`. Update the decision of 2026-11-27, `docs/design.md`, `docs/architecture.md` and `README.md`.
 - [x] 5.2 Run `task check`, the e2e tests on Linux and macOS, and `task leakcheck`.
-- [x] 5.3 Run one real Full access session on a Linux computer with a cheap model and a private test topic. Check that no approval prompt waits.
+- [x] 5.3 Run one real session on a Linux computer with a cheap model and a private test topic. Check that no approval prompt waits.
 - [x] 5.4 Add a folder that is no git repository to Orca with `--kind folder` in `plugins/host-orca`, so that a topic can run in Orca in any folder.

@@ -332,7 +332,7 @@ describe("Sources page", () => {
     expect(bodies[1]!.topics.map((t) => t.id)).toEqual(["billing", "direct"]);
   });
 
-  // Openspec inbox-topic-agent: the computer, the agent and its access.
+  // Openspec inbox-topic-agent: the computer and the agent.
   const settings = async (name: string) => {
     await userEvent.click(
       within(await block(name)).getByRole("button", { name: `Settings of ${name}` }),
@@ -345,7 +345,7 @@ describe("Sources page", () => {
   };
   const save = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Save" });
 
-  it("saves a topic on another computer with Full access, and shows both in the block", async () => {
+  it("saves a topic with the session choices of a task, and shows its computer in the block", async () => {
     const bodies = stored();
     const dialog = await settings("API platform");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Device" }));
@@ -354,18 +354,18 @@ describe("Sources page", () => {
       "ubuntu-01",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "macbook-pro" }));
-    expect(within(dialog).queryByRole("textbox", { name: /^Folder/ })).toBeNull();
-    await userEvent.click(within(dialog).getByRole("radio", { name: "Full access" }));
-    expect(within(dialog).getByText(/Other people write these messages/)).toBeTruthy();
-    // Full access needs an absolute folder.
-    expect(save(dialog).hasAttribute("disabled")).toBe(true);
-    const folder = within(dialog).getByRole("textbox", { name: "Folder on macbook-pro" });
+    // The label has no device name: an info icon explains the field.
+    const folder = within(dialog).getByRole("textbox", { name: "Folder" });
+    expect(within(dialog).getByLabelText(/^The folder on the selected device/)).toBeTruthy();
+    expect(save(dialog).hasAttribute("disabled")).toBe(false);
     await userEvent.type(folder, "reviews");
     expect(save(dialog).hasAttribute("disabled")).toBe(true);
     await userEvent.clear(folder);
     await userEvent.type(folder, "/work/reviews");
     await userEvent.click(within(dialog).getByRole("radio", { name: "Orca" }));
+    expect(within(dialog).queryByText(/Other people write the messages/)).toBeNull();
     await choose(dialog, "Permissions", "Skip permissions");
+    expect(within(dialog).getByText(/Other people write the messages/)).toBeTruthy();
     await choose(dialog, "Model", "sonnet");
     const limit = within(dialog).getByRole("textbox", { name: "Time limit of a batch" });
     expect((limit as HTMLInputElement).value).toBe("10m");
@@ -377,7 +377,6 @@ describe("Sources page", () => {
       ...SESSION,
       paused: true,
       device: "macbook-pro",
-      access: "full",
       folder: "/work/reviews",
       host: "orca",
       permission_mode: "skip",
@@ -386,19 +385,16 @@ describe("Sources page", () => {
     });
     const api = await block("API platform");
     expect(await within(api).findByText(/every 15m · macbook-pro/)).toBeTruthy();
-    expect(within(api).getByText("Full access")).toBeTruthy();
   });
 
-  it("writes no choice that nobody made, and drops the choices of Full access with Sort only", async () => {
+  it("writes no choice that nobody made, and no empty folder", async () => {
     const bodies = stored({
       topics: [
         topic("billing", "Billing", {
           direct: true,
           session: {
             ...SESSION,
-            access: "full",
             folder: "/work/reviews",
-            host: "orca",
             batch_limit_min: 45,
           },
         }),
@@ -414,7 +410,7 @@ describe("Sources page", () => {
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(byId(bodies[0]!, "direct").session).toEqual(SESSION);
     dialog = await settings("Billing");
-    await userEvent.click(within(dialog).getByRole("radio", { name: "Sort only" }));
+    await userEvent.clear(within(dialog).getByRole("textbox", { name: "Folder" }));
     // The default limit is not stored, also when the person types it.
     const limit = within(dialog).getByRole("textbox", { name: "Time limit of a batch" });
     await userEvent.clear(limit);
@@ -459,7 +455,6 @@ describe("Sources page", () => {
     const session = {
       ...SESSION,
       device: "mac-mini-lab",
-      access: "full" as const,
       folder: "/work/reviews",
       host: "orca" as const,
     };

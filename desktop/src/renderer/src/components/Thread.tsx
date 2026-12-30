@@ -566,7 +566,7 @@ export function Composer({
       <AttachmentBox attachments={images} disabled={!running || busy}>
         <TextField
           fullWidth
-          label={`Message to ${task.assignee ?? "the agent"}`}
+          label="Message"
           placeholder={
             question
               ? "Reply, or ask the agent…"

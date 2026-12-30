@@ -437,7 +437,7 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
   }, 120_000);
 
   // Openspec inbox-topic-agent: the agent works with its own tools in the folder of the person.
-  it("runs a Full access topic: its tools, no gate, no person action, and one batch at a time", async () => {
+  it("runs a topic in a folder: its tools, no gate, no person action, and one batch at a time", async () => {
     const work = await tempDir("aw-reviews-");
     const source = new FakeSource();
     source.add({ id: "m1", conversation: "ch-billing", text: "Please review 41", at: iso(5) });
@@ -464,16 +464,16 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     const file = join(d.home, "instruction.md");
     await writeFile(file, instruction);
     const set = ["source", "topic", "set", "billing", "--instruction-file", file];
-    const noFolder = await d.aw([...set, "--access", "full"]);
-    expect(noFolder.code).not.toBe(0);
-    expect(noFolder.stderr).toContain("Full access needs an absolute folder");
+    const relative = await d.aw([...set, "--folder", "reviews"]);
+    expect(relative.code).not.toBe(0);
+    expect(relative.stderr).toContain("Use an absolute path");
     const saved = await d.aw([
       ...set,
-      ...["--access", "full", "--folder", work, "--permissions", "skip"],
+      ...["--folder", work, "--permissions", "skip"],
       ...["--option", "model=sonnet", "--limit", "45"],
     ]);
     expect(saved.code, saved.stderr).toBe(0);
-    for (const text of ["full access", work, "skip", "model=sonnet", "limit 45 min"]) {
+    for (const text of ["tmux", work, "permissions skip", "model=sonnet", "limit 45 min"]) {
       expect(saved.stdout).toContain(text);
     }
     expect((await d.aw(["source", "start", "billing"])).code).toBe(0);
@@ -519,14 +519,14 @@ describe.skipIf(!TEST_TMUX)("Inbox on the collecting device", () => {
     expect(await inbox.cards("acme", { state: "invalid" })).toHaveLength(1);
   }, 120_000);
 
-  it("runs a Full access topic in Orca, in a folder that is no git repository", async () => {
+  it("runs a topic in Orca, in a folder that is no git repository", async () => {
     const work = await tempDir("aw-reviews-");
     const source = new FakeSource();
     source.add({ id: "m1", conversation: "ch-billing", text: "Please review 41", at: iso(5) });
     awd = await setup(source, "fake");
     const d = awd;
     await configure(d, { ...SESSION, instruction: "run: pwd", paused: true });
-    const args = ["--access", "full", "--folder", work, "--permissions", "skip", "--host", "orca"];
+    const args = ["--folder", work, "--permissions", "skip", "--host", "orca"];
     const saved = await d.aw(["source", "topic", "set", "billing", ...args]);
     expect(saved.code, saved.stderr).toBe(0);
     expect((await d.aw(["source", "start", "billing"])).code).toBe(0);

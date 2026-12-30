@@ -303,7 +303,7 @@ describe("message to a session by a session caller", () => {
   });
 });
 
-// Openspec inbox-topic-agent, design 5: a Full access agent never acts as the person.
+// Openspec inbox-topic-agent, design 5: the agent of a topic never acts as the person.
 describe("a process of an Inbox session", () => {
   it("gets 403 on a person route with no token, and the person does not", async () => {
     peer = ELECTRON;

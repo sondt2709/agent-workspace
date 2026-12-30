@@ -168,7 +168,7 @@ export const launchFile = z.object({
   /** The wait for /readyz in ms. Default 10,000 (tests give a short one). */
   ready_wait_ms: z.int().positive().optional(),
   /**
-   * `inbox`: an Inbox session with Full access (openspec inbox-topic-agent). Nobody watches it, so
+   * `inbox`: an Inbox session (openspec inbox-topic-agent). Nobody watches it, so
    * the hook refuses each permission request and each question. Absent: a task session.
    */
   purpose: z.literal("inbox").optional(),

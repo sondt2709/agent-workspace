@@ -2,12 +2,10 @@
 // inbox-topic-agent): one agent session for a topic, with its own MCP token of the kind `triage`.
 // It is not a task: it has no task log. Only a person starts or resumes it (openspec
 // agent-session-link). awd sends one short input line for each item to the running session; the
-// agent reads the messages with the Inbox MCP tools. Two forms:
-//   sort  the default: tmux, its own folder, no user settings, read tools only, no hooks;
-//   full  the folder, the tools and the settings of the person, with the AW plugin and its hooks.
-import { topicAccessOf } from "@aw/client/inbox-plan";
+// agent reads the messages with the Inbox MCP tools. It is a normal agent session, as a task has:
+// the AW plugin with its hooks, and the tools, the skills and the settings of the person.
 import type { AgentRuntimeAdapter, PaneRef, SessionHost } from "@aw/plugin-api";
-import type { TopicAccess, TopicSession } from "@aw/schema";
+import type { TopicSession } from "@aw/schema";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "../log.ts";
@@ -19,45 +17,27 @@ import {
   sessionPaths,
   writePrivate,
   type LaunchFile,
-  type SessionPaths,
 } from "../sessions/records.ts";
 import { readSpool } from "../sessions/spool.ts";
 import type { Settings } from "../settings.ts";
 
-/**
- * The tools that the triage session never gets. The untrusted launch already gives only Read, Glob
- * and Grep; the deny rules stay as a second guard.
- */
-export const TRIAGE_DENY = [
-  "Bash",
-  "Write",
-  "Edit",
-  // No MultiEdit: Claude Code 2.1.332 has no such tool and warns that the rule matches no tool.
-  "NotebookEdit",
-  "WebFetch",
-  "WebSearch",
-  "Task",
-];
-
 /** The choices of a topic that the launch of its session uses (openspec inbox-topic-agent). */
 export interface TopicLaunch {
   agent: string;
-  access: TopicAccess;
   host: "tmux" | "orca";
+  /** The folder of the person, or null: a folder that AW keeps for the topic. */
   folder: string | null;
   permissionMode: string;
   agentOptions: Record<string, string | boolean>;
 }
 
-/** The choices of a topic with the defaults. A Sort only session has no host, folder or mode. */
+/** The choices of a topic with the defaults. */
 export function topicLaunch(session: TopicSession): TopicLaunch {
-  const full = topicAccessOf({ session }) === "full";
   return {
     agent: session.agent ?? "claude",
-    access: full ? "full" : "sort",
-    host: full ? (session.host ?? "tmux") : "tmux",
-    folder: full ? (session.folder ?? null) : null,
-    permissionMode: full ? (session.permission_mode ?? "default") : "default",
+    host: session.host ?? "tmux",
+    folder: session.folder ?? null,
+    permissionMode: session.permission_mode ?? "default",
     agentOptions: session.agent_options ?? {},
   };
 }
@@ -69,7 +49,7 @@ export function topicLaunch(session: TopicSession): TopicLaunch {
 export function launchKeys(launch: TopicLaunch): { identity: string; options: string } {
   const options = Object.entries(launch.agentOptions).sort(([a], [b]) => (a < b ? -1 : 1));
   return {
-    identity: JSON.stringify([launch.agent, launch.access, launch.folder]),
+    identity: JSON.stringify([launch.agent, launch.folder]),
     options: JSON.stringify([launch.host, launch.permissionMode, options]),
   };
 }
@@ -94,8 +74,8 @@ export interface TriageOptions {
   /** The folder of the images of the Inbox asks (openspec image-attachments), or absent. */
   imagesDir?: string;
   /**
-   * The checkouts of the projects of the topic on this device: the session can read them, not
-   * write them (spec inbox-triage "Triage session"). Read at each start.
+   * The checkouts of the projects of the topic on this device: the guide names them, and the
+   * session can read them with no permission (spec inbox-triage "Triage session"). Read at each start.
    */
   checkouts: () => Promise<string[]>;
   session: string;
@@ -120,18 +100,16 @@ export interface TriageOptions {
 }
 
 /**
- * The guide of the session: the role, the loop and the fixed rules. The CLAUDE.md of a Sort only
- * session, the SessionStart context of a Full access session. The instruction of the person is not
+ * The guide of the session: the role, the loop and the fixed rules. It is the SessionStart context,
+ * so AW writes no file in the working folder. The instruction of the person is not
  * in it: `inbox_batch` and `inbox_cards` give the current one (openspec inbox-topic-agent).
  */
 export function triageGuide(o: {
   topic: string;
   projects?: readonly string[];
   checkouts?: readonly string[];
-  access?: TopicAccess;
 }): string {
   const { topic, projects = [], checkouts = [] } = o;
-  const full = o.access === "full";
   const list = projects.map((p) => `\`${p}\``).join(", ");
   const project =
     projects.length === 0
@@ -143,29 +121,21 @@ export function triageGuide(o: {
     `# AW Inbox session: ${topic}`,
     "",
     `You handle the chat messages of the topic "${topic}" for one person, and you keep the cards of this topic in the AW Inbox. ${project} Skip a thread that is not about this topic: another session can have it.`,
-    ...(full
-      ? [
-          "",
-          "You have your own tools, skills and MCP servers. Use them only for the work that the instruction of the person tells you to do. This session is not an AW task: use only the Inbox tools of the AW MCP server.",
-          "No person watches this session. AW refuses a tool that needs a permission, and a question to the person. Then go on, and write the open point in the card.",
-        ]
-      : ["", "You only use the AW MCP tools. You cannot post to the chat."]),
+    "",
+    "You have your own tools, skills and MCP servers. Use them only for the work that the instruction of the person tells you to do. This session is not an AW task: use only the Inbox tools of the AW MCP server.",
+    "No person watches this session. AW refuses a tool that needs a permission, and a question to the person. Then go on, and write the open point in the card.",
     ...(checkouts.length === 0
       ? []
       : [
           "",
-          `You can read the code of the projects in ${checkouts.map((c) => `\`${c}\``).join(", ")}${full ? "" : " with Read, Glob and Grep, to suggest a better task or answer. Do not change files"}.`,
+          `You can read the code of the projects in ${checkouts.map((c) => `\`${c}\``).join(", ")}.`,
         ]),
     "",
     "## Batch",
     "",
     "1. An input `[AW triage batch <id>]`: call `inbox_batch`. It gives the current instruction of the person and the new messages, grouped by conversation and thread, with the card of each thread that has one.",
     "2. Call `inbox_cards`. It gives the cards of this topic that exist.",
-    ...(full
-      ? [
-          "3. Do the work of the instruction for each thread. Do the work before you write the card.",
-        ]
-      : ["3. Read the instruction. It tells you what is important for the person."]),
+    "3. Do the work of the instruction for each thread. Do the work before you write the card.",
     "4. For each thread: when it has a card, call `card_update` with the new message ids and the changed fields. Else call `card_add`.",
     "   - category: `action` (someone asks the person to do work), `question` (someone asks the person a question), `info` (news, no reply needed).",
     "   - urgency: `high` only when a person waits for the person today; `low` for news; else `normal`.",
@@ -209,9 +179,13 @@ export class TriageSession {
     return this.#o.session;
   }
 
-  /** The working folder: the folder of the person, or the own folder of a Sort only session. */
+  /**
+   * The working folder: the folder of the person, or a folder of the topic in `worktrees/`, the part
+   * of AW_HOME where the AW guard lets a session work.
+   */
   get folder(): string {
-    return this.#o.launch.folder ?? join(this.#o.stateDir, "sessions", this.#o.key);
+    const { settings, workspace, key, launch } = this.#o;
+    return launch.folder ?? join(settings.home, "worktrees", "inbox", workspace, key);
   }
 
   /** The keys of the choices that this object starts the session with. */
@@ -270,7 +244,7 @@ export class TriageSession {
 
   /**
    * The host of a new pane. Orca that is off or missing, or an agent version that AW does not
-   * cover, gives tmux and a notice with the cause (spec inbox-triage "Agent access of a topic").
+   * cover, gives tmux and a notice with the cause (spec inbox-triage "Session of a topic").
    */
   async #chooseHost(tools: SessionTools, covered: boolean): Promise<SessionHost> {
     this.#notice = null;
@@ -290,11 +264,9 @@ export class TriageSession {
 
   /**
    * Reads the new hook events of the session: a prompt or a tool starts a turn, a stop ends it.
-   * An event of another agent session (a child agent) does not count. Null with no news. A Sort
-   * only session has no hooks.
+   * An event of another agent session (a child agent) does not count. Null with no news.
    */
   async turn(): Promise<TurnSignal | null> {
-    if (this.#o.launch.access !== "full") return null;
     const { spool } = sessionPaths(this.#o.settings.home, this.id);
     const files = await readSpool(spool);
     if (files.length === 0) return null;
@@ -343,18 +315,17 @@ export class TriageSession {
     const { adapter, covered } = this.#agent(tools);
     const paths = sessionPaths(settings.home, this.id);
     await prepareSessionFolder(paths);
-    const full = choice.access === "full";
-    if (full) {
-      if (choice.folder === null) throw new Error("Full access needs an absolute folder");
+    if (choice.folder === null) await mkdir(this.folder, { recursive: true, mode: 0o700 });
+    else {
       await checkFolder(choice.folder, {
         device: this.#o.device,
         home: settings.home,
         workspaces: this.#o.workspaceFolders(),
       });
-      // The hook events of an earlier pane say nothing about the new one.
-      for (const { name } of await readSpool(paths.spool)) {
-        await rm(join(paths.spool, name), { force: true });
-      }
+    }
+    // The hook events of an earlier pane say nothing about the new one.
+    for (const { name } of await readSpool(paths.spool)) {
+      await rm(join(paths.spool, name), { force: true });
     }
     const checkouts = await this.#o.checkouts();
     const readDirs = [
@@ -366,13 +337,23 @@ export class TriageSession {
       topic: this.#o.topic,
       projects: this.#o.projects,
       checkouts,
-      access: choice.access,
     });
+    await writePrivate(paths.context, guide);
+    await writePrivate(
+      paths.settings,
+      // No statusLine of AW: the usage windows belong to a task session.
+      sessionSettingsFile(
+        { adapter, pluginDir: tools.pluginDir },
+        {
+          permissionMode: choice.permissionMode,
+          agentTeams: false,
+          agentOptions: choice.agentOptions,
+          readDirs,
+        },
+      ),
+    );
     // The token before the window: aw-launch reads it (the same file as a task session).
     await this.#o.tokens.ensure(this.id);
-    const untrusted = full
-      ? await this.#writeFull(paths, tools, adapter, readDirs, guide)
-      : await this.#writeSort(paths, adapter, readDirs, guide);
     const messageFile = mode === "new" ? paths.firstInput : paths.continueInput;
     await writePrivate(messageFile, text);
     const launch: LaunchFile = {
@@ -388,7 +369,6 @@ export class TriageSession {
         permissionMode: choice.permissionMode,
         model: this.#o.model,
         agentOptions: choice.agentOptions,
-        ...(untrusted ? { untrusted } : {}),
       }),
       message_file: messageFile,
       socket: settings.socketPath,
@@ -397,31 +377,26 @@ export class TriageSession {
         AW_NODE: process.execPath,
         AW_WORKSPACE: this.#o.workspace,
         HOME: settings.userHome,
-        PATH: full
-          ? `${join(tools.pluginDir, "bin")}:${settings.sessions.path}`
-          : settings.sessions.path,
+        PATH: `${join(tools.pluginDir, "bin")}:${settings.sessions.path}`,
         CLAUDE_CODE_NONBLOCKING_STDOUT: "1",
         ...(settings.sessions.claudeConfigEnv
           ? { CLAUDE_CONFIG_DIR: settings.sessions.claudeConfigEnv }
           : {}),
-        // A Sort only session has no AW_HOOK: the hooks of the AW plugin do nothing (design 6).
-        ...(full ? { AW_SESSION: this.id, AW_CLI: tools.awCli, AW_HOOK: tools.awHook } : {}),
+        AW_SESSION: this.id,
+        AW_CLI: tools.awCli,
+        AW_HOOK: tools.awHook,
       },
       trust: covered,
       state_file: join(settings.sessions.claudeConfigEnv ?? settings.userHome, ".claude.json"),
       backup_dir: join(settings.home, "backups"),
-      ...(full
-        ? {
-            purpose: "inbox" as const,
-            guard: {
-              home: settings.home,
-              user_home: settings.userHome,
-              workspaces: this.#o.workspaceFolders(),
-              credentials_dir: null,
-              cwd: this.folder,
-            },
-          }
-        : {}),
+      purpose: "inbox",
+      guard: {
+        home: settings.home,
+        user_home: settings.userHome,
+        workspaces: this.#o.workspaceFolders(),
+        credentials_dir: null,
+        cwd: this.folder,
+      },
     };
     await writePrivate(paths.launch, `${JSON.stringify(launch, null, 2)}\n`);
     const host = await this.#chooseHost(tools, covered);
@@ -433,54 +408,9 @@ export class TriageSession {
     });
     this.#started = true;
     this.#o.log.info(
-      { workspace: this.#o.workspace, session: this.#o.key, mode, access: choice.access },
+      { workspace: this.#o.workspace, session: this.#o.key, mode },
       "The Inbox session starts",
     );
-  }
-
-  /**
-   * The files of a Sort only session. It reads messages of other people: no user settings, only the
-   * AW MCP server, and reads only in the knowledge folder and the checkouts of the topic.
-   */
-  async #writeSort(
-    paths: SessionPaths,
-    adapter: AgentRuntimeAdapter,
-    readDirs: string[],
-    guide: string,
-  ): Promise<{ mcpConfigFile: string; readDirs: string[] }> {
-    await mkdir(this.folder, { recursive: true });
-    await writePrivate(join(this.folder, "CLAUDE.md"), guide);
-    const untrusted = adapter.untrustedFiles(readDirs);
-    const mcpConfigFile = join(paths.dir, "triage-mcp.json");
-    await writePrivate(mcpConfigFile, untrusted.mcpConfig);
-    const permissions = { allow: untrusted.allow, deny: TRIAGE_DENY };
-    await writePrivate(paths.settings, `${JSON.stringify({ permissions }, null, 2)}\n`);
-    return { mcpConfigFile, readDirs };
-  }
-
-  /** The files of a Full access session: AW writes no file in the folder of the person. */
-  async #writeFull(
-    paths: SessionPaths,
-    tools: SessionTools,
-    adapter: AgentRuntimeAdapter,
-    readDirs: string[],
-    guide: string,
-  ): Promise<null> {
-    await writePrivate(paths.context, guide);
-    await writePrivate(
-      paths.settings,
-      // No statusLine of AW: the usage windows belong to a task session.
-      sessionSettingsFile(
-        { adapter, pluginDir: tools.pluginDir },
-        {
-          permissionMode: this.#o.launch.permissionMode,
-          agentTeams: false,
-          agentOptions: this.#o.launch.agentOptions,
-          readDirs,
-        },
-      ),
-    );
-    return null;
   }
 
   /** Stops the session and revokes its token ("Pause", another collecting device). */

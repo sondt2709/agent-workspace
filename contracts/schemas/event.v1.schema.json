@@ -2797,7 +2797,6 @@
                         "maxLength": 63,
                         "pattern": "^[a-z][a-z0-9-]*$"
                       },
-                      "access": { "type": "string", "enum": ["sort", "full"] },
                       "host": { "type": "string", "enum": ["tmux", "orca"] },
                       "folder": { "type": "string", "maxLength": 4096, "pattern": "^\\/" },
                       "permission_mode": {

@@ -246,7 +246,7 @@ describe("New task with the section Agent session (agent-session-link)", () => {
     await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
     const button = screen.getByRole<HTMLButtonElement>("button", { name: "Create task" });
     expect(button.disabled).toBe(true);
-    await userEvent.type(section().getByLabelText("Folder on macbook-pro"), "/work/billing-api");
+    await userEvent.type(section().getByRole("textbox", { name: "Folder" }), "/work/billing-api");
     expect(button.disabled).toBe(false);
     await userEvent.click(button);
     await waitFor(() =>

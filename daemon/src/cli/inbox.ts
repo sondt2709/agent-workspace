@@ -12,7 +12,6 @@ import {
 import {
   DEFAULT_BATCH_LIMIT_MIN,
   sessionOf,
-  topicAccessOf,
   topicDevice,
   topicHasItems,
   topicId,
@@ -60,17 +59,16 @@ export function cardText(card: InboxCard): string {
 const sessionWord = (t: TopicInbox) =>
   t.session.paused ? "stopped" : topicHasItems(t) ? "started" : "no session";
 
-/** The computer, the access and the other choices of a topic session in `aw source show`. */
+/** The computer and the other choices of a topic session in `aw source show`. */
 function sessionLine(source: InboxSource, t: TopicInbox): string {
   const s = t.session;
-  const full = topicAccessOf(t) === "full";
   const options = Object.entries(s.agent_options ?? {}).map(([k, v]) => `${k}=${String(v)}`);
   return [
     `  runs on ${topicDevice(source, t) ?? "no device"}`,
     ...(s.agent ? [s.agent] : []),
-    ...(full
-      ? ["full access", s.folder ?? "no folder", s.host ?? "tmux", s.permission_mode ?? "default"]
-      : ["sort only"]),
+    s.host ?? "tmux",
+    ...(s.folder ? [s.folder] : []),
+    `permissions ${s.permission_mode ?? "default"}`,
     ...options,
     `limit ${s.batch_limit_min ?? DEFAULT_BATCH_LIMIT_MIN} min`,
   ].join(" · ");
@@ -228,7 +226,6 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
   const sessionChange = async (options: {
     device?: string | boolean | undefined;
     agent?: string | undefined;
-    access?: string | undefined;
     host?: string | undefined;
     folder?: string | undefined;
     permissions?: string | undefined;
@@ -239,9 +236,6 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
     const out: Partial<TopicInbox["session"]> = {};
     if (typeof options.device === "string") out.device = options.device;
     if (options.agent !== undefined) out.agent = options.agent;
-    if (options.access !== undefined) {
-      out.access = oneOf(options.access, "--access", ["sort", "full"] as const);
-    }
     if (options.host !== undefined) {
       out.host = oneOf(options.host, "--host", ["tmux", "orca"] as const);
     }
@@ -330,13 +324,9 @@ export function addInboxCommands(program: Command, ctx: InboxCommandContext): vo
     .option("--device <device>", "the computer that runs the session")
     .option("--no-device", "run the session on the collecting device")
     .option("--agent <name>", "the agent, for example claude")
-    .option(
-      "--access <sort|full>",
-      "sort: read tools only; full: the tools and settings of the user on that computer",
-    )
-    .option("--host <tmux|orca>", "the session host (full access)")
-    .option("--folder <path>", "the absolute working folder (full access)")
-    .option("--permissions <mode>", "default, accept_edits or skip (full access)")
+    .option("--host <tmux|orca>", "the session host")
+    .option("--folder <path>", "the absolute working folder")
+    .option("--permissions <mode>", "default, accept_edits or skip")
     .option("--option <key=value...>", "an option of the agent, for example model=sonnet")
     .option("--limit <minutes>", "the time limit of a batch, 1 to 1440 minutes")
     .option("--instruction-file <file>", "the file with the instruction for the agent")

@@ -2723,19 +2723,13 @@ components:
                     type: string
                     maxLength: 63
                     pattern: ^[a-z][a-z0-9-]*$
-                  access:
-                    description: "full: the tools and the settings of the user, in `folder`.
-                      Default: sort"
-                    type: string
-                    enum:
-                      - sort
-                      - full
                   host:
                     type: string
                     enum:
                       - tmux
                       - orca
                   folder:
+                    description: "The working folder; absent: a folder that AW keeps for the topic"
                     type: string
                     maxLength: 4096
                     pattern: ^\/
@@ -12803,19 +12797,13 @@ paths:
                             type: string
                             maxLength: 63
                             pattern: ^[a-z][a-z0-9-]*$
-                          access:
-                            description: "full: the tools and the settings of the user, in `folder`.
-                              Default: sort"
-                            type: string
-                            enum:
-                              - sort
-                              - full
                           host:
                             type: string
                             enum:
                               - tmux
                               - orca
                           folder:
+                            description: "The working folder; absent: a folder that AW keeps for the topic"
                             type: string
                             maxLength: 4096
                             pattern: ^\/

@@ -6,7 +6,6 @@ import {
   DEFAULT_BATCH_LIMIT_MIN,
   inboxPlan,
   sessionOf,
-  topicAccessOf,
   topicDevice,
   topicHasItems,
   topicId,
@@ -398,9 +397,6 @@ function TopicBlock(props: {
             every {everyText(topic.session.every_min)}
             {props.device ? ` · ${props.device}` : ""}
           </Typography>
-        )}
-        {topicAccessOf(topic) === "full" && (
-          <Chip size="small" variant="outlined" color="warning" label="Full access" />
         )}
         {working !== null && (
           <Typography variant="body2" color="text.secondary">

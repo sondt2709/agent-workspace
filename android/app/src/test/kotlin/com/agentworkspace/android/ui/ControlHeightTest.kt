@@ -77,13 +77,13 @@ class ControlHeightTest {
                 MessageField(
                     value = "Fix this layout",
                     onValueChange = {},
-                    label = "To claude@ubuntu-01",
+                    label = "Message",
                     onSend = {},
                     images = ImageBox(AttachmentDraft(), {}, {}),
                 )
             }
         }
-        val field = compose.onNodeWithContentDescription("To claude@ubuntu-01")
+        val field = compose.onNodeWithContentDescription("Message")
         val attach = compose.onNodeWithContentDescription("Attach")
         val send = compose.onNodeWithText("Send")
         for (node in listOf(field, attach, send)) node.assertHeightIsEqualTo(36.dp)

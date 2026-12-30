@@ -95,7 +95,7 @@ describe("AttachmentBox in the task message box", () => {
 
   it("takes a pasted image and keeps a paste of text as text", async () => {
     showComposer();
-    const field = screen.getByRole("textbox", { name: /Message to/ });
+    const field = screen.getByRole("textbox", { name: /^Message$/ });
     fireEvent.paste(field, {
       clipboardData: {
         items: [{ kind: "file", type: "image/png", getAsFile: () => png("image.png") }],

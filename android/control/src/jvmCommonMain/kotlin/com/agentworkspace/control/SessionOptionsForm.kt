@@ -151,11 +151,6 @@ object SessionOptionTexts {
             else -> "Separate worktree"
         }
 
-    /** The label of the folder field: the folder is on the device of the agent. */
-    fun folderLabel(assignee: String?): String =
-        assignee?.substringAfter('@', "")?.takeIf { it.isNotEmpty() }?.let { "Folder on $it" }
-            ?: "Folder on the computer"
-
     /** The warning under the form, or null. */
     fun warnings(
         draft: SessionOptionsDraft,

@@ -61,7 +61,7 @@ export const HUMAN_COMMANDS: ReadonlySet<string> = new Set<string>([
   "sync peer add",
   "sync peer remove",
   // The sources and the cards (openspec inbox-topic-agent): the agent of a topic never changes its
-  // own access, and it writes cards only with its Inbox tools.
+  // own settings, and it writes cards only with its Inbox tools.
   "inbox read",
   "inbox unread",
   "inbox done",

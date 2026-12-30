@@ -1,5 +1,5 @@
-// The folder that a person chose for a session: a task that works in another folder, or an Inbox
-// topic with Full access.
+// The folder that a person chose for a session: a task that works in another folder, or the
+// folder of an Inbox topic.
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 

@@ -79,7 +79,7 @@ export function AgentDeviceFields(props: {
   );
 }
 
-/** A choice with one radio button for each value: "Runs in", "Work in", "Agent access". */
+/** A choice with one radio button for each value: "Runs in", "Work in". */
 export function RadioField<T extends string>(props: {
   label: string;
   value: T;
@@ -121,7 +121,6 @@ export function PermissionsField<T extends PermissionMode | "project">(props: {
   value: T;
   projectDefault?: PermissionMode;
   onChange: (mode: T) => void;
-  helperText?: string | undefined;
   disabled?: boolean | undefined;
 }) {
   return (
@@ -131,7 +130,6 @@ export function PermissionsField<T extends PermissionMode | "project">(props: {
       value={props.value}
       disabled={props.disabled}
       onChange={(e) => props.onChange(e.target.value as T)}
-      helperText={props.helperText}
     >
       {props.projectDefault && (
         <MenuItem value="project">Project default · {MODE_LABEL[props.projectDefault]}</MenuItem>

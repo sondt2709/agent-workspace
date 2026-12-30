@@ -734,7 +734,7 @@ describe("Collector topics with session choices", () => {
     const t = topic("reviews", [channel("ch-billing", "~billing", "all")], { paused });
     return { ...t, session: { ...t.session, ...session } };
   };
-  const FULL = { access: "full", folder: "/work/reviews" };
+  const FOLDER = { folder: "/work/reviews" };
   const message = (at: string, id = "b1") => ({
     id,
     conversation: "ch-billing",
@@ -817,7 +817,7 @@ describe("Collector topics with session choices", () => {
   });
 
   it("sends nothing while a turn runs, and counts the limit from the last hook event", async () => {
-    const t = routing({ topics: [reviews(FULL)] });
+    const t = routing({ topics: [reviews(FOLDER)] });
     t.source.add(message(t.at(3)));
     await t.collector.tick();
     const session = t.sessions[0]!;
@@ -843,7 +843,7 @@ describe("Collector topics with session choices", () => {
   });
 
   it("sends the next item only after the turn ends, also after inbox_done", async () => {
-    const t = routing({ topics: [reviews({ ...FULL, every_min: 1 })] });
+    const t = routing({ topics: [reviews({ ...FOLDER, every_min: 1 })] });
     t.source.add(message(t.at(3)));
     await t.collector.tick();
     const session = t.sessions[0]!;
@@ -857,6 +857,31 @@ describe("Collector topics with session choices", () => {
     session.signal = { working: false };
     await t.collector.tick();
     expect(session.sent).toEqual([expect.stringMatching(/^\[AW triage batch /)]);
+  });
+
+  it("keeps a Run now that comes during a turn, and uses it for one batch", async () => {
+    const t = routing({ topics: [reviews(FOLDER)] });
+    t.source.add(message(t.at(3)));
+    await t.collector.tick();
+    const session = t.sessions[0]!;
+    session.signal = { working: true };
+    await t.collector.tick();
+    await t.collector.done("reviews", t.collector.item("reviews")!.id);
+    t.source.add(message(t.at(0), "b2"));
+    Object.assign(t.view.sources[0]!, { run_requested: { event: "run-1", at: t.at(0) } });
+    await t.collector.tick();
+    expect(session.sent).toEqual([]);
+    // The turn ends: the batch goes at once, not after the 15 minutes of the schedule.
+    session.signal = { working: false };
+    await t.collector.tick();
+    expect(session.sent).toHaveLength(1);
+    // The next message waits for the schedule again.
+    await t.collector.done("reviews", t.collector.item("reviews")!.id);
+    t.clock.advance(5 * minute);
+    t.source.add(message(t.at(0), "b3"));
+    await t.collector.tick();
+    expect(t.routed()).toEqual({ reviews: ["b3"] });
+    expect(session.sent).toHaveLength(1);
   });
 
   it("uses the time limit of the topic, and gives the cause after the second limit", async () => {
@@ -900,13 +925,13 @@ describe("Collector topics with session choices", () => {
     const model = await next({ agent_options: { model: "sonnet" } }, "b3");
     expect(model.last.id).toBe(first.last.id);
     expect(model.last.opened.map((o) => o.mode)).toEqual(["resume"]);
-    // Another access: a new conversation.
-    const full = await next({ ...FULL, agent_options: { model: "sonnet" } }, "b4");
-    expect(full.last.id).not.toBe(first.last.id);
-    expect(full.last.opened.map((o) => o.mode)).toEqual(["new"]);
+    // Another folder: a new conversation.
+    const folder = await next({ ...FOLDER, agent_options: { model: "sonnet" } }, "b4");
+    expect(folder.last.id).not.toBe(first.last.id);
+    expect(folder.last.opened.map((o) => o.mode)).toEqual(["new"]);
   });
 
-  it("does not restart a session of an earlier version, which has no stored choices", async () => {
+  it("starts a session of an earlier version again at the next item: it had no tools", async () => {
     const pane = { host: "tmux", window: "@1", pane: "%1", pid: 1, pgid: 1 };
     const old = { triage_session: "s-old", triage_started: true, triage_pane: pane };
     await writeFile(
@@ -914,18 +939,16 @@ describe("Collector topics with session choices", () => {
       JSON.stringify({ source: "mattermost", planned: true, sessions: { reviews: old } }),
     );
     const t = routing({ topics: [reviews({})] });
-    vi.spyOn(FakeTriage.prototype, "alive").mockResolvedValue(true);
-    const pane2 = vi.spyOn(FakeTriage.prototype, "pane", "get").mockReturnValue(pane);
-    const send = vi.spyOn(FakeTriage.prototype, "send").mockResolvedValue();
-    await t.collector.tick();
-    // The first step takes the choices of the topic, so a later change is seen.
-    expect(t.collector.state!.sessions.reviews!.identity).not.toBeNull();
+    vi.spyOn(FakeTriage.prototype, "alive").mockResolvedValueOnce(true);
     t.source.add(message(t.at(0)));
-    t.clock.advance(minute);
     await t.collector.tick();
-    expect(t.sessions.map((s) => [s.id, s.opened.length, s.stopped])).toEqual([["s-old", 0, 0]]);
-    expect(send).toHaveBeenCalledTimes(1);
-    pane2.mockRestore();
+    expect(
+      t.sessions.map((s) => [s.id === "s-old", s.opened.map((o) => o.mode), s.stopped]),
+    ).toEqual([
+      [true, [], 1],
+      [false, ["new"], 0],
+    ]);
+    expect(t.collector.state!.sessions.reviews!.identity).not.toBeNull();
     vi.restoreAllMocks();
   });
 

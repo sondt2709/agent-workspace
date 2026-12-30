@@ -57,12 +57,13 @@ const sessionBody = z.object({
     .regex(/^[a-z][a-z0-9-]*$/)
     .max(63)
     .optional(),
-  access: z
-    .enum(["sort", "full"])
-    .optional()
-    .describe("full: the tools and the settings of the user, in `folder`. Default: sort"),
   host: z.enum(["tmux", "orca"]).optional(),
-  folder: z.string().max(4096).regex(/^\//, "Use an absolute path").optional(),
+  folder: z
+    .string()
+    .max(4096)
+    .regex(/^\//, "Use an absolute path")
+    .optional()
+    .describe("The working folder; absent: a folder that AW keeps for the topic"),
   permission_mode: z.enum(["default", "accept_edits", "skip"]).optional(),
   agent_options: agentOptions.optional(),
   batch_limit_min: z

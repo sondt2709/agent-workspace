@@ -7,10 +7,10 @@ The agent of an Inbox topic can only sort messages into cards, on the one comput
 **Session of a topic**
 - Each topic gets the session choices of a task: the computer ("Device"), the agent, tmux or Orca, the folder, the permissions and the options of the agent plugin (for example the model).
 - **BREAKING** AW fixes no model. With no choice, the agent uses its own default. The Claude Code plugin no longer adds `--model haiku`.
-- "Agent access" has 2 values. **Sort only** (default) is the closed session of today. **Full access** gives the agent its shell, its skills, the user settings and the user MCP servers, in the folder that the person selects.
+- **BREAKING** The session is a normal agent session, as a task session is: with its shell, its skills, the user settings and the user MCP servers. It runs in the folder that the person selects, or in a folder that AW keeps for the topic.
 - AW gives the current instruction of the topic with each batch. A changed instruction applies to the next batch.
 - AW does not send a batch again while the agent works on it. The time limit of a batch is a setting of the topic (default 10 minutes).
-- awd treats each process of a Full access session as an agent. Such a process cannot use a person route.
+- awd treats each process of an Inbox session as an agent. Such a process cannot use a person route.
 - A tool that needs a permission is refused in an Inbox session, because no person is at the terminal.
 
 **Cards**
@@ -26,7 +26,7 @@ The agent of an Inbox topic can only sort messages into cards, on the one comput
 
 ### Modified Capabilities
 - `inbox-sources`: the device of a topic, and the session settings in the topic dialog.
-- `inbox-triage`: the agent access, the model, the instruction with each batch, the time limit, the cards of the topic.
+- `inbox-triage`: the session of a topic, the model, the instruction with each batch, the time limit, the cards of the topic.
 - `inbox-cards`: the topic, the invalid state, the unread counts, the topic filter and the stopped session on the desktop.
 - `mcp-server`: the tools `inbox_cards`, `inbox_card` and `card_invalid`, and the topic boundary.
 - `local-api`: the caller rule for the processes of an Inbox session, and the card state `valid`.

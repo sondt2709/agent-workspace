@@ -3,11 +3,11 @@
 ### Requirement: Caller in an Inbox session
 awd SHALL treat a process of an Inbox session, or of its process tree, as an agent. A request with no token of such a process SHALL get 403 `refused` on a route with the access `person` or `caller`. The token of an Inbox session SHALL open no local API route.
 
-#### Scenario: Full access agent answers a gate
+#### Scenario: Inbox agent answers a gate
 - **WHEN** a child process of the Inbox session of Billing calls `POST /v1/workspaces/-/gates/<gate>/answer` with no token
 - **THEN** awd answers 403 `refused`, and the gate has no answer
 
-#### Scenario: Full access agent changes its access
+#### Scenario: Inbox agent changes its settings
 - **WHEN** a child process of the Inbox session of Billing calls `PUT /v1/workspaces/-/sources/mattermost` with no token
 - **THEN** awd answers 403 `refused`, and the log has no new `source.configured`
 

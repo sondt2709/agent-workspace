@@ -84,8 +84,6 @@ interface Args {
   resume: string | null;
   name: string | null;
   pluginDir: string | null;
-  /** `--mcp-config`: with `--strict-mcp-config` the only MCP servers (a session of untrusted input). */
-  mcpConfig: string | null;
   /** `--add-dir`: Claude Code 2.1.332 asks the person to trust each folder before the session. */
   addDirs: string[];
   permissionMode: string;
@@ -100,7 +98,6 @@ function parseArgs(argv: string[]): Args {
     resume: null,
     name: null,
     pluginDir: null,
-    mcpConfig: null,
     addDirs: [],
     permissionMode: "default",
     allowedTools: [],
@@ -116,9 +113,6 @@ function parseArgs(argv: string[]): Args {
     else if (arg === "--resume" || arg === "-r") args.resume = next();
     else if (arg === "-n" || arg === "--name") args.name = next();
     else if (arg === "--plugin-dir") args.pluginDir = next();
-    else if (arg === "--mcp-config") args.mcpConfig = next();
-    // The flags of a session of untrusted input: the fake agent needs no more than their values.
-    else if (arg === "--setting-sources" || arg === "--tools") next();
     else if (arg === "--add-dir") args.addDirs.push(next());
     else if (arg === "--permission-mode") args.permissionMode = next();
     else if (arg === "--allowedTools" || arg === "--allowed-tools") {
@@ -150,7 +144,7 @@ const args = parseArgs(process.argv.slice(2));
  * The name prefix of the AW MCP tools: Claude Code names the tools of a server of `--mcp-config`
  * `mcp__<server>__`, and the tools of a plugin server `mcp__plugin_<plugin>_<server>__`.
  */
-const AW_TOOLS = args.mcpConfig ? "mcp__aw__" : "mcp__plugin_aw_aw__";
+const AW_TOOLS = "mcp__plugin_aw_aw__";
 if (args.addDirs.length > 0) {
   // As Claude Code: an added folder that the session has not used asks for trust, and the session
   // waits for a person (captured from Claude Code 2.1.332 on 2026-11-28).
@@ -522,7 +516,7 @@ function expand(value: string): string {
 /** Calls a tool of the server `aw` of the plugin `.mcp.json` (the MCP config of Claude Code). */
 async function mcpCall(name: string, input: Record<string, unknown>): Promise<string> {
   // As Claude Code: the servers of `--mcp-config`, else the `.mcp.json` of the plugin.
-  const file = args.mcpConfig ?? join(args.pluginDir ?? "", ".mcp.json");
+  const file = join(args.pluginDir ?? "", ".mcp.json");
   const config = JSON.parse(readFileSync(file, "utf8")) as {
     mcpServers: Record<string, { url: string; headers?: Record<string, string> }>;
   };

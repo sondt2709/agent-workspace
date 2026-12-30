@@ -112,18 +112,20 @@ const sessionSchema = z.object({
   handled_request: z.string().nullable().default(null),
   /**
    * The keys of the choices of the last open (openspec inbox-topic-agent, design 8). Null: a
-   * session of an earlier version, which takes the choices of the topic with no restart.
+   * session of an earlier version, which starts a new conversation at its next item.
    */
   identity: z.string().nullable().default(null),
   options: z.string().nullable().default(null),
   /** Why the session runs in another host than the topic asks. */
   notice: z.string().nullable().default(null),
-  /** The start of the turn that runs now, from the turn hooks (Full access). */
+  /** The start of the turn that runs now, from the turn hooks. */
   working_since: z.number().nullable().default(null),
   /** The time of the last hook event: the time limit counts from it. */
   last_event_at: z.number().nullable().default(null),
   /** Why the items wait for the next schedule. */
   waiting_cause: z.string().nullable().default(null),
+  /** A "Run now" that came while the agent worked: the next batch does not wait for the schedule. */
+  run_waits: z.boolean().default(false),
 });
 export type SessionState = z.infer<typeof sessionSchema>;
 
@@ -879,10 +881,9 @@ export class Collector {
       await this.#stopped(source, session, state, PANE_EXITED);
       return;
     }
-    // A session of an earlier version: it takes the choices of the topic with no restart.
-    if (s.identity === null && s.triage_started) this.#keepKeys(session, s);
     await this.#readTurn(session, s, now);
     if (s.waiting_until !== null && (run || now >= s.waiting_until)) s.waiting_until = null;
+    if (run) s.run_waits = true;
     // The agent works: send nothing (openspec inbox-topic-agent, design 6).
     if (s.working_since !== null) return;
     const limit = itemLimitMin(settings);
@@ -897,6 +898,7 @@ export class Collector {
       }
       // A second timeout: the item waits for the next schedule (a usage limit gives this).
       this.#requeue(state, s);
+      s.run_waits = false;
       s.waiting_until = now + settings.every_min * 60_000;
       s.waiting_cause = `The agent did not end the ${item.kind === "batch" ? "batch" : "answer"} in ${limit} min. AW tries again at the next schedule.`;
       return;
@@ -927,8 +929,10 @@ export class Collector {
       await this.#send(source, session, state, text);
       return;
     }
+    const runNow = s.run_waits;
+    s.run_waits = false;
     if (s.pending.length === 0) return;
-    if (!run && !scheduleAllows(settings, now, s.last_batch_at)) return;
+    if (!runNow && !scheduleAllows(settings, now, s.last_batch_at)) return;
     await this.#applyChoices(session, state);
     const messages = s.pending.slice(0, MAX_BATCH_MESSAGES);
     s.pending = s.pending.slice(messages.length);
@@ -939,7 +943,7 @@ export class Collector {
     await this.#send(source, session, state, text);
   }
 
-  /** Reads the turn hooks of a Full access session. */
+  /** Reads the turn hooks of the session. */
   async #readTurn(session: PlannedSession, s: SessionState, now: number): Promise<void> {
     if (s.triage_session === null || s.triage_pane === null) return;
     const signal = await this.#triageOf(session, s).turn();
@@ -958,20 +962,22 @@ export class Collector {
 
   /**
    * Applies changed choices of the topic between 2 items (openspec inbox-topic-agent, design 8):
-   * another agent, access or folder gives a new conversation; another host, permission mode or
+   * another agent or folder gives a new conversation; another host, permission mode or
    * option closes the pane, and the item then opens the same conversation again.
    */
   async #applyChoices(session: PlannedSession, state: CollectorState): Promise<void> {
     const s = this.#session(state, session.key);
-    if (s.identity === null) return;
+    // Nothing runs yet: the open takes the choices of the topic.
+    if (!s.triage_started) return;
+    // A session of an earlier version has no stored choices: it had no tools, so it starts again.
     const wanted = launchKeys(topicLaunch(session.topic.session));
     if (wanted.identity === s.identity && wanted.options === s.options) return;
     await this.#stopSession(state, session.key);
     if (wanted.identity !== s.identity) {
       s.triage_session = null;
       s.triage_started = false;
+      s.identity = null;
     }
-    s.identity = null;
     s.options = null;
     this.#o.log.info({ topic: session.key }, "The Inbox session opens again with new settings");
   }
@@ -1089,7 +1095,7 @@ export class Collector {
     s.triage_pane = triage.pane;
     s.triage_started = triage.started;
     s.notice = triage.notice;
-    if (s.identity === null) this.#keepKeys(session, s);
+    if (s.options === null) this.#keepKeys(session, s);
   }
 
   /** The item in flight waits again: a batch goes back to the waiting messages, an ask is sent again. */

@@ -272,7 +272,7 @@ private fun TaskMain(
                 MessageField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = "To ${task.assignee ?: "the agent"}",
+                    label = "Message",
                     placeholder = box.placeholder,
                     enabled = box.enabled,
                     onSend = {

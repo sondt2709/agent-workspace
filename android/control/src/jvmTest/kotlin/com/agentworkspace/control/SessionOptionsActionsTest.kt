@@ -266,7 +266,6 @@ class SessionOptionsActionsTest {
         assertEquals(emptyList(), SessionOptionTexts.warnings(SessionOptionsDraft("default"), "skip"))
         // The warning says what AW cannot block in skip mode (check soc-1).
         assertTrue(SessionOptionTexts.SKIP_WARNING.contains("A hidden command can still act as you in AW"))
-        assertEquals("Folder on ubuntu-01", SessionOptionTexts.folderLabel("claude@ubuntu-01"))
     }
 
     @Test

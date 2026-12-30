@@ -275,7 +275,7 @@ describe("Inbox service: topics on more than one computer", () => {
     expect(triageHealth(withHealth({}), plan)).toBeNull();
   });
 
-  it("refuses a topic on a phone or on an unknown device, and Full access with no folder", async () => {
+  it("refuses a topic on a phone or on an unknown device, and a relative folder", async () => {
     const { service, written } = fakeService({ cards: [] });
     const saved = source(topic("old", { device: "removed-device" }));
     Object.assign(service.view, {
@@ -297,14 +297,11 @@ describe("Inbox service: topics on more than one computer", () => {
       );
     expect(await save(topic("a", { device: "pixel-9" }))).toMatch(/pixel-9 is a phone/);
     expect(await save(topic("a", { device: "mac-mini-lab" }))).toMatch(/No device mac-mini-lab/);
-    expect(await save(topic("a", { access: "full" }))).toMatch(/absolute folder/);
-    expect(await save(topic("a", { access: "full", folder: "reviews" }))).toMatch(
-      /absolute folder/,
-    );
+    expect(await save(topic("a", { folder: "reviews" }))).toMatch(/absolute folder/);
     expect(written).toEqual([]);
-    const full = topic("a", { device: "ubuntu-01", access: "full", folder: "/work/reviews" });
+    const valid = topic("a", { device: "ubuntu-01", folder: "/work/reviews" });
     // The saved topic keeps its removed device: the person can still change the other topics.
-    expect(await save(topic("old", { device: "removed-device" }), full)).toBe("saved");
+    expect(await save(topic("old", { device: "removed-device" }), valid)).toBe("saved");
     expect(written).toHaveLength(1);
   });
 

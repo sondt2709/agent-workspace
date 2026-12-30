@@ -524,7 +524,7 @@ describe("Task route", () => {
       </DialogsProvider>,
       { route: "/w/:ws/tasks/:task", url: `/w/ws-1/tasks/${AW8_TASK.id}` },
     );
-    const box = await screen.findByRole("textbox", { name: "Message to claude@macbook-pro" });
+    const box = await screen.findByRole("textbox", { name: "Message" });
     box.focus();
     await userEvent.keyboard("{Escape}");
     expect(router.state.location.pathname).toBe(`/w/ws-1/tasks/${AW8_TASK.id}`);
@@ -798,9 +798,7 @@ describe("Activity of a Discuss stage (proposal-and-discussion)", () => {
     await userEvent.click(within(view).getByRole("button", { name: "Discuss" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("textbox", { name: "Message to claude@macbook-pro" }),
-      ),
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message" })),
     );
   });
 
@@ -821,7 +819,7 @@ describe("Activity of a Discuss stage (proposal-and-discussion)", () => {
         <TaskDetail ws="ws-1" taskId={task.id} />
       </DialogsProvider>,
     );
-    const box = await screen.findByRole("textbox", { name: "Message to claude@macbook-pro" });
+    const box = await screen.findByRole("textbox", { name: "Message" });
     expect(
       screen.getByText(/your message answers the question “Where do the counters live\?”/),
     ).toBeTruthy();
@@ -854,7 +852,7 @@ describe("Activity of a Discuss stage (proposal-and-discussion)", () => {
         <TaskDetail ws="ws-1" taskId={task.id} />
       </DialogsProvider>,
     );
-    const box = await screen.findByRole("textbox", { name: "Message to claude@macbook-pro" });
+    const box = await screen.findByRole("textbox", { name: "Message" });
     expect(box.getAttribute("placeholder")).toBe("Discuss the proposal, or ask the agent…");
     await userEvent.type(box, "Also send Retry-After");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
