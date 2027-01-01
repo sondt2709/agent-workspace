@@ -470,7 +470,15 @@ export function KnowledgePage({ scope }: { scope: "project" | "shared" }) {
   );
   let detail;
   if (folder)
-    detail = <FolderView key={folder.id} ws={ws} folder={folder} onUnlinked={() => select(null)} />;
+    detail = (
+      <FolderView
+        key={folder.id}
+        ws={ws}
+        folder={folder}
+        onMoved={(path) => select({ path })}
+        onUnlinked={() => select(null)}
+      />
+    );
   // A card must not open as a file before the page knows the linked folders.
   else if (shown && linked.isPending) detail = <LoadingRows rows={6} label="Loading the file" />;
   else if (shown) detail = <FileView key={shown} ws={ws} path={shown} />;

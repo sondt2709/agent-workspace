@@ -4,6 +4,7 @@ import {
   changeResultView,
   contextView,
   digestView,
+  folderEditBody,
   folderIgnoreBody,
   folderLinkBody,
   folderPathBody,
@@ -173,6 +174,23 @@ export function registerKnowledgeRoutes(api: ZodApi, daemon: Daemon): void {
       },
     },
     (request) => folders.link(workspace(request.params.ws), request.body),
+  );
+
+  api.patch(
+    `${base}/folders/:id`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "editLinkedFolder",
+        summary:
+          "Change the name, the description, the start file or the project of a linked folder. AW moves no file",
+        params: linkedFolderParams,
+        body: folderEditBody,
+        response: { 200: linkedFolderView, ...errorReplies },
+      },
+    },
+    (request) => folders.edit(workspace(request.params.ws), request.params.id, request.body),
   );
 
   api.put(

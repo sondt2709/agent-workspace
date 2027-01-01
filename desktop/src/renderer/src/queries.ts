@@ -16,9 +16,12 @@ import type {
   AppSettings,
   CreateTaskInput,
   EventRow,
+  FolderEditInput,
   FolderIgnoreInput,
   FolderLinkInput,
   GateListQuery,
+  LinkedFolder,
+  LinkedFolderList,
   SessionOptionsInput,
   Task,
   TaskListQuery,
@@ -628,6 +631,26 @@ export const useLinkFolder = (ws: string) =>
     (body: FolderLinkInput) => call("linkFolder", { ws, body }),
     () => [keys.kb(ws)],
   );
+
+/**
+ * `onSaved` gets the folder with its new card. The list has it at once: the page must not open a card
+ * that moved as a file.
+ */
+export const useEditFolder = (ws: string, onSaved: (folder: LinkedFolder) => void) => {
+  const client = useQueryClient();
+  return useWrite(
+    async (args: { folder: string; body: FolderEditInput }) => {
+      const next = await call("editFolder", { ws, ...args });
+      await client.cancelQueries({ queryKey: keys.kbFolders(ws) });
+      client.setQueryData<LinkedFolderList>(
+        keys.kbFolders(ws),
+        (old) => old && { ...old, folders: old.folders.map((f) => (f.id === next.id ? next : f)) },
+      );
+      onSaved(next);
+    },
+    () => [keys.kb(ws)],
+  );
+};
 
 export const useSetFolderPath = (ws: string) =>
   useWrite(

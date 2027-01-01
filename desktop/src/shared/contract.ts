@@ -383,6 +383,23 @@ export const callRequest = z.discriminatedUnion("method", [
       })
       .strict(),
   ),
+  call(
+    "editFolder",
+    z
+      .object({
+        ...ws,
+        folder: id,
+        body: z
+          .object({
+            name: z.string().trim().min(1).max(100).optional(),
+            description: z.string().max(500).optional(),
+            start: z.string().max(500).nullable().optional(),
+            project: slug.nullable().optional(),
+          })
+          .strict(),
+      })
+      .strict(),
+  ),
   call("setFolderPath", z.object({ ...ws, folder: id, path: absolutePath }).strict()),
   call("cleanFolder", z.object({ ...ws, folder: id }).strict()),
   call("unlinkFolder", z.object({ ...ws, folder: id }).strict()),

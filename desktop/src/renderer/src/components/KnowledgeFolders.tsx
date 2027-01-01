@@ -17,11 +17,16 @@ import {
   Typography,
 } from "@mui/material";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { LinkedFolder, LinkedFolderPreview } from "../../../shared/channels.ts";
+import type {
+  FolderEditInput,
+  LinkedFolder,
+  LinkedFolderPreview,
+} from "../../../shared/channels.ts";
 import { errorText } from "../bridge.ts";
 import { computersWithCopies, filesText, FOLDER_STATE, sizeText } from "../kb-model.ts";
 import {
   useCleanFolder,
+  useEditFolder,
   useLinkFolder,
   usePreviewFolder,
   useProjects,
@@ -218,6 +223,101 @@ function PreviewText(props: {
   );
 }
 
+/** The fields of the card in the dialogs. `project` is ALL or a slug. */
+interface Details {
+  name: string;
+  description: string;
+  start: string;
+  project: string;
+}
+
+const detailsOf = (folder: LinkedFolder): Details => ({
+  name: folder.name,
+  description: folder.description ?? "",
+  start: folder.start ?? "",
+  project: folder.project ?? ALL,
+});
+
+const bodyOf = (details: Details) => ({
+  name: details.name.trim(),
+  description: details.description.trim(),
+  start: details.start.trim() || null,
+  project: details.project || null,
+});
+
+/** Only the fields that the person changed. */
+function changeOf(first: Details, now: Details): FolderEditInput {
+  const old = bodyOf(first);
+  const next = bodyOf(now);
+  return {
+    ...(next.name === old.name ? {} : { name: next.name }),
+    ...(next.description === old.description ? {} : { description: next.description }),
+    ...(next.start === old.start ? {} : { start: next.start }),
+    ...(next.project === old.project ? {} : { project: next.project }),
+  };
+}
+
+function DetailsFields(props: { ws: string; value: Details; onChange: (value: Details) => void }) {
+  const { value } = props;
+  const projects = useProjects(props.ws);
+  const set = (change: Partial<Details>) => props.onChange({ ...value, ...change });
+  return (
+    <>
+      <TextField
+        label="Name"
+        value={value.name}
+        onChange={(e) => set({ name: e.target.value })}
+        slotProps={{ htmlInput: { maxLength: 100 } }}
+      />
+      <TextField
+        label={
+          <InfoLabel
+            label="Description"
+            info="An agent reads this line to decide if it opens the folder."
+          />
+        }
+        value={value.description}
+        onChange={(e) => set({ description: e.target.value })}
+        slotProps={{
+          input: { label: "Description" },
+          htmlInput: { "aria-label": "Description", maxLength: 500 },
+        }}
+      />
+      <TextField
+        label={
+          <InfoLabel
+            label="Start file"
+            info="The file that an agent reads first, for example README.md."
+          />
+        }
+        value={value.start}
+        onChange={(e) => set({ start: e.target.value })}
+        slotProps={{
+          input: { label: "Start file", sx: MONO },
+          htmlInput: { "aria-label": "Start file", spellCheck: false, maxLength: 500 },
+        }}
+      />
+      <TextField
+        select
+        label="Used by"
+        value={value.project}
+        onChange={(e) => set({ project: e.target.value })}
+        slotProps={{
+          inputLabel: { shrink: true },
+          select: { displayEmpty: true, notched: true },
+        }}
+      >
+        <MenuItem value={ALL}>All projects</MenuItem>
+        {(projects.data ?? []).map((p) => (
+          <MenuItem key={p.slug} value={p.slug}>
+            {p.name}
+          </MenuItem>
+        ))}
+      </TextField>
+    </>
+  );
+}
+
 /** `project`: the project of the page, the first value of "Used by"; null: all projects. */
 export function AddFolderDialog(props: {
   ws: string;
@@ -226,15 +326,16 @@ export function AddFolderDialog(props: {
   onAdded: (folder: LinkedFolder) => void;
 }) {
   const { ws } = props;
-  const projects = useProjects(ws);
   const rules = useFolderRules(ws);
   const link = useLinkFolder(ws);
   const [path, setPath] = useState("");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [start, setStart] = useState("");
-  const [project, setProject] = useState(props.project ?? ALL);
-  const ready = rules.current && name.trim() !== "";
+  const [details, setDetails] = useState<Details>({
+    name: "",
+    description: "",
+    start: "",
+    project: props.project ?? ALL,
+  });
+  const ready = rules.current && details.name.trim() !== "";
   return (
     <Dialog open onClose={props.onClose} fullWidth maxWidth="sm" aria-labelledby="add-folder-title">
       <DialogTitle id="add-folder-title">Add folder</DialogTitle>
@@ -248,7 +349,9 @@ export function AddFolderDialog(props: {
             onPick={(folder) => {
               setPath(folder.path);
               link.reset();
-              rules.open({ path: folder.path }, (data) => setName(data.name));
+              rules.open({ path: folder.path }, (data) =>
+                setDetails((old) => ({ ...old, name: data.name })),
+              );
             }}
             autoFocus
           />
@@ -256,61 +359,7 @@ export function AddFolderDialog(props: {
             rules={rules}
             info="One rule on each line, for example *.mp4 or /archive/. AW saves them in the file .awignore in the folder. The rules of .gitignore apply too."
           />
-          {rules.preview && (
-            <>
-              <TextField
-                label="Name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                slotProps={{ htmlInput: { maxLength: 100 } }}
-              />
-              <TextField
-                label={
-                  <InfoLabel
-                    label="Description"
-                    info="An agent reads this line to decide if it opens the folder."
-                  />
-                }
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                slotProps={{
-                  input: { label: "Description" },
-                  htmlInput: { "aria-label": "Description", maxLength: 500 },
-                }}
-              />
-              <TextField
-                label={
-                  <InfoLabel
-                    label="Start file"
-                    info="The file that an agent reads first, for example README.md."
-                  />
-                }
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-                slotProps={{
-                  input: { label: "Start file", sx: MONO },
-                  htmlInput: { "aria-label": "Start file", spellCheck: false, maxLength: 500 },
-                }}
-              />
-              <TextField
-                select
-                label="Used by"
-                value={project}
-                onChange={(e) => setProject(e.target.value)}
-                slotProps={{
-                  inputLabel: { shrink: true },
-                  select: { displayEmpty: true, notched: true },
-                }}
-              >
-                <MenuItem value={ALL}>All projects</MenuItem>
-                {(projects.data ?? []).map((p) => (
-                  <MenuItem key={p.slug} value={p.slug}>
-                    {p.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </>
-          )}
+          {rules.preview && <DetailsFields ws={ws} value={details} onChange={setDetails} />}
           {link.isError && <Alert severity="error">{errorText(link.error)}</Alert>}
         </Stack>
       </DialogContent>
@@ -323,10 +372,7 @@ export function AddFolderDialog(props: {
             link.mutate(
               {
                 path,
-                name: name.trim(),
-                description: description.trim(),
-                start: start.trim() || null,
-                project: project || null,
+                ...bodyOf(details),
                 ...(rules.change ? { ignore: rules.change } : {}),
               },
               { onSuccess: props.onAdded },
@@ -334,6 +380,46 @@ export function AddFolderDialog(props: {
           }
         >
           Add
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function EditDialog(props: {
+  ws: string;
+  folder: LinkedFolder;
+  onSaved: (folder: LinkedFolder) => void;
+  onClose: () => void;
+}) {
+  const edit = useEditFolder(props.ws, props.onSaved);
+  // The values at the open: another computer can change the card while the person types.
+  const [first] = useState(() => detailsOf(props.folder));
+  const [details, setDetails] = useState(first);
+  const body = changeOf(first, details);
+  return (
+    <Dialog
+      open
+      onClose={props.onClose}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby="folder-edit-title"
+    >
+      <DialogTitle id="folder-edit-title">Edit</DialogTitle>
+      <DialogContent>
+        <Stack spacing={4} sx={{ pt: 1 }}>
+          <DetailsFields ws={props.ws} value={details} onChange={setDetails} />
+          {edit.isError && <Alert severity="error">{errorText(edit.error)}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>Cancel</Button>
+        <Button
+          variant="contained"
+          disabled={Object.keys(body).length === 0 || details.name.trim() === "" || edit.isPending}
+          onClick={() => edit.mutate({ folder: props.folder.id, body })}
+        >
+          Save
         </Button>
       </DialogActions>
     </Dialog>
@@ -487,12 +573,20 @@ function StateRow({ device, state }: { device: string; state: LinkedFolder["stat
 }
 
 /** The view of a linked folder in place of the text of its card. */
-export function FolderView(props: { ws: string; folder: LinkedFolder; onUnlinked: () => void }) {
+export function FolderView(props: {
+  ws: string;
+  folder: LinkedFolder;
+  /** The card has a new path after a change of "Used by". */
+  onMoved: (card: string) => void;
+  onUnlinked: () => void;
+}) {
   const { ws, folder } = props;
   const projects = useProjects(ws);
   const clean = useCleanFolder(ws);
   const unlink = useUnlinkFolder(ws, props.onUnlinked);
-  const [dialog, setDialog] = useState<"path" | "ignore" | "clean" | "unlink" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "path" | "ignore" | "clean" | "unlink" | null>(
+    null,
+  );
   const close = () => {
     setDialog(null);
     clean.reset();
@@ -569,6 +663,9 @@ export function FolderView(props: { ws: string; folder: LinkedFolder; onUnlinked
         </Alert>
       )}
       <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap" }}>
+        <Button variant="outlined" onClick={() => setDialog("edit")}>
+          Edit
+        </Button>
         <Button variant="outlined" onClick={() => setDialog("path")}>
           Change path
         </Button>
@@ -583,6 +680,17 @@ export function FolderView(props: { ws: string; folder: LinkedFolder; onUnlinked
           Unlink
         </Button>
       </Stack>
+      {dialog === "edit" && (
+        <EditDialog
+          ws={ws}
+          folder={folder}
+          onSaved={(next) => {
+            close();
+            if (next.card !== folder.card) props.onMoved(next.card);
+          }}
+          onClose={close}
+        />
+      )}
       {dialog === "path" && <ChangePathDialog ws={ws} folder={folder} onClose={close} />}
       {dialog === "ignore" && <IgnoreDialog ws={ws} folder={folder} onClose={close} />}
       {dialog === "clean" && (

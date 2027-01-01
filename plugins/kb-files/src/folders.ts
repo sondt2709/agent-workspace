@@ -90,6 +90,31 @@ export function withClean(content: string, at: string): string {
   return renderFile({ ...data, clean: at }, body);
 }
 
+/** The fields of a card that a person edits. A field that is not there does not change. */
+export interface FolderDetails {
+  name?: string | undefined;
+  description?: string | undefined;
+  /** Null removes the start file. */
+  start?: string | null | undefined;
+}
+
+/** The card with other details. The id, the other fields and the text stay. */
+export function withDetails(content: string, details: FolderDetails): string {
+  const { data, body } = readFrontMatter(content, { rule: false, markdown: true });
+  const next: Record<string, unknown> = { ...data };
+  for (const [key, value] of Object.entries(details)) {
+    if (value === null) delete next[key];
+    else if (value !== undefined) next[key] = value;
+  }
+  // The title that AW wrote follows the name. A title of the person stays.
+  const title = /^(\s*# )(.*)/.exec(body);
+  const text =
+    title && details.name !== undefined && title[2]!.trim() === data.name
+      ? `${title[1]}${details.name}${body.slice(title[0].length)}`
+      : body;
+  return renderFile(next, text);
+}
+
 /**
  * True when 2 versions of a card differ only in the text that describes the folder. The id, the
  * name and `clean` start an action on each computer.

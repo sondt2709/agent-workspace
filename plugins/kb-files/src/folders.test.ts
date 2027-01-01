@@ -10,6 +10,7 @@ import {
   searchFolders,
   startPath,
   withClean,
+  withDetails,
 } from "./folders.ts";
 import { readFrontMatter } from "./front-matter.ts";
 import { TestFolder, type Device } from "./testing.ts";
@@ -83,6 +84,24 @@ describe("the card of a linked folder", () => {
     const parsed = readFrontMatter(next, { rule: false, markdown: true });
     expect(parsed.data).toMatchObject({ id: ID, clean: "2026-12-31T10:00:00.000Z" });
     expect(parsed.body).toContain("More text.");
+  });
+
+  it("changes only the given details, and keeps a title of the person", () => {
+    const card = withClean(`${text()}More text.\n`, "2026-12-31T10:00:00.000Z");
+    const next = withDetails(card, { name: "$& handbook", start: null, description: undefined });
+    const parsed = readFrontMatter(next, { rule: false, markdown: true });
+    expect(parsed.data).toEqual({
+      type: "folder",
+      id: ID,
+      name: "$& handbook",
+      description: "Decisions of the team",
+      clean: "2026-12-31T10:00:00.000Z",
+    });
+    expect(parsed.body).toContain("# $& handbook\n\nA linked folder.");
+    expect(parsed.body).toContain("More text.");
+    const own = withDetails(text().replace("# team-notes", "# Start here"), { name: "x" });
+    expect(own).toContain("# Start here\n");
+    expect(withDetails(text(), {})).toBe(text());
   });
 
   it("tells a change of the text from a change of the folder", () => {

@@ -15,6 +15,7 @@ People keep notes, decisions and documents in folders on their own computer. The
 - AW obeys the `.gitignore` and `.awignore` files at the top of the folder. It keeps out `node_modules` and key files by default, and never syncs `.git`.
 - Before the link, AW shows the number of files, the size, the largest subfolders and the key files that stay out.
 - When a new rule ignores files that synced before, AW shows the copies on the other computers. The person decides if AW deletes them.
+- The person can change the name, the description, the start file and the projects of a linked folder later. No file moves.
 - Unlink stops the sync and keeps all files.
 
 **Agents**
@@ -23,7 +24,7 @@ People keep notes, decisions and documents in folders on their own computer. The
 - The context lists the items of people before the learned items, and the newest learned items first. Before, a long list dropped the newest items.
 
 **Apps**
-- Desktop: add, status, path, delete copies and unlink. Phone: the list and the status.
+- Desktop: add, status, edit, path, delete copies and unlink. Phone: the list and the status.
 
 ## Capabilities
 
@@ -34,7 +35,7 @@ People keep notes, decisions and documents in folders on their own computer. The
 - `knowledge-store`: the order of the session context, the line of a linked folder, and the search in linked folders.
 - `sync-transport`: engine folders for linked folders, with ignore rules before the first scan.
 - `local-api`: the routes of linked folders.
-- `aw-cli`: `aw kb link`, `folders`, `set-path`, `clean` and `unlink`.
+- `aw-cli`: `aw kb link`, `folders`, `edit`, `set-path`, `clean` and `unlink`.
 - `desktop-knowledge`: "Add folder" and the view of a linked folder.
 - `android-app`: the linked folders on the Devices screen.
 - `workspace-schemas`: the linked folders in `health.yaml`.

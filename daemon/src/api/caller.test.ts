@@ -63,13 +63,14 @@ describe("route access", () => {
     ]) {
       expect(access.get(route), route).toBe("person");
     }
-    // Only a person links a folder, changes its path, deletes copies or unlinks it (openspec
+    // Only a person links a folder, edits it, changes its path, deletes copies or unlinks it (openspec
     // knowledge-linked-folders). An agent reads the list.
     const folders = "/v1/workspaces/:ws/knowledge/folders";
     expect(access.get(`GET ${folders}`)).toBe("read");
     for (const route of [
       `POST ${folders}/preview`,
       `POST ${folders}`,
+      `PATCH ${folders}/:id`,
       `PUT ${folders}/:id/path`,
       `POST ${folders}/:id/clean`,
       `DELETE ${folders}/:id`,

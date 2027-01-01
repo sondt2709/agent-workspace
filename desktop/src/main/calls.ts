@@ -87,6 +87,7 @@ export type KnowledgeCallClient = Pick<
   | "previewLinkedFolder"
   | "setFolderIgnore"
   | "linkFolder"
+  | "editFolder"
   | "setFolderPath"
   | "cleanFolder"
   | "unlinkFolder"
@@ -429,6 +430,8 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
       );
     case "linkFolder":
       return deps.knowledge.linkFolder(request.args.ws, request.args.body);
+    case "editFolder":
+      return deps.knowledge.editFolder(request.args.ws, request.args.folder, request.args.body);
     case "setFolderPath": {
       const { ws, folder, path } = request.args;
       return deps.knowledge.setFolderPath(ws, folder, path);

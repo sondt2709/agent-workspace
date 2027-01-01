@@ -1,8 +1,8 @@
 // The folders that AW refuses to link (openspec knowledge-linked-folders, design decision 9). Code
 // goes through git, a folder has one sync tool, and AW never syncs its own folders in a folder.
-import { IGNORE_HEADER } from "@aw/core";
+import { IGNORE_HEADER, type IgnoreMatcher } from "@aw/core";
 import { constants } from "node:fs";
-import { access, lstat, mkdir, readdir, readFile, realpath } from "node:fs/promises";
+import { access, lstat, mkdir, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { invalid, ServiceError } from "./errors.ts";
 import { isInside, MAX_SUFFIX, realOf, workspaceAt } from "./workspace-folder.ts";
@@ -123,4 +123,35 @@ export async function makeDefaultFolder(
     if ((await readdir(path)).every((entry) => entry === ".DS_Store")) return path;
   }
   throw refuse(`${join(parent, name)} and its names up to -aw${MAX_SUFFIX} are in use`);
+}
+
+/**
+ * Throws when an agent on another computer could not read the start file. It compares the real
+ * names, because macOS opens a file with a wrong letter case and Linux does not.
+ */
+export async function checkStartFile(
+  folder: string,
+  start: string,
+  rules: IgnoreMatcher,
+): Promise<void> {
+  const field = [{ path: "start" }];
+  let at = folder;
+  for (const part of start.split("/")) {
+    const names = await readdir(at).catch((): string[] => []);
+    const name = names.find((n) => n.normalize("NFC") === part.normalize("NFC"));
+    if (name === undefined) {
+      const other = names.find((n) => n.toLowerCase() === part.toLowerCase());
+      throw invalid(
+        `The start file ${start} is not in the folder${other === undefined ? "" : `: the name there is ${other}`}`,
+        field,
+      );
+    }
+    at = join(at, name);
+  }
+  if (!(await stat(at).catch(() => null))?.isFile()) {
+    throw invalid(`The start file ${start} is not a file`, field);
+  }
+  if (rules.ignores(start)) {
+    throw invalid(`The start file ${start} does not sync: an ignore rule keeps it out`, field);
+  }
 }

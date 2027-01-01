@@ -34,6 +34,8 @@
 - [ ] 5.4 Check the desktop and the phone screens with synthetic data, and take screenshots.
 - [x] 5.5 awd and client: the preview for a given rule text, the rule of each large folder, and the write of `.awignore` at the link and later. Generate `contracts/openapi.yaml`.
 - [x] 5.6 Desktop: the field "Ignored files" and the buttons "Ignore" in "Add folder", and the dialog "Change ignored files".
+- [x] 5.7 awd, client and CLI: `PATCH` of a linked folder and `aw kb edit`, with the check of the start file. Generate `contracts/openapi.yaml`.
+- [x] 5.8 Desktop: the button and the dialog "Edit".
 
 ## 6. Documents and checks
 
@@ -41,3 +43,4 @@
 - [x] 6.2 Add an e2e test in Docker with 2 devices: link, edit on both sides, ignore, delete copies, restart, unlink.
 - [x] 6.3 Break the code once for each new test group, and see the test fail.
 - [x] 6.4 Run `task check`, `task e2e` and `task leakcheck`.
+- [x] 6.5 Add the edit of a linked folder to the e2e test, also with the delete of the old card first. Break the code once for each new test. Run the checks of 6.4 again.

@@ -1,7 +1,7 @@
 // The linked folders on 2 awd containers (openspec knowledge-linked-folders): macbook-pro links a
 // folder, ubuntu-01 gets it at its default path, and its agent gets that path. Then an edit on each
 // side, a new ignore rule, "Delete copies", a restart with a missing folder, a new path, the unlink,
-// and the ignore rules from the app on each computer. Run it with "task e2e". Each step writes one "EVIDENCE {json}" line to stdout.
+// the ignore rules from the app on each computer, and the edit of the card. Run it with "task e2e". Each step writes one "EVIDENCE {json}" line to stdout.
 import type { SyncStatusReply, Task } from "@aw/client";
 import type { PairingView } from "@aw/client/identity";
 import type { LinkedFolder, LinkedFolderList, LinkedFolderPreview } from "@aw/client/knowledge";
@@ -319,5 +319,58 @@ describe("a linked folder on 2 computers", () => {
     await has(B, `${mediaB}/last.md`, "Last\n", "the last file");
     expect(await list(B, mediaB)).not.toContain("drafts/two.md");
     evidence("rules", { preview: next, files, b: await list(B, mediaB) });
+  }, 400_000);
+
+  it("9. an edit of the card moves no file, also when the delete of the old card comes first", async () => {
+    const media = "/aw/media";
+    const mediaB = `${WORKSPACE}-linked/media`;
+    const before = { a: await list(A, media), b: await list(B, mediaB) };
+    const onB = (what: string, seen: (f: LinkedFolder) => boolean) =>
+      waitFor(
+        async () => {
+          const at = await folder(B);
+          return at?.state === "synced" && seen(at) ? at : undefined;
+        },
+        90_000,
+        what,
+        500,
+      );
+    const edit = (device: Device, ...argv: string[]) =>
+      awJson<LinkedFolder>(device, ["kb", "edit", "media", ...argv]);
+
+    // The other computer edits too: it checks the start file in its own copy.
+    expect((await aw(B, ["kb", "edit", "media", "--start", "PLAN.md"])).code).toBe(2);
+    await edit(B, "--start", "plan.md");
+    await waitFor(async () => (await folder(A))?.start === "plan.md", 90_000, "the edit of B", 500);
+    await edit(A, "--name", "handbook", "--description", "Runbooks");
+    const named = await onB("the new name", (f) => f.name === "handbook");
+    expect(named).toMatchObject({ description: "Runbooks", start: "plan.md", folder: mediaB });
+
+    const moved = await awJson<LinkedFolder>(A, [
+      ..."kb edit handbook --project billing-api".split(" "),
+    ]);
+    expect(moved).toMatchObject({ card: "projects/billing-api/media.md", folder: media });
+    const own = await onB("the card of the project", (f) => f.project === "billing-api");
+    expect(own).toMatchObject({ id: named.id, folder: mediaB });
+    expect(await read(B, `${WORKSPACE}/knowledge/shared/media.md`)).toBeNull();
+    expect({ a: await list(A, media), b: await list(B, mediaB) }).toEqual(before);
+
+    // The delete arrives first: the folder stops, then starts again at the same path.
+    const knowledge = `${WORKSPACE}/knowledge`;
+    const card = (await read(A, `${knowledge}/${moved.card}`))!;
+    expect((await exec(A, ["rm", `${knowledge}/${moved.card}`])).code).toBe(0);
+    await waitFor(async () => (await folders(B)).length === 0, 90_000, "no card on B", 500);
+    await write(B, `${mediaB}/while-off.md`, "Off\n");
+    await write(A, `${knowledge}/shared/media.md`, card);
+    const back = await onB("the card again", (f) => f.project === null);
+    expect(back).toMatchObject({ id: named.id, folder: mediaB });
+    await has(A, `${media}/while-off.md`, "Off\n", "the file that B wrote with no card");
+    await write(A, `${media}/last.md`, "Last 2\n");
+    await has(B, `${mediaB}/last.md`, "Last 2\n", "the edit of A");
+    expect({ a: await list(A, media), b: await list(B, mediaB) }).toEqual({
+      a: [...before.a, "while-off.md"].sort(),
+      b: [...before.b, "while-off.md"].sort(),
+    });
+    evidence("edit", { named, moved, back, before, b: await list(B, mediaB) });
   }, 400_000);
 });

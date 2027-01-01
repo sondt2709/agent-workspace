@@ -46,8 +46,10 @@ The transport knows 3 folder kinds for each workspace. Each has a fixed path in 
 13. **A task does not wait for a linked folder.** The first sync can take hours. The context line says "still syncing".
 14. **The search reads the files.** It walks the folder with the matcher, and reads text files of at most 1 MiB. No index: a test with 2,087 files took 0.5 s. A result has the path in the folder and the absolute path on this computer.
 15. **Read access.** A session gets a read rule for each linked folder of its scope, as it has for the artifacts. AW adds no write rule.
-16. **Link, unlink, path, clean and ignore are actions of a person** (the default access of a write route). An agent can edit the description of a card with the current approval rules.
+16. **Link, edit, unlink, path, clean and ignore are actions of a person** (the default access of a write route). An agent can edit the description of a card with the current approval rules.
 17. **The person changes the ignore rules in the app.** The preview takes the text of the field in place of `.awignore`, so the folder does not change before "Add" or "Save". The app edits the text of `.awignore` and has no list of its own: the file stays the only source, and an editor or an agent can change it too. A write has the hash of the text that it changes, so it never replaces newer rules. awd makes the rule of a folder (`/docs/`, with a backslash before a special character), because it also reads the rules. Alternative: a list of check boxes for each file and folder. Rejected: it cannot show patterns such as `*.mp4`, and it needs a second format.
+18. **Edit changes the card only.** The id of the folder stays, so each computer keeps its path and its engine folder. A new name is for the text and for a computer that has no path yet. The file name of the card stays. A request has only the changed fields, so an edit of another field on another computer stays. A change of the project moves the card: AW writes the new card first, then deletes the old one. Another computer can get the delete first. It then stops the sync for a short time, keeps the files and its path, and starts again with the new card. Alternative: unlink and link again. Rejected: each computer gets a new id and a second copy of the files.
+19. **AW checks the start file.** An agent reads this file first, so a wrong name is an error at "Add" and "Save". The check reads the real names in each folder, because macOS accepts a wrong letter case and Linux does not. AW checks only a start file that the person gives, and only on a computer that has all files.
 
 ## Risks / Trade-offs
 
@@ -57,6 +59,7 @@ The transport knows 3 folder kinds for each workspace. Each has a fixed path in 
 - [`*.key` is also the file type of Keynote] → The preview lists the key files that stay out. `.awignore` includes them again.
 - [A large folder uses the disk of each computer] → The preview shows the size.
 - [The unlink arrives while a file still syncs] → The files that arrived stay. No file is deleted.
+- [The card moves, and the delete of the old card fails] → AW deletes the new card again and shows the error.
 - [A linked folder makes "Sync now" longer] → "Sync now" keeps its time limit and names what is not synced.
 
 ## Migration Plan

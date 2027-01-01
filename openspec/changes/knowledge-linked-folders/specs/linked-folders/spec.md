@@ -22,6 +22,36 @@ Each computer SHALL keep its own path of a linked folder in `config.yaml`. A com
 - **WHEN** the person moves the linked folder of `ubuntu-01` to another place
 - **THEN** `ubuntu-01` shows "Folder missing", the sync is paused, and no file is deleted on `macbook-pro`
 
+### Requirement: Edit of a linked folder
+AW SHALL let a person change the name, the description, the start file and the project of a linked folder on each computer of the workspace. AW SHALL change only the given fields. The id SHALL stay. Each computer that has the folder SHALL keep its path and its files. AW SHALL refuse a name that another linked folder of the workspace has, a project that does not exist, and a card path that is in use, and SHALL then change nothing.
+
+#### Scenario: New description
+- **WHEN** the person changes the description of `team-notes` on `macbook-pro`
+- **THEN** the card on `ubuntu-01` has the new description, and the start file and the text of the card are the same as before
+
+#### Scenario: New name
+- **WHEN** the person changes the name `team-notes` to `handbook`
+- **THEN** `ubuntu-01` shows `handbook`, and the folder there is still `/srv/aw/acme-linked/team-notes`
+
+#### Scenario: From all projects to one project
+- **WHEN** the person selects the project `billing-api` for a folder of all projects
+- **THEN** the card is in `projects/billing-api/`, `shared/` has no card of the folder, a session of `web-shop` does not get the folder, and the files of both computers stay
+
+#### Scenario: The delete arrives first
+- **WHEN** the card moves, and `ubuntu-01` gets the delete of the old card before the new card
+- **THEN** `ubuntu-01` keeps all files, and syncs the folder again at the same path when the new card arrives
+
+### Requirement: Start file
+When the person gives a start file, AW SHALL refuse a path outside the folder. On a computer that has all files of the folder, AW SHALL also refuse a path that is not a file in the folder, with the exact letter case, and a file that an ignore rule keeps out. The error SHALL name the path.
+
+#### Scenario: Wrong letter case
+- **WHEN** the folder has `CLAUDE.md`, and the person gives the start file `claude.md` on macOS
+- **THEN** AW refuses it, and the card does not change
+
+#### Scenario: Folder still syncs
+- **WHEN** `ubuntu-01` still gets the files, and the person gives the start file `README.md` there
+- **THEN** AW accepts it
+
 ### Requirement: Folders that AW refuses
 AW SHALL refuse to link a folder that does not exist, that it cannot write, that is a symbolic link, that is the user home or holds it, or that is in the state folder, a workspace folder or another linked folder, or holds one of them. It SHALL refuse a git repository with a remote and a git worktree. It SHALL refuse a folder that another Syncthing uses. The error SHALL name the cause. The same rules SHALL apply to a changed path.
 

@@ -16,7 +16,15 @@ The Knowledge page SHALL have the button "Add folder". The dialog SHALL let the 
 - **THEN** the folder has no new file and no changed file
 
 ### Requirement: View of a linked folder
-The view of a linked folder SHALL show the description, the start file, the path on this computer, the state on each computer, and the rules that AW does not use with their line. It SHALL have "Change path", "Change ignored files" and "Unlink". "Change ignored files" SHALL open a dialog with the field "Ignored files" and the preview, and "Save" SHALL write the rules. When a computer has copies of ignored files, the view SHALL show their number and paths, with "Delete copies". "Unlink" and "Delete copies" SHALL ask for a confirmation that names the effect. The page SHALL show a link and an unlink of another computer in 10 seconds after the sync. When the open folder is unlinked, its view SHALL close, and its card SHALL NOT open as a file.
+The view of a linked folder SHALL show the description, the start file, the path on this computer, the state on each computer, and the rules that AW does not use with their line. It SHALL have "Edit", "Change path", "Change ignored files" and "Unlink". "Edit" SHALL open a dialog with the fields "Name", "Description", "Start file" and "Used by" of "Add folder", with their current values. "Save" SHALL be available only when a field changed and "Name" is not empty, and SHALL send only the changed fields. An error SHALL show in the dialog, and the fields SHALL keep their text. After a change of "Used by", the view SHALL stay open. "Change ignored files" SHALL open a dialog with the field "Ignored files" and the preview, and "Save" SHALL write the rules. When a computer has copies of ignored files, the view SHALL show their number and paths, with "Delete copies". "Unlink" and "Delete copies" SHALL ask for a confirmation that names the effect. The page SHALL show a link and an unlink of another computer in 10 seconds after the sync. When the open folder is unlinked, its view SHALL close, and its card SHALL NOT open as a file.
+
+#### Scenario: Add the missing description
+- **WHEN** `team-notes` has no description and no start file, and the person selects "Edit", writes both and selects "Save"
+- **THEN** the view shows the description and the start file
+
+#### Scenario: Change "Used by"
+- **WHEN** the person selects one project in "Used by" and selects "Save"
+- **THEN** the view of the same folder stays open and shows this project
 
 #### Scenario: Copies on another computer
 - **WHEN** `ubuntu-01` has 2 copies of ignored files

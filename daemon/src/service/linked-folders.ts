@@ -3,6 +3,7 @@
 // the engine its ignore rules, and tells its state. The local API and the CLI call only these
 // methods.
 import type {
+  FolderEditInput,
   FolderIgnoreInput,
   LinkedFolder,
   LinkedFolderComputer,
@@ -22,7 +23,14 @@ import {
   type Clock,
   type CompiledIgnores,
 } from "@aw/core";
-import { renderFolderCard, sha256Of, slugOf, startPath, withClean } from "@aw/kb-files";
+import {
+  renderFolderCard,
+  sha256Of,
+  slugOf,
+  startPath,
+  withClean,
+  withDetails,
+} from "@aw/kb-files";
 import type {
   FolderCard,
   FolderCardProblem,
@@ -36,7 +44,7 @@ import PQueue from "p-queue";
 import type { Logger } from "../log.ts";
 import type { AwdConfig, LinkedFolderEntry } from "../state.ts";
 import { invalid, notFound, ServiceError } from "./errors.ts";
-import { checkLinkedFolder, makeDefaultFolder } from "./linked-folder-checks.ts";
+import { checkLinkedFolder, checkStartFile, makeDefaultFolder } from "./linked-folder-checks.ts";
 import type { SyncService } from "./sync.ts";
 import type { WorkspaceService } from "./workspace.ts";
 
@@ -80,6 +88,14 @@ interface Workspace {
 }
 
 const AWIGNORE = ".awignore";
+
+/** The path of a card in `knowledge/`. Its folder selects the projects that use it. */
+const cardPath = (project: string | null, file: string) =>
+  project === null ? `shared/${file}` : `projects/${project}/${file}`;
+
+/** The computer that linked the folder has each file, also with no sync. */
+const isComplete = ({ origin, status: { state } }: Folder) =>
+  origin || state === "synced" || state === "paused";
 
 const linesOf = (rules: CompiledIgnores | null) => (rules ? engineLines(rules.entries) : []);
 
@@ -310,12 +326,10 @@ export class LinkedFolderService {
     for (const folder of this.#workspaces.get(workspace)?.folders.values() ?? []) {
       await this.#refresh(workspace, folder);
       const { state } = folder.status;
-      // The computer that linked the folder has each file, also with no sync.
-      const complete = folder.origin || state === "synced" || state === "paused";
       views.push({
         card: folder.card,
         folder: folder.path,
-        state: state === "missing" ? "missing" : complete ? "ready" : "syncing",
+        state: state === "missing" ? "missing" : isComplete(folder) ? "ready" : "syncing",
       });
     }
     return views;
@@ -547,6 +561,37 @@ export class LinkedFolderService {
     };
   }
 
+  /** The valid name of a folder. Two linked folders of a workspace never have one name. */
+  #name(open: Workspace, given: string, own: string | null): string {
+    const name = folderName(given, "");
+    if (name === "") throw invalid(`${given} is not a valid name`, [{ path: "name" }]);
+    const same = [...open.folders.values()].find(
+      (f) => f.card.id !== own && f.card.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (same) {
+      throw new ServiceError(
+        "conflict",
+        `${same.card.path} has the name ${name} already: give another name`,
+        { path: same.card.path },
+      );
+    }
+    return name;
+  }
+
+  #start(given: string | null | undefined): string | null {
+    const start = given ? startPath(given) : null;
+    if (given && start === null) {
+      throw invalid(`The start file ${given} is not a path in the folder`, [{ path: "start" }]);
+    }
+    return start;
+  }
+
+  #checkProject(service: WorkspaceService, project: string | null): void {
+    if (project !== null && !service.view.projects.some((p) => p.slug === project)) {
+      throw notFound(`Project ${project}`);
+    }
+  }
+
   link(
     service: WorkspaceService,
     input: {
@@ -561,32 +606,14 @@ export class LinkedFolderService {
     return this.#queue.add(async () => {
       const open = this.#open(service);
       const path = await this.#check(input.path, null);
-      await this.#rules(path, input.ignore?.text);
-      const name = folderName(input.name, "");
-      if (name === "") throw invalid(`${input.name} is not a valid name`, [{ path: "name" }]);
-      const start = input.start ? startPath(input.start) : null;
-      if (input.start && start === null) {
-        throw invalid(`The start file ${input.start} is not a path in the folder`, [
-          { path: "start" },
-        ]);
-      }
+      const rules = await this.#rules(path, input.ignore?.text);
+      const name = this.#name(open, input.name, null);
+      const start = this.#start(input.start);
+      if (start !== null) await checkStartFile(path, start, ignoreMatcher(rules.entries));
       const project = input.project ?? null;
-      if (project !== null && !service.view.projects.some((p) => p.slug === project)) {
-        throw notFound(`Project ${project}`);
-      }
-      const same = [...open.folders.values()].find(
-        (f) => f.card.name.toLowerCase() === name.toLowerCase(),
-      );
-      if (same) {
-        throw new ServiceError(
-          "conflict",
-          `${same.card.path} has the name ${name} already: give another name`,
-          { path: same.card.path },
-        );
-      }
+      this.#checkProject(service, project);
       const id = newId(this.#o.clock);
-      const file = `${slugOf(name)}.md`;
-      const card = project === null ? `shared/${file}` : `projects/${project}/${file}`;
+      const card = cardPath(project, `${slugOf(name)}.md`);
       // The rules before the card: the first scan must not see a file that they ignore.
       const restore = input.ignore ? await this.#writeIgnore(path, input.ignore) : null;
       try {
@@ -611,6 +638,68 @@ export class LinkedFolderService {
       this.#o.log.info({ card, path }, "Folder linked");
       return this.#one(service, id);
     });
+  }
+
+  /** Changes the given fields of the card. The id stays, so no computer moves or copies a file. */
+  edit(service: WorkspaceService, ref: string, input: FolderEditInput): Promise<LinkedFolder> {
+    return this.#queue.add(async () => {
+      const open = this.#open(service);
+      const folder = this.#find(service, ref);
+      const { card } = folder;
+      const name = input.name === undefined ? card.name : this.#name(open, input.name, card.id);
+      const description = input.description ?? card.description ?? "";
+      const start = input.start === undefined ? card.start : this.#start(input.start);
+      if (start !== null && start !== card.start) {
+        await this.#refresh(service.id, folder);
+        // Without all files, a name that is not there can still arrive.
+        if (folder.status.state !== "missing" && isComplete(folder)) {
+          const rules = ignoreMatcher(folder.rules?.entries ?? []);
+          await checkStartFile(folder.path, start, rules);
+        }
+      }
+      const project = input.project === undefined ? card.project : input.project;
+      this.#checkProject(service, project);
+      const path = cardPath(project, basename(card.path));
+      const file = await service.knowledge.read(card.path);
+      const content = withDetails(file.content, {
+        ...(name === card.name ? {} : { name }),
+        ...(description === (card.description ?? "") ? {} : { description }),
+        ...(start === card.start ? {} : { start }),
+      });
+      if (path === card.path) {
+        await service.knowledge.write({ path, content, base: file.hash });
+      } else {
+        await this.#moveCard(service, card.path, path, content);
+      }
+      await this.#reconcile(service.id);
+      this.#o.log.info({ card: path }, "Changed the card of a linked folder");
+      return this.#one(service, card.id);
+    });
+  }
+
+  /** The new card first: a card that is gone is an unlink. */
+  async #moveCard(
+    service: WorkspaceService,
+    from: string,
+    to: string,
+    content: string,
+  ): Promise<void> {
+    try {
+      await service.knowledge.write({ path: to, content, base: null });
+    } catch (error) {
+      if (error instanceof ServiceError && error.code === "conflict") {
+        throw new ServiceError("conflict", `${to} exists already: rename or delete that file`, {
+          path: to,
+        });
+      }
+      throw error;
+    }
+    try {
+      await service.knowledge.remove(from);
+    } catch (error) {
+      await service.knowledge.remove(to);
+      throw error;
+    }
   }
 
   /** Changes the path on this computer. AW moves no file. */

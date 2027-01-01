@@ -146,9 +146,11 @@ describe("the preview and the link", () => {
     expect(
       await refused(kb.linkFolder("-", { path, name: "n", project: "no-project" })),
     ).toMatchObject({ status: 404 });
-    expect(await refused(kb.linkFolder("-", { path, name: "n", start: "../x" }))).toMatchObject({
-      status: 400,
-    });
+    for (const start of ["../x", "readme.md", "docs/old.log"]) {
+      expect(await refused(kb.linkFolder("-", { path, name: "n", start })), start).toMatchObject({
+        status: 400,
+      });
+    }
     expect(await refused(kb.previewFolder("-", "team-notes"))).toMatchObject({ status: 400 });
   });
 });
@@ -389,6 +391,109 @@ describe("the actions of a person", () => {
   });
 });
 
+describe("the edit of a linked folder", () => {
+  let linked: LinkedFolder;
+  const text = async (path = linked.card) =>
+    readFile(join(d.folder, "knowledge", path), "utf8").catch(() => null);
+  beforeEach(async () => {
+    linked = await kb.linkFolder("-", {
+      path: await notes(),
+      name: "team-notes",
+      description: "How the team works",
+    });
+  });
+
+  it("changes only the given fields, and an Undo gives the old card back", async () => {
+    const old = (await text())!;
+    await kb.write("-", { path: linked.card, content: `${old}\nA line of an agent.\n` });
+    const first = await kb.editFolder("-", linked.id, { start: "./docs/deploy.md" });
+    expect(first).toEqual({ ...linked, start: "docs/deploy.md" });
+    const second = await kb.editFolder("-", "team-notes", { name: " Handbook ", description: "" });
+    expect(second).toEqual({
+      ...linked,
+      name: "Handbook",
+      description: null,
+      start: "docs/deploy.md",
+    });
+    const card = (await text())!;
+    expect(card).toContain("# Handbook\n\nA linked folder.");
+    expect(card).toContain("A line of an agent.");
+    expect(await entries()).toMatchObject({ [linked.id]: { path: linked.folder, origin: true } });
+    await kb.editFolder("-", linked.id, { start: null });
+    expect(await text()).not.toContain("start:");
+
+    const history = await kb.history("-", linked.card);
+    await kb.undo("-", history.at(-1)!.id);
+    expect((await kb.folders("-")).folders).toMatchObject([{ start: "docs/deploy.md" }]);
+    // The same values write no new version.
+    const count = (await kb.history("-", linked.card)).length;
+    await kb.editFolder("-", linked.id, { name: "Handbook", start: "docs/deploy.md" });
+    expect(await kb.history("-", linked.card)).toHaveLength(count);
+  });
+
+  it("moves the card to a project and back, and keeps the folder", async () => {
+    const own = await kb.editFolder("-", linked.id, { project: "billing-api", description: "B" });
+    const card = "projects/billing-api/team-notes.md";
+    expect(own).toEqual({
+      ...linked,
+      card,
+      scope: "project",
+      project: "billing-api",
+      description: "B",
+    });
+    expect(await text()).toBeNull();
+    expect(await text(card)).toContain("description: B");
+    expect(knowledgeService().linkedPaths("web-shop")).toEqual([]);
+    expect((await kb.folders("-")).problems).toEqual([]);
+    expect(await entries()).toMatchObject({ [linked.id]: { path: linked.folder, origin: true } });
+    await d.restart();
+    expect((await kb.folders("-")).folders).toMatchObject([{ card, folder: linked.folder }]);
+    expect(await kb.editFolder("-", linked.id, { project: null, description: "C" })).toEqual({
+      ...linked,
+      description: "C",
+    });
+    expect(await text(card)).toBeNull();
+  });
+
+  it("refuses a wrong value, and then changes nothing", async () => {
+    await kb.linkFolder("-", {
+      path: await files(join(place, "second"), { "a.md": "a" }),
+      name: "second",
+    });
+    await files(join(d.folder, "knowledge"), { "projects/billing-api/team-notes.md": "mine\n" });
+    const old = await text();
+    for (const [body, status, message] of [
+      [{}, 400, "does not match the schema"],
+      [{ name: "SECOND" }, 409, "shared/second.md has the name SECOND already"],
+      [{ name: "/" }, 400, "not a valid name"],
+      [{ description: "new", project: "no-project" }, 404, "no-project"],
+      [{ description: "new", project: "billing-api" }, 409, "team-notes.md exists already"],
+      [{ description: "new", start: "../x" }, 400, "not a path in the folder"],
+      [{ start: "docs/none.md" }, 400, "docs/none.md is not in the folder"],
+      [{ start: "readme.md" }, 400, "the name there is README.md"],
+      [{ start: "docs" }, 400, "docs is not a file"],
+      [{ start: "docs/old.log" }, 400, "an ignore rule keeps it out"],
+    ] as const) {
+      const error = await refused(kb.editFolder("-", linked.id, body));
+      expect(error, JSON.stringify(body)).toMatchObject({ status });
+      expect(error.message).toContain(message);
+    }
+    expect(await text()).toBe(old);
+    expect(await text("projects/billing-api/team-notes.md")).toBe("mine\n");
+    expect(await refused(kb.editFolder("-", "none", { name: "x" }))).toMatchObject({ status: 404 });
+  });
+
+  it("does not check the start file while the files are not all here", async () => {
+    await kb.unlinkFolder("-", linked.id);
+    await remoteCard("other", "shared/other.md");
+    expect(await kb.editFolder("-", ID, { start: "docs/later.md" })).toMatchObject({
+      start: "docs/later.md",
+      origin: false,
+    });
+    await rm(join(place, "second"), { recursive: true, force: true });
+  });
+});
+
 describe("the agents", () => {
   const agent = { agent: "claude@macbook-pro" };
   const task = async (project: string) =>
@@ -479,6 +584,17 @@ describe("aw kb", () => {
     expect(linked.stdout).toContain(
       "team-notes  (billing-api)  projects/billing-api/team-notes.md",
     );
+    const edit = (...argv: string[]) => d.aw(["kb", "edit", "team-notes", ...argv]);
+    expect((await edit()).code).toBe(2);
+    expect((await edit("--project", "billing-api", "--all-projects")).code).toBe(2);
+    expect((await edit("--start", "README.md", "--all-projects")).stdout).toContain(
+      "team-notes  (all projects)  shared/team-notes.md",
+    );
+    expect((await kb.folders("-")).folders).toMatchObject([
+      { description: "Notes", start: "README.md" },
+    ]);
+    expect((await edit("--start", "", "--description", "")).code).toBe(0);
+    expect((await kb.folders("-")).folders).toMatchObject([{ description: null, start: null }]);
     await mkdir(join(place, "next"));
     const moved = await d.aw(["kb", "set-path", "team-notes", "next"], { cwd: place });
     expect(moved.stdout).toContain(join(place, "next"));
@@ -491,12 +607,15 @@ describe("aw kb", () => {
     const path = await notes();
     for (const argv of [
       ["kb", "link", path, "--yes"],
+      ["kb", "edit", "x", "--name", "y"],
       ["kb", "set-path", "x", path],
       ["kb", "clean", "x"],
       ["kb", "unlink", "x"],
     ]) {
       const result = await d.aw(argv, { env: { AW_HOME: d.home, AW_MCP_TOKEN: "synthetic" } });
       expect(result.code, argv.join(" ")).toBe(1);
+      const session = await d.aw(argv, { env: { AW_HOME: d.home, AW_SESSION: "synthetic" } });
+      expect(session.stderr).toContain(`aw kb ${argv[1]} is a command of a person`);
     }
     expect((await kb.folders("-")).folders).toEqual([]);
   });

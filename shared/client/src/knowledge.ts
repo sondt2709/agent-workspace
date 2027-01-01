@@ -18,6 +18,7 @@ import {
   folderPreviewView,
   linkedFolderList,
   linkedFolderView,
+  type FolderEditInput,
   type FolderIgnoreInput,
   type FolderLinkInput,
   type LinkedFolder,
@@ -396,6 +397,13 @@ export class KnowledgeClient {
     this.#client.request<LinkedFolder>("POST", `${this.#base(ws)}/folders`, linkedFolderView, {
       body,
     });
+  editFolder = (ws: string, id: string, body: FolderEditInput) =>
+    this.#client.request<LinkedFolder>(
+      "PATCH",
+      `${this.#base(ws)}/folders/${encode(id)}`,
+      linkedFolderView,
+      { body },
+    );
   setFolderPath = (ws: string, id: string, path: string) =>
     this.#client.request<LinkedFolder>(
       "PUT",

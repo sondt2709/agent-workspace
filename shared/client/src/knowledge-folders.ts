@@ -106,9 +106,22 @@ export const folderLinkBody = folderPathBody.extend({
   ignore: folderIgnoreBody.optional(),
 });
 
+/** The fields of the card to change. A field that is not there stays. */
+export const folderEditBody = z
+  .object({
+    name: folderLinkBody.shape.name.optional(),
+    description: z.string().trim().max(500).optional(),
+    start: folderLinkBody.shape.start.describe("Null removes the start file"),
+    project: folderLinkBody.shape.project.describe("Null selects all projects"),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: "Give at least one field",
+  });
+
 export type LinkedFolder = z.infer<typeof linkedFolderView>;
 export type LinkedFolderList = z.infer<typeof linkedFolderList>;
 export type LinkedFolderPreview = z.infer<typeof folderPreviewView>;
 export type LinkedFolderComputer = z.infer<typeof computerView>;
 export type FolderLinkInput = z.input<typeof folderLinkBody>;
+export type FolderEditInput = z.input<typeof folderEditBody>;
 export type FolderIgnoreInput = z.input<typeof folderIgnoreBody>;

@@ -14,6 +14,7 @@ import type {
   SourceInput,
 } from "@aw/client/inbox-api";
 import type {
+  FolderEditInput,
   FolderIgnoreInput,
   FolderLinkInput,
   LinkedFolder,
@@ -81,6 +82,7 @@ export type {
   SourceInput,
 } from "@aw/client/inbox-api";
 export type {
+  FolderEditInput,
   FolderIgnoreInput,
   FolderLinkInput,
   LinkedFolder,
@@ -283,6 +285,7 @@ export interface CallMap extends SetupCallMap {
   };
   setFolderIgnore: { args: Ws & { folder: string; body: FolderIgnoreInput }; result: LinkedFolder };
   linkFolder: { args: Ws & { body: FolderLinkInput }; result: LinkedFolder };
+  editFolder: { args: Ws & { folder: string; body: FolderEditInput }; result: LinkedFolder };
   setFolderPath: { args: Ws & { folder: string; path: string }; result: LinkedFolder };
   cleanFolder: { args: Ws & { folder: string }; result: LinkedFolder };
   unlinkFolder: { args: Ws & { folder: string }; result: LinkedFolder };

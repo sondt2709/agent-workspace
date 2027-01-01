@@ -319,6 +319,7 @@ describe("calls of the devices, knowledge and files screens", () => {
 
   it("sends the actions of a linked folder, and refuses a relative path and other fields", async () => {
     const setFolderPath = vi.fn(() => Promise.resolve({}));
+    const editFolder = vi.fn(() => Promise.resolve({}));
     const linkFolder = vi.fn(() => Promise.resolve({}));
     const previewFolder = vi.fn(() => Promise.resolve({}));
     const previewLinkedFolder = vi.fn(() => Promise.resolve({}));
@@ -328,6 +329,7 @@ describe("calls of the devices, knowledge and files screens", () => {
       {
         knowledge: {
           setFolderPath,
+          editFolder,
           linkFolder,
           previewFolder,
           previewLinkedFolder,
@@ -339,6 +341,12 @@ describe("calls of the devices, knowledge and files screens", () => {
       (await dispatchCall({ method, args }, d)).ok;
     expect(await send("setFolderPath", { ws: "-", folder: "f1", path: "/data/notes" })).toBe(true);
     expect(setFolderPath).toHaveBeenCalledWith("-", "f1", "/data/notes");
+    const fields = { description: "Notes", start: null, project: "billing-api" };
+    expect(await send("editFolder", { ws: "-", folder: "f1", body: fields })).toBe(true);
+    expect(editFolder).toHaveBeenCalledWith("-", "f1", fields);
+    for (const bad of [{ path: "/data" }, { name: " " }, { project: "../x" }]) {
+      expect(await send("editFolder", { ws: "-", folder: "f1", body: bad })).toBe(false);
+    }
     const ignore = { text: "/docs/\n", base: null };
     const body = { path: "/data/notes", name: "team-notes", project: null, ignore };
     expect(await send("linkFolder", { ws: "-", body })).toBe(true);

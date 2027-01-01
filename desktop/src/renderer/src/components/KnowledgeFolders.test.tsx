@@ -315,6 +315,87 @@ describe("FolderView", () => {
     await waitFor(() => expect(args("cleanFolder")).toEqual([{ ws: "ws", folder: "f1" }]));
   });
 
+  it("edits the description and the start file, and sends only the changed fields", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    const { state, args } = page({
+      folders: [folder({ description: null, start: null })],
+      path: CARD,
+      handlers: {
+        editFolder: () => {
+          if (fail)
+            throw new FakeCallError("invalid_input", "The start file x is not in the folder");
+          state.folders = [folder({ description: "Runbooks" })];
+          return state.folders[0];
+        },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit" });
+    const field = (name: string) => within(dialog).getByLabelText<HTMLInputElement>(name);
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(field("Name").value).toBe("team-notes");
+    expect(save.hasAttribute("disabled")).toBe(true);
+    await user.clear(field("Name"));
+    expect(save.hasAttribute("disabled")).toBe(true);
+    await user.type(field("Name"), "team-notes");
+    await user.type(field("Description"), "Runbooks ");
+    await user.type(field("Start file"), "README.md");
+    await user.click(save);
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "is not in the folder",
+    );
+    expect(field("Description").value).toBe("Runbooks ");
+    fail = false;
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(args("editFolder")[1]).toEqual({
+      ws: "ws",
+      folder: "f1",
+      body: { description: "Runbooks", start: "README.md" },
+    });
+    expect(await screen.findByText("Runbooks")).toBeTruthy();
+  });
+
+  it("keeps the view open when the card moves to a project", async () => {
+    const user = userEvent.setup();
+    const card = "projects/billing-api/team-notes.md";
+    const moved = folder({ card, scope: "project", project: "billing-api" });
+    // awd answers the next list later than the edit.
+    let answer: () => void = () => undefined;
+    const later = new Promise<void>((resolve) => (answer = resolve));
+    let edited = false;
+    const { args } = page({
+      folders: [folder()],
+      path: CARD,
+      handlers: {
+        kbFolders: async () => {
+          if (edited) await later;
+          return { folders: [edited ? moved : folder()], problems: [] };
+        },
+        editFolder: () => {
+          edited = true;
+          return moved;
+        },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit" });
+    await user.click(within(dialog).getByRole("combobox", { name: "Used by" }));
+    await user.click(await screen.findByRole("option", { name: PROJECT.name }));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(args("editFolder")).toEqual([
+      { ws: "ws", folder: "f1", body: { project: "billing-api" } },
+    ]);
+    expect(await screen.findByRole("heading", { name: "team-notes" })).toBeTruthy();
+    expect(screen.getByText(PROJECT.name)).toBeTruthy();
+    answer();
+    await waitFor(() => expect(args("kbFolders").length).toBeGreaterThan(1));
+    // The card never opens as a file.
+    expect(args("kbRead")).toEqual([]);
+  });
+
   it("shows a missing folder and changes its path", async () => {
     const user = userEvent.setup();
     const { args } = page({

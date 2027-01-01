@@ -23,8 +23,9 @@ A person has notes, runbooks and documents in a folder on one computer. The agen
 7. **Key files stay out by default** (`.env*`, `*.pem`, `*.key` and more). Only `.awignore` can include them. The person sees a preview before the link, and can change the rules there. The app edits the text of `.awignore`, so the file is the only source of the rules. AW never changes `.gitignore`.
 8. **AW never deletes a file by itself.** A new rule does not delete the copies that synced before. AW shows them, and the person deletes them with "Delete copies". The computer that linked the folder keeps its files.
 9. **A missing folder is not a delete.** AW pauses the sync of the folder until it comes back, or until the person gives a new path. "Unlink" stops the sync and keeps the files on each computer.
-10. **Only a person links, unlinks, changes a path, changes the ignore rules in the app or deletes copies.** An agent can edit the description in the card with the normal approval rules.
-11. **Code syncs through git.** AW refuses a git repository with a remote, a git worktree, a folder in a workspace folder and a folder of another Syncthing.
+10. **Only a person links, edits in the app, unlinks, changes a path, changes the ignore rules in the app or deletes copies.** An agent can edit the description in the card with the normal approval rules.
+11. **A person can correct each field later.** "Edit" changes the name, the description, the start file and the projects. The id stays, so no computer moves or copies a file. AW checks that the start file is in the folder and syncs.
+12. **Code syncs through git.** AW refuses a git repository with a remote, a git worktree, a folder in a workspace folder and a folder of another Syncthing.
 
 ## Reasons
 - A symbolic link in `knowledge/` does not work. The sync engine syncs the link, not its files, and the knowledge store refuses links for security.

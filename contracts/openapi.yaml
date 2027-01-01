@@ -6471,6 +6471,168 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/workspaces/{ws}/knowledge/folders/{id}:
+    patch:
+      operationId: editLinkedFolder
+      summary: Change the name, the description, the start file or the project of a
+        linked folder. AW moves no file
+      tags: *a1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                description:
+                  type: string
+                  maxLength: 500
+                start:
+                  description: Null removes the start file
+                  anyOf:
+                    - type: string
+                      maxLength: 500
+                    - type: "null"
+                project:
+                  description: Null selects all projects
+                  anyOf:
+                    - type: string
+                      minLength: 1
+                    - type: "null"
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          in: path
+          name: ws
+          required: true
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolder"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      operationId: unlinkFolder
+      summary: "Unlink a folder: the sync stops, and each computer keeps its files"
+      tags: *a1
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          in: path
+          name: ws
+          required: true
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkedFolder"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /v1/workspaces/{ws}/knowledge/folders/{id}/path:
     put:
       operationId: setLinkedFolderPath
@@ -6721,74 +6883,6 @@ paths:
       operationId: cleanLinkedFolder
       summary: Delete the copies of ignored files on the computers that did not link
         the folder
-      tags: *a1
-      parameters:
-        - schema:
-            type: string
-            minLength: 1
-          in: path
-          name: ws
-          required: true
-        - schema:
-            type: string
-            minLength: 1
-            maxLength: 200
-          in: path
-          name: id
-          required: true
-      responses:
-        "200":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LinkedFolder"
-        "400":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "401":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "403":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "404":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "409":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "500":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "503":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-  /v1/workspaces/{ws}/knowledge/folders/{id}:
-    delete:
-      operationId: unlinkFolder
-      summary: "Unlink a folder: the sync stops, and each computer keeps its files"
       tags: *a1
       parameters:
         - schema:
