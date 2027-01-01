@@ -32,7 +32,7 @@ AW SHALL refuse to link a folder that does not exist, that it cannot write, that
 ### Requirement: Ignore rules
 AW SHALL read `.gitignore` and `.awignore` at the top of the linked folder, with the syntax of `.gitignore`. A rule of `.awignore` SHALL win over a default rule, and a default rule SHALL win over a rule of `.gitignore`. The default rules SHALL ignore `node_modules`, `.DS_Store`, and the key files `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ovpn`, `*.kdbx`, `id_rsa*`, `id_ecdsa*` and `id_ed25519*`. AW SHALL never sync `.git` and SHALL always sync the 2 ignore files. Letter case SHALL NOT count.
 
-For the same rules, AW SHALL keep out each file that git ignores. When AW cannot apply a `!` rule exactly as git does, it SHALL NOT use this rule, and SHALL show the file name and the line. A folder in a folder with the same name MAY stay out with no message. A change of an ignore file SHALL apply on each computer with no restart.
+For the same rules, AW SHALL keep out each file that git ignores. When AW cannot apply a `!` rule exactly as git does, it SHALL NOT use this rule, and SHALL show the file name and the line. A folder in a folder with the same name MAY stay out with no message. A change of an ignore file SHALL apply on each computer with no restart. AW SHALL refuse an ignore file of more than 256 KiB, and more than 2,000 rules in the 2 files. A linked folder with such rules SHALL stop its sync and SHALL show the cause.
 
 #### Scenario: Include a file again
 - **WHEN** `.gitignore` has `*.log` and `!keep.log`

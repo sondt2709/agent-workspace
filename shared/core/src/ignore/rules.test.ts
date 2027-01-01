@@ -160,6 +160,23 @@ describe("the rules of a linked folder", () => {
       expect(ignored(path, null, null), path).toBe(false);
   });
 
+  it("refuses too many rules: a rule that is not used could let a file sync", () => {
+    const rules = (count: number) => Array.from({ length: count }, (_, i) => `n${i}`).join("\n");
+    expect(() => compileIgnores({ gitignore: rules(1000), awignore: rules(1000) })).not.toThrow();
+    expect(() => compileIgnores({ gitignore: rules(1000), awignore: rules(1001) })).toThrow(
+      "more than 2000 rules",
+    );
+  });
+
+  it("drops each later ! rule after 20 that it cannot use, and the files stay out", () => {
+    const pairs = Array.from({ length: 60 }, (_, i) => `*.t${i}\n!/a*/keep.t${i}`);
+    const { entries, warnings } = compileIgnores({ gitignore: pairs.join("\n"), awignore: null });
+    expect(warnings).toHaveLength(60);
+    expect(warnings.filter((w) => w.reason.includes("too many rules"))).toHaveLength(40);
+    const matcher = ignoreMatcher(entries);
+    for (const i of [0, 30, 59]) expect(matcher.ignores(`ab/keep.t${i}`)).toBe(true);
+  });
+
   it("includes a key file only with .awignore", () => {
     expect(ignored("slides.key", "!slides.key", null)).toBe(true);
     expect(ignored("slides.key", null, "!slides.key")).toBe(false);

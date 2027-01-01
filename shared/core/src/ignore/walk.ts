@@ -81,7 +81,10 @@ export async function readIgnoreText(root: string, name: IgnoreSource): Promise<
   const info = await lstat(file).catch(() => null);
   if (!info?.isFile()) return null;
   checkSize(name, info.size);
-  return readFile(file, "utf8");
+  const text = await readFile(file, "utf8");
+  // The file can grow between the 2 calls.
+  checkSize(name, Buffer.byteLength(text));
+  return text;
 }
 
 /**

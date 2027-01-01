@@ -74,6 +74,10 @@ const DISPOSABLE = [".DS_Store"];
 const DEFAULT_PATTERNS = ["node_modules", ...KEY_FILE_PATTERNS];
 /** More lines than this make the engine slow: the later `!` rules are not used. */
 export const MAX_ENTRIES = 2_000;
+/** The most rules of the 2 ignore files. The time to translate them grows faster than the number. */
+export const MAX_RULES = 2_000;
+/** After this number of `!` rules that AW cannot use, it drops each later `!` rule in one step. */
+const MAX_DROPPED = 20;
 
 const FIXED: IgnoreEntry[] = [
   // Each computer must have the same rules, so the 2 files always sync.
@@ -262,9 +266,12 @@ function overlaps(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((s, i) => compatible(s, b[i]!));
 }
 
+const sameSegments = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((s, i) => s === b[i]);
+
 /** True when `outer` matches each path that `inner` matches. */
 function covers(outer: string[], inner: string[]): boolean {
-  if (outer.join("/") === inner.join("/")) return true;
+  if (sameSegments(outer, inner)) return true;
   const last = topLevel(inner).at(-1)!;
   if (anyDepth(outer)) {
     return (
@@ -474,27 +481,35 @@ function includeEntries(
 
 const keyOf = (e: IgnoreEntry) => `${e.segments.join("/")}\n${e.match}\n${e.reason ?? ""}`;
 
-/** Removes each line that an earlier equal line makes useless. */
-function unique(entries: IgnoreEntry[]): IgnoreEntry[] {
-  const seen = new Set<string>();
-  return entries.filter((e) => {
-    const key = keyOf(e);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+/** The lines in the opposite order, so a new first line is cheap. An equal older line goes away. */
+class Lines {
+  readonly #last = new Map<string, IgnoreEntry>();
+
+  get size(): number {
+    return this.#last.size;
+  }
+
+  addFirst(entries: IgnoreEntry[]): void {
+    for (const entry of [...entries].reverse()) {
+      const key = keyOf(entry);
+      this.#last.delete(key);
+      this.#last.set(key, entry);
+    }
+  }
+
+  list(): IgnoreEntry[] {
+    return [...this.#last.values()].reverse();
+  }
 }
 
 /** A rule has no effect in git when a later rule matches each of its paths. */
 function effective(rules: Rule[]): Rule[] {
   return rules.filter(
     (rule, i) =>
-      !rules
-        .slice(i + 1)
-        .some(
-          (later) =>
-            (!later.folderOnly || rule.folderOnly) && covers(later.segments, rule.segments),
-        ),
+      !rules.some(
+        (later, at) =>
+          at > i && (!later.folderOnly || rule.folderOnly) && covers(later.segments, rule.segments),
+      ),
   );
 }
 
@@ -508,42 +523,44 @@ const warningOf = (rule: Rule, reason: string): IgnoreWarning => ({
 function compile(input: Rule[], warnings: IgnoreWarning[]): IgnoreEntry[] {
   let rules = effective(input);
   // A dropped rule can change the lines of the others: start again without it.
-  for (;;) {
-    let entries: IgnoreEntry[] = [];
+  for (let dropped = 0; ; dropped += 1) {
+    const entries = new Lines();
     let again = false;
     const wider: IgnoreWarning[] = [];
     for (const [index, rule] of rules.entries()) {
       if (!rule.include) {
-        entries = unique([entryOf(rule), ...entries]);
+        entries.addFirst([entryOf(rule)]);
         continue;
       }
-      const lines = includeEntries(rules, index, entries);
-      if (typeof lines === "string") {
+      const late = (r: Rule, i: number) => i >= index && r.include;
+      const lines = includeEntries(rules, index, entries.list());
+      if (typeof lines === "string" && dropped < MAX_DROPPED) {
         warnings.push(warningOf(rule, lines));
         rules = effective(rules.filter((_r, i) => i !== index));
         again = true;
         break;
       }
-      if (lines.entries.length + entries.length > MAX_ENTRIES) {
-        // The size grows with each `!` rule: drop this one and each later one in one step.
-        const late = (r: Rule, i: number) => i >= index && r.include;
+      if (typeof lines === "string" || lines.entries.length + entries.size > MAX_ENTRIES) {
+        // The size or the time grows with each `!` rule: drop this one and each later one.
         warnings.push(...rules.filter(late).map((r) => warningOf(r, TOO_MANY)));
         rules = effective(rules.filter((r, i) => !late(r, i)));
         again = true;
         break;
       }
-      const next = unique([...lines.entries, ...entries]);
       if (lines.wider) wider.push(warningOf(rule, WIDER));
-      entries = next;
+      entries.addFirst(lines.entries);
     }
     if (!again) {
       warnings.push(...wider);
-      return entries;
+      return entries.list();
     }
   }
 }
 
-/** The lines and the warnings of the 2 ignore files of a folder. A missing file is null. */
+/**
+ * The lines and the warnings of the 2 ignore files of a folder. A missing file is null. It throws
+ * for too many rules: without a rule, a file that the person wants to keep here could sync.
+ */
 export function compileIgnores(input: {
   gitignore: string | null;
   awignore: string | null;
@@ -563,6 +580,11 @@ export function compileIgnores(input: {
     }));
   const git = readRules(".gitignore", input.gitignore ?? "", warnings);
   const aw = readRules(".awignore", input.awignore ?? "", warnings);
+  if (git.rules.length + aw.rules.length > MAX_RULES) {
+    throw new Error(
+      `.gitignore and .awignore have more than ${MAX_RULES} rules: make them shorter`,
+    );
+  }
   const rules = [
     ...git.rules,
     ...(input.plain ? [] : [...defaults(DEFAULT_PATTERNS), ...defaults(DISPOSABLE, true)]),
