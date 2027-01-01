@@ -14,7 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,8 +41,8 @@ class SupervisorFixture(
     val paths = EnginePaths(dir)
     val launcher = FakeLauncher(paths)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val killed: MutableList<Long> = Collections.synchronizedList(mutableListOf())
-    val identities: MutableList<EngineIdentity> = Collections.synchronizedList(mutableListOf())
+    val killed: MutableList<Long> = CopyOnWriteArrayList()
+    val identities: MutableList<EngineIdentity> = CopyOnWriteArrayList()
     val starts = AtomicInteger()
     val supervisor =
         EngineSupervisor(
@@ -130,7 +130,7 @@ class EngineSupervisorTest {
                 SupervisorFixture(dir).use { f ->
                     f.supervisor.start()
                     f.waitFor(EngineState.RUNNING)
-                    val seen = Collections.synchronizedList(mutableListOf<EngineState>())
+                    val seen = CopyOnWriteArrayList<EngineState>()
                     val watcher = f.scope.launchCollect(f.supervisor) { seen.add(it) }
                     f.launcher.processes
                         .single()
@@ -155,7 +155,7 @@ class EngineSupervisorTest {
             withTempDir { dir ->
                 SupervisorFixture(dir).use { f ->
                     // Each engine answers the first ping, then exits at once (review android-engine M2).
-                    val seen = Collections.synchronizedList(mutableListOf<EngineState>())
+                    val seen = CopyOnWriteArrayList<EngineState>()
                     val watcher =
                         f.scope.launchCollect(f.supervisor) { state ->
                             seen.add(state)
@@ -181,7 +181,7 @@ class EngineSupervisorTest {
             withTempDir { dir ->
                 // A healthy "minute" of 3 health checks; the engine exits after it, each time.
                 SupervisorFixture(dir, timing = FAST.copy(healthyResetMs = 120, failedAfter = 2)).use { f ->
-                    val seen = Collections.synchronizedList(mutableListOf<EngineState>())
+                    val seen = CopyOnWriteArrayList<EngineState>()
                     val watcher = f.scope.launchCollect(f.supervisor) { seen.add(it) }
                     f.supervisor.start()
                     repeat(4) { round ->

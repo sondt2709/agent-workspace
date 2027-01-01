@@ -24,9 +24,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -91,9 +91,9 @@ class FakeLauncher(
     var deviceId: String = Ids.PHONE,
     var installed: Boolean = true,
 ) : EngineLauncher {
-    val commands: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
-    val processes: MutableList<FakeProcess> = Collections.synchronizedList(mutableListOf())
-    val envs: MutableList<Map<String, String>> = Collections.synchronizedList(mutableListOf())
+    val commands: MutableList<List<String>> = CopyOnWriteArrayList()
+    val processes: MutableList<FakeProcess> = CopyOnWriteArrayList()
+    val envs: MutableList<Map<String, String>> = CopyOnWriteArrayList()
     var generateExit = 0
     private val pids = AtomicInteger(PID_START)
 
@@ -201,7 +201,7 @@ class FakeEngineApi(
     val completions: MutableMap<String, JsonObject> = ConcurrentHashMap()
     val events: ConcurrentLinkedQueue<JsonObject> = ConcurrentLinkedQueue()
     val diskEvents: ConcurrentLinkedQueue<JsonObject> = ConcurrentLinkedQueue()
-    val scans: MutableList<Pair<String, String?>> = Collections.synchronizedList(mutableListOf())
+    val scans: MutableList<Pair<String, String?>> = CopyOnWriteArrayList()
 
     init {
         devices[myId] = device(myId, "localhost")
