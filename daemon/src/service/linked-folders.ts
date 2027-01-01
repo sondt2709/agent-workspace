@@ -30,6 +30,7 @@ import {
   startPath,
   withClean,
   withDetails,
+  type FolderDetails,
 } from "@aw/kb-files";
 import type {
   FolderCard,
@@ -466,22 +467,29 @@ export class LinkedFolderService {
     return this.#preview(service, await this.#check(given, null), ignore);
   }
 
-  /** What syncs of a linked folder of this computer, also with other rules. */
+  /** What syncs of a linked folder of this computer, also with other rules or a new path. */
   async previewLinked(
     service: WorkspaceService,
     ref: string,
-    ignore?: string,
+    { path, ignore }: { path?: string | undefined; ignore?: string | undefined },
   ): Promise<LinkedFolderPreview> {
-    return this.#preview(service, await this.#present(service, ref), ignore);
+    const folder = this.#find(service, ref);
+    const at =
+      path === undefined
+        ? await this.#present(service, folder)
+        : await this.#check(path, folder.card.id);
+    return this.#preview(service, at, ignore);
   }
 
   /** The path of a linked folder that is on this computer now. */
-  async #present(service: WorkspaceService, ref: string): Promise<string> {
-    const folder = this.#find(service, ref);
+  async #present(service: WorkspaceService, folder: Folder): Promise<string> {
     await this.#refresh(service.id, folder);
     const info = await lstat(folder.path).catch(() => null);
     if (folder.status.state === "missing" || !info?.isDirectory()) {
-      throw new ServiceError("conflict", `${folder.path} does not exist: change the path first`);
+      throw new ServiceError(
+        "conflict",
+        `${folder.path} does not exist: give the folder a new path`,
+      );
     }
     return folder.path;
   }
@@ -640,7 +648,10 @@ export class LinkedFolderService {
     });
   }
 
-  /** Changes the given fields of the card. The id stays, so no computer moves or copies a file. */
+  /**
+   * Changes the given fields: the card for all computers, and the path and `.awignore` of this
+   * computer. The id stays, so no computer moves or copies a file.
+   */
   edit(service: WorkspaceService, ref: string, input: FolderEditInput): Promise<LinkedFolder> {
     return this.#queue.add(async () => {
       const open = this.#open(service);
@@ -649,32 +660,63 @@ export class LinkedFolderService {
       const name = input.name === undefined ? card.name : this.#name(open, input.name, card.id);
       const description = input.description ?? card.description ?? "";
       const start = input.start === undefined ? card.start : this.#start(input.start);
-      if (start !== null && start !== card.start) {
-        await this.#refresh(service.id, folder);
-        // Without all files, a name that is not there can still arrive.
-        if (folder.status.state !== "missing" && isComplete(folder)) {
-          const rules = ignoreMatcher(folder.rules?.entries ?? []);
-          await checkStartFile(folder.path, start, rules);
-        }
-      }
       const project = input.project === undefined ? card.project : input.project;
       this.#checkProject(service, project);
-      const path = cardPath(project, basename(card.path));
-      const file = await service.knowledge.read(card.path);
-      const content = withDetails(file.content, {
-        ...(name === card.name ? {} : { name }),
-        ...(description === (card.description ?? "") ? {} : { description }),
-        ...(start === card.start ? {} : { start }),
-      });
-      if (path === card.path) {
-        await service.knowledge.write({ path, content, base: file.hash });
-      } else {
-        await this.#moveCard(service, card.path, path, content);
+      const path = input.path === undefined ? folder.path : await this.#check(input.path, card.id);
+      if (input.ignore && input.path === undefined) await this.#present(service, folder);
+      const rules = input.ignore ? await this.#rules(path, input.ignore.text) : folder.rules;
+      if (start !== null && (start !== card.start || input.ignore)) {
+        await this.#refresh(service.id, folder);
+        // Without all files, a name that is not there can still arrive.
+        const { state } = folder.status;
+        if (path === folder.path && state !== "missing" && isComplete(folder)) {
+          await checkStartFile(path, start, ignoreMatcher(rules?.entries ?? []));
+        }
+      }
+      const restore = input.ignore ? await this.#writeIgnore(path, input.ignore) : null;
+      try {
+        await this.#writeCard(service, card, project, {
+          ...(name === card.name ? {} : { name }),
+          ...(description === (card.description ?? "") ? {} : { description }),
+          ...(start === card.start ? {} : { start }),
+        });
+        // Also for the same path: it starts a folder again that stopped with an error.
+        if (input.path !== undefined) await this.#setPath(service, card, path);
+      } catch (error) {
+        await restore?.();
+        throw error;
       }
       await this.#reconcile(service.id);
-      this.#o.log.info({ card: path }, "Changed the card of a linked folder");
+      this.#o.log.info({ card: card.path, fields: Object.keys(input) }, "Changed a linked folder");
       return this.#one(service, card.id);
     });
+  }
+
+  async #setPath(service: WorkspaceService, card: FolderCard, path: string): Promise<void> {
+    const entry = this.#entries(service.id)[card.id];
+    // An empty index for the new path: a file that is not there comes from the other computers.
+    await this.#o.sync().forgetLinkedFolder(service.id, card.id);
+    await this.#saveEntry(service.id, card.id, {
+      origin: false,
+      cleaned: card.clean,
+      ...entry,
+      path,
+    });
+  }
+
+  async #writeCard(
+    service: WorkspaceService,
+    card: FolderCard,
+    project: string | null,
+    details: FolderDetails,
+  ): Promise<void> {
+    const path = cardPath(project, basename(card.path));
+    const file = await service.knowledge.read(card.path);
+    const content = withDetails(file.content, details);
+    if (path !== card.path) await this.#moveCard(service, card.path, path, content);
+    else if (Object.keys(details).length > 0) {
+      await service.knowledge.write({ path, content, base: file.hash });
+    }
   }
 
   /** The new card first: a card that is gone is an unlink. */
@@ -700,40 +742,6 @@ export class LinkedFolderService {
       await service.knowledge.remove(to);
       throw error;
     }
-  }
-
-  /** Changes the path on this computer. AW moves no file. */
-  setPath(service: WorkspaceService, ref: string, given: string): Promise<LinkedFolder> {
-    return this.#queue.add(async () => {
-      const { card } = this.#find(service, ref);
-      const path = await this.#check(given, card.id);
-      const entry = this.#entries(service.id)[card.id];
-      // An empty index for the new path: a file that is not there comes from the other computers.
-      await this.#o.sync().forgetLinkedFolder(service.id, card.id);
-      await this.#saveEntry(service.id, card.id, {
-        origin: false,
-        cleaned: card.clean,
-        ...entry,
-        path,
-      });
-      await this.#reconcile(service.id);
-      return this.#one(service, card.id);
-    });
-  }
-
-  /** Writes `.awignore` of a linked folder. The sync takes the file and the rules to each computer. */
-  setIgnore(
-    service: WorkspaceService,
-    ref: string,
-    input: FolderIgnoreInput,
-  ): Promise<LinkedFolder> {
-    return this.#queue.add(async () => {
-      const { card } = this.#find(service, ref);
-      await this.#writeIgnore(await this.#present(service, ref), input);
-      await this.#reconcile(service.id);
-      this.#o.log.info({ card: card.path }, "Changed the ignore rules of a linked folder");
-      return this.#one(service, card.id);
-    });
   }
 
   /** Asks each computer that did not link the folder to delete its copies of ignored files. */

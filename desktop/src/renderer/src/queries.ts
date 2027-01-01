@@ -17,7 +17,6 @@ import type {
   CreateTaskInput,
   EventRow,
   FolderEditInput,
-  FolderIgnoreInput,
   FolderLinkInput,
   GateListQuery,
   LinkedFolder,
@@ -607,24 +606,18 @@ export const useKbFolders = (ws: string) =>
     refetchInterval: 10_000,
   });
 
-/** The preview of a folder to link (`path`) or of a linked folder (`folder`). */
-export type PreviewTarget = { path: string } | { folder: string };
+/** The preview of a folder to link (`path`) or of a linked folder (`folder`), also at a new path. */
+export type PreviewTarget = { path: string } | { folder: string; path?: string };
 
 export const usePreviewFolder = (ws: string) =>
   useMutation({
     mutationFn: ({ target, ignore }: { target: PreviewTarget; ignore?: string }) => {
       const rules = ignore === undefined ? {} : { ignore };
-      return "path" in target
-        ? call("previewFolder", { ws, ...target, ...rules })
-        : call("previewLinkedFolder", { ws, ...target, ...rules });
+      return "folder" in target
+        ? call("previewLinkedFolder", { ws, ...target, ...rules })
+        : call("previewFolder", { ws, ...target, ...rules });
     },
   });
-
-export const useSetFolderIgnore = (ws: string) =>
-  useWrite(
-    (args: { folder: string; body: FolderIgnoreInput }) => call("setFolderIgnore", { ws, ...args }),
-    () => [keys.kb(ws)],
-  );
 
 export const useLinkFolder = (ws: string) =>
   useWrite(
@@ -651,12 +644,6 @@ export const useEditFolder = (ws: string, onSaved: (folder: LinkedFolder) => voi
     () => [keys.kb(ws)],
   );
 };
-
-export const useSetFolderPath = (ws: string) =>
-  useWrite(
-    (args: { folder: string; path: string }) => call("setFolderPath", { ws, ...args }),
-    () => [keys.kb(ws)],
-  );
 
 export const useCleanFolder = (ws: string) =>
   useWrite(

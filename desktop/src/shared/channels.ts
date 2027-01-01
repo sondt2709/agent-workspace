@@ -15,7 +15,6 @@ import type {
 } from "@aw/client/inbox-api";
 import type {
   FolderEditInput,
-  FolderIgnoreInput,
   FolderLinkInput,
   LinkedFolder,
   LinkedFolderList,
@@ -280,13 +279,11 @@ export interface CallMap extends SetupCallMap {
   kbFolders: { args: Ws; result: LinkedFolderList };
   previewFolder: { args: Ws & { path: string; ignore?: string }; result: LinkedFolderPreview };
   previewLinkedFolder: {
-    args: Ws & { folder: string; ignore?: string };
+    args: Ws & { folder: string; path?: string; ignore?: string };
     result: LinkedFolderPreview;
   };
-  setFolderIgnore: { args: Ws & { folder: string; body: FolderIgnoreInput }; result: LinkedFolder };
   linkFolder: { args: Ws & { body: FolderLinkInput }; result: LinkedFolder };
   editFolder: { args: Ws & { folder: string; body: FolderEditInput }; result: LinkedFolder };
-  setFolderPath: { args: Ws & { folder: string; path: string }; result: LinkedFolder };
   cleanFolder: { args: Ws & { folder: string }; result: LinkedFolder };
   unlinkFolder: { args: Ws & { folder: string }; result: LinkedFolder };
   // ---- Files and issues ----

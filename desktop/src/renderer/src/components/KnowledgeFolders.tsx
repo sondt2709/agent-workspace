@@ -30,8 +30,6 @@ import {
   useLinkFolder,
   usePreviewFolder,
   useProjects,
-  useSetFolderIgnore,
-  useSetFolderPath,
   useUnlinkFolder,
   type PreviewTarget,
 } from "../queries.ts";
@@ -392,11 +390,36 @@ function EditDialog(props: {
   onSaved: (folder: LinkedFolder) => void;
   onClose: () => void;
 }) {
-  const edit = useEditFolder(props.ws, props.onSaved);
+  const { ws } = props;
+  const edit = useEditFolder(ws, props.onSaved);
+  const rules = useFolderRules(ws);
   // The values at the open: another computer can change the card while the person types.
-  const [first] = useState(() => detailsOf(props.folder));
+  const [folder] = useState(props.folder);
+  const [first] = useState(() => detailsOf(folder));
   const [details, setDetails] = useState(first);
-  const body = changeOf(first, details);
+  const [picked, setPicked] = useState<string | null>(null);
+  const { id, folder: path, state } = folder;
+  const stopped = state === "missing" || state === "error";
+
+  const { open } = rules;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || path === null || state === "missing") return;
+    opened.current = true;
+    open({ folder: id });
+  }, [id, path, state, open]);
+
+  // The same path again starts a folder that stopped.
+  const moved = picked !== null && (picked !== path || stopped);
+  const body: FolderEditInput = {
+    ...changeOf(first, details),
+    ...(moved ? { path: picked } : {}),
+    ...(rules.change ? { ignore: rules.change } : {}),
+  };
+  const ready =
+    Object.keys(body).length > 0 &&
+    details.name.trim() !== "" &&
+    (rules.current || (!moved && !rules.change));
   return (
     <Dialog
       open
@@ -408,7 +431,22 @@ function EditDialog(props: {
       <DialogTitle id="folder-edit-title">Edit</DialogTitle>
       <DialogContent>
         <Stack spacing={4} sx={{ pt: 1 }}>
-          <DetailsFields ws={props.ws} value={details} onChange={setDetails} />
+          <DetailsFields ws={ws} value={details} onChange={setDetails} />
+          <FolderField
+            label="Folder"
+            info="The folder on this computer. AW moves no file: move the files first, or choose an empty folder to get them from the other computers."
+            purpose="knowledge"
+            value={picked ?? path ?? ""}
+            onPick={(next) => {
+              setPicked(next.path);
+              edit.reset();
+              rules.open({ folder: id, path: next.path });
+            }}
+          />
+          <RulesFields
+            rules={rules}
+            info="One rule on each line, for example *.mp4 or /archive/. AW saves them in the file .awignore in the folder. A file that synced before stays on the other computers until you delete the copies."
+          />
           {edit.isError && <Alert severity="error">{errorText(edit.error)}</Alert>}
         </Stack>
       </DialogContent>
@@ -416,95 +454,8 @@ function EditDialog(props: {
         <Button onClick={props.onClose}>Cancel</Button>
         <Button
           variant="contained"
-          disabled={Object.keys(body).length === 0 || details.name.trim() === "" || edit.isPending}
-          onClick={() => edit.mutate({ folder: props.folder.id, body })}
-        >
-          Save
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-function ChangePathDialog(props: { ws: string; folder: LinkedFolder; onClose: () => void }) {
-  const change = useSetFolderPath(props.ws);
-  const [path, setPath] = useState(props.folder.folder ?? "");
-  return (
-    <Dialog
-      open
-      onClose={props.onClose}
-      fullWidth
-      maxWidth="sm"
-      aria-labelledby="folder-path-title"
-    >
-      <DialogTitle id="folder-path-title">Change path</DialogTitle>
-      <DialogContent>
-        <Stack spacing={4} sx={{ pt: 1 }}>
-          <FolderField
-            label="Folder"
-            info="The folder on this computer. AW moves no file: move the files first, or choose an empty folder to get them from the other computers."
-            purpose="knowledge"
-            value={path}
-            onPick={(picked) => setPath(picked.path)}
-            autoFocus
-          />
-          {change.isError && <Alert severity="error">{errorText(change.error)}</Alert>}
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={props.onClose}>Cancel</Button>
-        <Button
-          variant="contained"
-          disabled={path === "" || change.isPending}
-          onClick={() =>
-            change.mutate({ folder: props.folder.id, path }, { onSuccess: props.onClose })
-          }
-        >
-          Use this folder
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-function IgnoreDialog(props: { ws: string; folder: LinkedFolder; onClose: () => void }) {
-  const save = useSetFolderIgnore(props.ws);
-  const rules = useFolderRules(props.ws);
-  const { id } = props.folder;
-  const { open } = rules;
-  const opened = useRef<string>(undefined);
-  useEffect(() => {
-    if (opened.current === id) return;
-    opened.current = id;
-    open({ folder: id });
-  }, [id, open]);
-  return (
-    <Dialog
-      open
-      onClose={props.onClose}
-      fullWidth
-      maxWidth="sm"
-      aria-labelledby="folder-ignore-title"
-    >
-      <DialogTitle id="folder-ignore-title">Change ignored files</DialogTitle>
-      <DialogContent>
-        <Stack spacing={4} sx={{ pt: 1 }}>
-          <RulesFields
-            rules={rules}
-            info="One rule on each line, for example *.mp4 or /archive/. AW saves them in the file .awignore in the folder. A file that synced before stays on the other computers until you delete the copies."
-          />
-          {save.isError && <Alert severity="error">{errorText(save.error)}</Alert>}
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={props.onClose}>Cancel</Button>
-        <Button
-          variant="contained"
-          disabled={!rules.current || !rules.change || save.isPending}
-          onClick={() =>
-            rules.change &&
-            save.mutate({ folder: id, body: rules.change }, { onSuccess: props.onClose })
-          }
+          disabled={!ready || edit.isPending}
+          onClick={() => edit.mutate({ folder: id, body })}
         >
           Save
         </Button>
@@ -584,9 +535,7 @@ export function FolderView(props: {
   const projects = useProjects(ws);
   const clean = useCleanFolder(ws);
   const unlink = useUnlinkFolder(ws, props.onUnlinked);
-  const [dialog, setDialog] = useState<"edit" | "path" | "ignore" | "clean" | "unlink" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<"edit" | "clean" | "unlink" | null>(null);
   const close = () => {
     setDialog(null);
     clean.reset();
@@ -666,16 +615,6 @@ export function FolderView(props: {
         <Button variant="outlined" onClick={() => setDialog("edit")}>
           Edit
         </Button>
-        <Button variant="outlined" onClick={() => setDialog("path")}>
-          Change path
-        </Button>
-        <Button
-          variant="outlined"
-          disabled={folder.folder === null || folder.state === "missing"}
-          onClick={() => setDialog("ignore")}
-        >
-          Change ignored files
-        </Button>
         <Button variant="outlined" color="error" onClick={() => setDialog("unlink")}>
           Unlink
         </Button>
@@ -691,8 +630,6 @@ export function FolderView(props: {
           onClose={close}
         />
       )}
-      {dialog === "path" && <ChangePathDialog ws={ws} folder={folder} onClose={close} />}
-      {dialog === "ignore" && <IgnoreDialog ws={ws} folder={folder} onClose={close} />}
       {dialog === "clean" && (
         <ConfirmDialog
           title="Delete copies?"

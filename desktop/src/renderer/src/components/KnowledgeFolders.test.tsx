@@ -89,6 +89,9 @@ function page(options: {
   return { state, args, client };
 }
 
+const enabled = (dialog: HTMLElement, name: string) =>
+  !within(dialog).getByRole("button", { name }).hasAttribute("disabled");
+
 describe("Add folder", () => {
   it("shows the preview before it links, then opens the folder", async () => {
     const user = userEvent.setup();
@@ -166,8 +169,6 @@ describe("Ignored files", () => {
   const HASH = "b".repeat(64);
   const field = (dialog: HTMLElement) =>
     within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Ignored files" });
-  const enabled = (dialog: HTMLElement, name: string) =>
-    !within(dialog).getByRole("button", { name }).hasAttribute("disabled");
 
   async function openAdd(previewFolder: (args: { ignore?: string }) => unknown) {
     const user = userEvent.setup();
@@ -244,14 +245,14 @@ describe("Ignored files", () => {
       handlers: {
         previewLinkedFolder: ({ ignore }: { ignore?: string }) =>
           ignore === undefined ? PREVIEW : SMALL,
-        setFolderIgnore: () => {
+        editFolder: () => {
           if (fail) throw new FakeCallError("conflict", ".awignore changed after you opened it");
           return folder();
         },
       },
     });
-    await user.click(await screen.findByRole("button", { name: "Change ignored files" }));
-    const dialog = await screen.findByRole("dialog", { name: "Change ignored files" });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit" });
     await user.click(await within(dialog).findByRole("button", { name: "Ignore docs" }));
     await waitFor(() => expect(enabled(dialog, "Save")).toBe(true));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -259,10 +260,10 @@ describe("Ignored files", () => {
     fail = false;
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(args("setFolderIgnore")[1]).toEqual({
+    expect(args("editFolder")[1]).toEqual({
       ws: "ws",
       folder: "f1",
-      body: { text: "/docs/\n", base: null },
+      body: { ignore: { text: "/docs/\n", base: null } },
     });
   });
 });
@@ -322,6 +323,7 @@ describe("FolderView", () => {
       folders: [folder({ description: null, start: null })],
       path: CARD,
       handlers: {
+        previewLinkedFolder: () => SMALL,
         editFolder: () => {
           if (fail)
             throw new FakeCallError("invalid_input", "The start file x is not in the folder");
@@ -342,9 +344,7 @@ describe("FolderView", () => {
     await user.type(field("Description"), "Runbooks ");
     await user.type(field("Start file"), "README.md");
     await user.click(save);
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "is not in the folder",
-    );
+    expect(await within(dialog).findByText(/is not in the folder/)).toBeTruthy();
     expect(field("Description").value).toBe("Runbooks ");
     fail = false;
     await user.click(save);
@@ -369,6 +369,7 @@ describe("FolderView", () => {
       folders: [folder()],
       path: CARD,
       handlers: {
+        previewLinkedFolder: () => SMALL,
         kbFolders: async () => {
           if (edited) await later;
           return { folders: [edited ? moved : folder()], problems: [] };
@@ -403,21 +404,64 @@ describe("FolderView", () => {
       path: CARD,
       handlers: {
         chooseFolder: () => ({ path: "/data/new", name: "new", git: false }),
-        setFolderPath: () => folder({ folder: "/data/new" }),
+        previewLinkedFolder: () => SMALL,
+        editFolder: () => folder({ folder: "/data/new" }),
       },
     });
     expect(await screen.findByText("Folder missing")).toBeTruthy();
-    const ignore = screen.getByRole("button", { name: "Change ignored files" });
-    expect(ignore.hasAttribute("disabled")).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Change path" }));
-    const dialog = await screen.findByRole("dialog", { name: "Change path" });
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit" });
+    // AW cannot read a missing folder, and the person can still change the other fields.
+    expect(args("previewLinkedFolder")).toEqual([]);
+    await user.type(within(dialog).getByLabelText("Description"), "!");
+    expect(enabled(dialog, "Save")).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "Choose…" }));
     await waitFor(() =>
       expect(within(dialog).getByLabelText<HTMLInputElement>("Folder").value).toBe("/data/new"),
     );
-    await user.click(within(dialog).getByRole("button", { name: "Use this folder" }));
     await waitFor(() =>
-      expect(args("setFolderPath")).toEqual([{ ws: "ws", folder: "f1", path: "/data/new" }]),
+      expect(within(dialog).queryByRole("group", { name: "Preview" })).toBeTruthy(),
+    );
+    expect(args("previewLinkedFolder")).toEqual([{ ws: "ws", folder: "f1", path: "/data/new" }]);
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(args("editFolder")).toEqual([
+        {
+          ws: "ws",
+          folder: "f1",
+          body: { description: "How the team works!", path: "/data/new" },
+        },
+      ]),
+    );
+  });
+
+  it("does not save a new path before its preview, and starts a stopped folder again", async () => {
+    const user = userEvent.setup();
+    let refuse = true;
+    const { args } = page({
+      folders: [folder({ state: "error", error: "stopped" })],
+      path: CARD,
+      handlers: {
+        previewLinkedFolder: ({ path }: { path?: string }) => {
+          if (path && refuse) throw new FakeCallError("conflict", "is in the workspace folder");
+          return SMALL;
+        },
+        editFolder: () => folder(),
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit" });
+    await within(dialog).findByRole("group", { name: "Preview" });
+    expect(enabled(dialog, "Save")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    expect(await within(dialog).findByText("is in the workspace folder")).toBeTruthy();
+    expect(enabled(dialog, "Save")).toBe(false);
+    refuse = false;
+    await user.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect(enabled(dialog, "Save")).toBe(true));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(args("editFolder")).toMatchObject([{ body: { path: "/data/team-notes" } }]),
     );
   });
 

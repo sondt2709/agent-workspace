@@ -34,7 +34,6 @@ export const HUMAN_COMMANDS: ReadonlySet<string> = new Set<string>([
   "kb reject",
   "kb link",
   "kb edit",
-  "kb set-path",
   "kb clean",
   "kb unlink",
   "service install",

@@ -71,7 +71,7 @@ describe("route access", () => {
       `POST ${folders}/preview`,
       `POST ${folders}`,
       `PATCH ${folders}/:id`,
-      `PUT ${folders}/:id/path`,
+      `POST ${folders}/:id/preview`,
       `POST ${folders}/:id/clean`,
       `DELETE ${folders}/:id`,
     ]) {

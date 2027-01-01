@@ -298,13 +298,14 @@ export function addKnowledgeCommands(program: Command, ctx: KbCommandContext): v
   const folderArgument = "the name, the card path or the id: see aw kb folders";
   group
     .command("edit")
-    .description("Change the name, the description, the start file or the project. No file moves")
+    .description("Change a linked folder. No file moves")
     .argument("<folder>", folderArgument)
     .option("--name <name>", "the new name; each computer keeps the path of its folder")
     .option("--description <text>", "what the folder has; an empty text removes it")
     .option("--start <file>", "the file that an agent reads first; an empty text removes it")
     .option("--project <slug>", "only for this project")
     .option("--all-projects", "for all projects")
+    .option("--path <path>", "the path on this computer: move the files first")
     .action(async (folder, options) => {
       if (options.project !== undefined && options.allProjects) {
         throw ctx.inputError("Give --project or --all-projects, not both");
@@ -315,21 +316,14 @@ export function addKnowledgeCommands(program: Command, ctx: KbCommandContext): v
         ...(options.description !== undefined ? { description: options.description } : {}),
         ...(options.start !== undefined ? { start: options.start } : {}),
         ...(project !== undefined ? { project } : {}),
+        ...(options.path !== undefined ? { path: resolve(ctx.cwd, options.path) } : {}),
       };
       if (Object.keys(body).length === 0) {
-        throw ctx.inputError("Give --name, --description, --start, --project or --all-projects");
+        throw ctx.inputError(
+          "Give --name, --description, --start, --project, --all-projects or --path",
+        );
       }
       const changed = await kb.editFolder(ctx.wsName(), folder, body);
-      ctx.print(changed, () => formatFolder(changed));
-    });
-
-  group
-    .command("set-path")
-    .description("Change the path of a linked folder on this computer. AW moves no file")
-    .argument("<folder>", folderArgument)
-    .argument("<path>", "the new path")
-    .action(async (folder, path) => {
-      const changed = await kb.setFolderPath(ctx.wsName(), folder, resolve(ctx.cwd, path));
       ctx.print(changed, () => formatFolder(changed));
     });
 

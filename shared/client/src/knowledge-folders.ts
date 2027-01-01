@@ -88,6 +88,8 @@ const ignoreText = z.string().max(256 * 1024);
 /** A text in place of the text of `.awignore`. */
 export const folderRulesBody = z.object({ ignore: ignoreText.optional() });
 export const folderPreviewBody = folderPathBody.extend(folderRulesBody.shape);
+/** `path` is a new path for the linked folder. */
+export const linkedPreviewBody = folderPreviewBody.partial();
 export const folderIgnoreBody = z.object({
   text: ignoreText,
   /** The hash of the text that the person changed. Null: the file did not exist. */
@@ -106,13 +108,15 @@ export const folderLinkBody = folderPathBody.extend({
   ignore: folderIgnoreBody.optional(),
 });
 
-/** The fields of the card to change. A field that is not there stays. */
+/** The fields to change. A field that is not there stays. */
 export const folderEditBody = z
   .object({
     name: folderLinkBody.shape.name.optional(),
     description: z.string().trim().max(500).optional(),
     start: folderLinkBody.shape.start.describe("Null removes the start file"),
     project: folderLinkBody.shape.project.describe("Null selects all projects"),
+    path: folderPathBody.shape.path.optional().describe("The path on this computer"),
+    ignore: folderIgnoreBody.optional().describe("The new text of `.awignore`"),
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined), {
     message: "Give at least one field",

@@ -211,13 +211,15 @@ describe("the ignore rules from the person", () => {
   it("changes the rules of a linked folder, and keeps a newer text", async () => {
     const path = await notes();
     const { id } = await kb.linkFolder("-", { path, name: "team-notes" });
-    const preview = await kb.previewLinkedFolder("-", id, "/docs/\n");
+    const preview = await kb.previewLinkedFolder("-", id, { ignore: "/docs/\n" });
     expect(preview).toMatchObject({ folders: [], ignore: { hash: null } });
     expect(await text(path)).toBeNull();
     // The reply has the line of a rule that AW does not use as written: awd read the new file.
-    const changed = await kb.setFolderIgnore("-", id, { text: "/docs/\n[[:x:]]\n", base: null });
+    const changed = await kb.editFolder("-", id, {
+      ignore: { text: "/docs/\n[[:x:]]\n", base: null },
+    });
     expect(changed.rules).toMatchObject([{ file: ".awignore", line: 2 }]);
-    const error = await refused(kb.setFolderIgnore("-", id, { text: "", base: null }));
+    const error = await refused(kb.editFolder("-", id, { ignore: { text: "", base: null } }));
     expect(error).toMatchObject({ status: 409 });
     expect(error.message).toContain(".awignore changed");
     expect(await text(path)).toBe("/docs/\n[[:x:]]\n");
@@ -228,10 +230,14 @@ describe("the ignore rules from the person", () => {
     const { id } = await kb.linkFolder("-", { path, name: "team-notes" });
     await symlink(join(path, "README.md"), join(path, ".awignore"));
     const body = { text: "x\n", base: null };
-    expect((await refused(kb.setFolderIgnore("-", id, body))).message).toContain("is not a file");
+    expect((await refused(kb.editFolder("-", id, { ignore: body }))).message).toContain(
+      "is not a file",
+    );
     expect(await readFile(join(path, "README.md"), "utf8")).toBe("# Start\n");
     await rm(path, { recursive: true });
-    expect((await refused(kb.setFolderIgnore("-", id, body))).message).toContain("does not exist");
+    expect((await refused(kb.editFolder("-", id, { ignore: body }))).message).toContain(
+      "does not exist",
+    );
     expect((await refused(kb.previewLinkedFolder("-", id))).message).toContain("does not exist");
     expect(existsSync(path)).toBe(false);
   });
@@ -354,14 +360,22 @@ describe("the actions of a person", () => {
 
   it("changes the path and moves no file", async () => {
     const next = await files(join(place, "next"), {});
-    expect(await kb.setFolderPath("-", linked.id, next)).toMatchObject({
+    expect(await kb.editFolder("-", linked.id, { path: next })).toMatchObject({
       folder: next,
       origin: true,
     });
     expect(existsSync(join(place, "team-notes", "README.md"))).toBe(true);
     expect(existsSync(join(next, "README.md"))).toBe(false);
     // The same path again starts a folder that stopped with an error.
-    expect(await kb.setFolderPath("-", linked.id, next)).toMatchObject({ folder: next });
+    expect(await kb.editFolder("-", linked.id, { path: next })).toMatchObject({ folder: next });
+    // The checks of a new folder apply. Its own folder is no other linked folder.
+    for (const path of [join(d.folder, "knowledge"), join(place, "gone"), "notes"]) {
+      await refused(kb.editFolder("-", linked.id, { path }));
+      await refused(kb.previewLinkedFolder("-", linked.id, { path }));
+    }
+    expect((await kb.folders("-")).folders).toMatchObject([{ folder: next }]);
+    const same = await kb.previewLinkedFolder("-", linked.id, { path: next });
+    expect(same).toMatchObject({ path: next });
   });
 
   it("writes the request to delete the copies in the card, and deletes no file here", async () => {
@@ -483,6 +497,42 @@ describe("the edit of a linked folder", () => {
     expect(await refused(kb.editFolder("-", "none", { name: "x" }))).toMatchObject({ status: 404 });
   });
 
+  it("changes each field with one request, or none of them", async () => {
+    const next = await files(join(place, "moved"), { "GUIDE.md": "x", ".awignore": "a\n" });
+    const base = createHash("sha256").update("a\n").digest("hex");
+    const ignore = { text: "/drafts/\n", base };
+    const body = { name: "guide", project: "billing-api", path: next, ignore };
+    const rules = () => readFile(join(next, ".awignore"), "utf8");
+    const preview = await kb.previewLinkedFolder("-", linked.id, {
+      path: next,
+      ignore: "/GUIDE.md",
+    });
+    expect(preview).toMatchObject({ path: next, files: 1, ignore: { text: "a\n", hash: base } });
+    // The new card cannot go there, so the path and the rules stay.
+    await files(join(d.folder, "knowledge"), { "projects/billing-api/team-notes.md": "mine\n" });
+    expect(await refused(kb.editFolder("-", linked.id, body))).toMatchObject({ status: 409 });
+    expect(await rules()).toBe("a\n");
+    expect((await kb.folders("-")).folders).toEqual([linked]);
+    await rm(join(d.folder, "knowledge/projects/billing-api/team-notes.md"));
+    await knowledgeService().reconcile();
+
+    expect(await kb.editFolder("-", linked.id, body)).toMatchObject({
+      name: "guide",
+      project: "billing-api",
+      folder: next,
+      origin: true,
+    });
+    expect(await rules()).toBe("/drafts/\n");
+    expect(existsSync(join(linked.folder!, "README.md"))).toBe(true);
+    // A rule must not keep out the start file that the card has.
+    await kb.editFolder("-", linked.id, { start: "GUIDE.md" });
+    const own = { text: "*.md\n", base: createHash("sha256").update(ignore.text).digest("hex") };
+    expect((await refused(kb.editFolder("-", linked.id, { ignore: own }))).message).toContain(
+      "GUIDE.md does not sync",
+    );
+    expect(await rules()).toBe("/drafts/\n");
+  });
+
   it("does not check the start file while the files are not all here", async () => {
     await kb.unlinkFolder("-", linked.id);
     await remoteCard("other", "shared/other.md");
@@ -596,7 +646,7 @@ describe("aw kb", () => {
     expect((await edit("--start", "", "--description", "")).code).toBe(0);
     expect((await kb.folders("-")).folders).toMatchObject([{ description: null, start: null }]);
     await mkdir(join(place, "next"));
-    const moved = await d.aw(["kb", "set-path", "team-notes", "next"], { cwd: place });
+    const moved = await d.aw(["kb", "edit", "team-notes", "--path", "next"], { cwd: place });
     expect(moved.stdout).toContain(join(place, "next"));
     expect((await d.aw(["kb", "clean", "team-notes"])).stdout).toContain("deletes its copies");
     expect((await d.aw(["kb", "unlink", "team-notes"])).stdout).toContain("keeps its files");
@@ -608,7 +658,6 @@ describe("aw kb", () => {
     for (const argv of [
       ["kb", "link", path, "--yes"],
       ["kb", "edit", "x", "--name", "y"],
-      ["kb", "set-path", "x", path],
       ["kb", "clean", "x"],
       ["kb", "unlink", "x"],
     ]) {

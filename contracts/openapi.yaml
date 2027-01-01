@@ -6474,8 +6474,8 @@ paths:
   /v1/workspaces/{ws}/knowledge/folders/{id}:
     patch:
       operationId: editLinkedFolder
-      summary: Change the name, the description, the start file or the project of a
-        linked folder. AW moves no file
+      summary: "Change a linked folder: the card, the path on this computer and
+        .awignore. AW moves no file"
       tags: *a1
       requestBody:
         required: true
@@ -6503,6 +6503,26 @@ paths:
                     - type: string
                       minLength: 1
                     - type: "null"
+                path:
+                  description: The path on this computer
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+                ignore:
+                  description: The new text of `.awignore`
+                  type: object
+                  properties:
+                    text:
+                      type: string
+                      maxLength: 262144
+                    base:
+                      anyOf:
+                        - type: string
+                          pattern: ^[0-9a-f]{64}$
+                        - type: "null"
+                  required:
+                    - text
+                    - base
       parameters:
         - schema:
             type: string
@@ -6633,10 +6653,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-  /v1/workspaces/{ws}/knowledge/folders/{id}/path:
-    put:
-      operationId: setLinkedFolderPath
-      summary: Change the path of a linked folder on this computer. AW moves no file
+  /v1/workspaces/{ws}/knowledge/folders/{id}/preview:
+    post:
+      operationId: previewLinkedFolderRules
+      summary: What syncs of a linked folder with other ignore rules or another path.
+        It changes nothing
       tags: *a1
       requestBody:
         required: true
@@ -6649,83 +6670,6 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 4096
-              required:
-                - path
-      parameters:
-        - schema:
-            type: string
-            minLength: 1
-          in: path
-          name: ws
-          required: true
-        - schema:
-            type: string
-            minLength: 1
-            maxLength: 200
-          in: path
-          name: id
-          required: true
-      responses:
-        "200":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LinkedFolder"
-        "400":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "401":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "403":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "404":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "409":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "500":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "503":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-  /v1/workspaces/{ws}/knowledge/folders/{id}/preview:
-    post:
-      operationId: previewLinkedFolderRules
-      summary: What syncs of a linked folder with other ignore rules. It changes nothing
-      tags: *a1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
                 ignore:
                   type: string
                   maxLength: 262144
@@ -6750,92 +6694,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LinkedFolderPreview"
-        "400":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "401":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "403":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "404":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "409":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "500":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-        "503":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-  /v1/workspaces/{ws}/knowledge/folders/{id}/ignore:
-    put:
-      operationId: setLinkedFolderIgnore
-      summary: Write the .awignore file of a linked folder
-      tags: *a1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                text:
-                  type: string
-                  maxLength: 262144
-                base:
-                  anyOf:
-                    - type: string
-                      pattern: ^[0-9a-f]{64}$
-                    - type: "null"
-              required:
-                - text
-                - base
-      parameters:
-        - schema:
-            type: string
-            minLength: 1
-          in: path
-          name: ws
-          required: true
-        - schema:
-            type: string
-            minLength: 1
-            maxLength: 200
-          in: path
-          name: id
-          required: true
-      responses:
-        "200":
-          description: Default Response
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LinkedFolder"
         "400":
           description: Default Response
           content:

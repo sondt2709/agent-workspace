@@ -34,8 +34,9 @@
 - [ ] 5.4 Check the desktop and the phone screens with synthetic data, and take screenshots.
 - [x] 5.5 awd and client: the preview for a given rule text, the rule of each large folder, and the write of `.awignore` at the link and later. Generate `contracts/openapi.yaml`.
 - [x] 5.6 Desktop: the field "Ignored files" and the buttons "Ignore" in "Add folder", and the dialog "Change ignored files".
-- [x] 5.7 awd, client and CLI: `PATCH` of a linked folder and `aw kb edit`, with the check of the start file. Generate `contracts/openapi.yaml`.
-- [x] 5.8 Desktop: the button and the dialog "Edit".
+- [x] 5.7 awd, client and CLI: `PATCH` of a linked folder and `aw kb edit`, with the check of the start file. It also changes the path and `.awignore`, in place of their own routes. Generate `contracts/openapi.yaml`.
+- [x] 5.8 Desktop: the button and the dialog "Edit", in place of "Change path" and "Change ignored files".
+- [x] 5.9 Desktop: the info icon shows its explanation after a click.
 
 ## 6. Documents and checks
 

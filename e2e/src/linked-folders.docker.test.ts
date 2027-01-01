@@ -255,7 +255,7 @@ describe("a linked folder on 2 computers", () => {
     expect((await exec(B, ["test", "-e", NOTES_B])).code).toBe(1);
 
     // The person gives the new path. The files are there, and the new file arrives.
-    expect((await aw(B, ["kb", "set-path", "team-notes", "/aw/moved-notes"])).code).toBe(0);
+    expect((await aw(B, ["kb", "edit", "team-notes", "--path", "/aw/moved-notes"])).code).toBe(0);
     await has(B, "/aw/moved-notes/docs/later.md", "Later\n", "the new file at the new path");
     expect(await list(A, NOTES)).toEqual([...before, "docs/later.md"].sort());
     evidence("missing", { a: await list(A, NOTES), b: await list(B, "/aw/moved-notes") });
@@ -305,7 +305,7 @@ describe("a linked folder on 2 computers", () => {
     expect(onB.ignore.text).toBe(text);
     // awd names the line that it does not use as written, so the test sees when A has the new rules.
     const both = `${text}/drafts/\n[[:x:]]\n`;
-    await api(B, "PUT", `/${linked.id}/ignore`, { text: both, base: onB.ignore.hash });
+    await api(B, "PATCH", `/${linked.id}`, { ignore: { text: both, base: onB.ignore.hash } });
     await has(A, `${media}/.awignore`, both, "the rules of B on A");
     await waitFor(
       async () => (await folder(A))?.rules.some((r) => r.line === 3),

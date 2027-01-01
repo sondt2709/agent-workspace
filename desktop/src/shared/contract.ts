@@ -362,9 +362,15 @@ export const callRequest = z.discriminatedUnion("method", [
   ),
   call(
     "previewLinkedFolder",
-    z.object({ ...ws, folder: id, ignore: ignoreText.optional() }).strict(),
+    z
+      .object({
+        ...ws,
+        folder: id,
+        path: absolutePath.optional(),
+        ignore: ignoreText.optional(),
+      })
+      .strict(),
   ),
-  call("setFolderIgnore", z.object({ ...ws, folder: id, body: folderIgnore }).strict()),
   call(
     "linkFolder",
     z
@@ -395,12 +401,13 @@ export const callRequest = z.discriminatedUnion("method", [
             description: z.string().max(500).optional(),
             start: z.string().max(500).nullable().optional(),
             project: slug.nullable().optional(),
+            path: absolutePath.optional(),
+            ignore: folderIgnore.optional(),
           })
           .strict(),
       })
       .strict(),
   ),
-  call("setFolderPath", z.object({ ...ws, folder: id, path: absolutePath }).strict()),
   call("cleanFolder", z.object({ ...ws, folder: id }).strict()),
   call("unlinkFolder", z.object({ ...ws, folder: id }).strict()),
   // ---- Files and issues ----

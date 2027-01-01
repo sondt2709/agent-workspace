@@ -5,12 +5,9 @@ import {
   contextView,
   digestView,
   folderEditBody,
-  folderIgnoreBody,
   folderLinkBody,
-  folderPathBody,
   folderPreviewBody,
   folderPreviewView,
-  folderRulesBody,
   historyEntryView,
   kbAcceptBody,
   kbCallerHeaders,
@@ -33,6 +30,7 @@ import {
   linkedFolderList,
   linkedFolderParams,
   linkedFolderView,
+  linkedPreviewBody,
   searchHitView,
   suggestionView,
 } from "@aw/client/knowledge";
@@ -184,30 +182,13 @@ export function registerKnowledgeRoutes(api: ZodApi, daemon: Daemon): void {
         tags,
         operationId: "editLinkedFolder",
         summary:
-          "Change the name, the description, the start file or the project of a linked folder. AW moves no file",
+          "Change a linked folder: the card, the path on this computer and .awignore. AW moves no file",
         params: linkedFolderParams,
         body: folderEditBody,
         response: { 200: linkedFolderView, ...errorReplies },
       },
     },
     (request) => folders.edit(workspace(request.params.ws), request.params.id, request.body),
-  );
-
-  api.put(
-    `${base}/folders/:id/path`,
-    {
-      config: { access: "person" },
-      schema: {
-        tags,
-        operationId: "setLinkedFolderPath",
-        summary: "Change the path of a linked folder on this computer. AW moves no file",
-        params: linkedFolderParams,
-        body: folderPathBody,
-        response: { 200: linkedFolderView, ...errorReplies },
-      },
-    },
-    (request) =>
-      folders.setPath(workspace(request.params.ws), request.params.id, request.body.path),
   );
 
   api.post(
@@ -217,30 +198,15 @@ export function registerKnowledgeRoutes(api: ZodApi, daemon: Daemon): void {
       schema: {
         tags,
         operationId: "previewLinkedFolderRules",
-        summary: "What syncs of a linked folder with other ignore rules. It changes nothing",
+        summary:
+          "What syncs of a linked folder with other ignore rules or another path. It changes nothing",
         params: linkedFolderParams,
-        body: folderRulesBody,
+        body: linkedPreviewBody,
         response: { 200: folderPreviewView, ...errorReplies },
       },
     },
     (request) =>
-      folders.previewLinked(workspace(request.params.ws), request.params.id, request.body.ignore),
-  );
-
-  api.put(
-    `${base}/folders/:id/ignore`,
-    {
-      config: { access: "person" },
-      schema: {
-        tags,
-        operationId: "setLinkedFolderIgnore",
-        summary: "Write the .awignore file of a linked folder",
-        params: linkedFolderParams,
-        body: folderIgnoreBody,
-        response: { 200: linkedFolderView, ...errorReplies },
-      },
-    },
-    (request) => folders.setIgnore(workspace(request.params.ws), request.params.id, request.body),
+      folders.previewLinked(workspace(request.params.ws), request.params.id, request.body),
   );
 
   api.post(
