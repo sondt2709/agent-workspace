@@ -46,7 +46,8 @@ The transport knows 3 folder kinds for each workspace. Each has a fixed path in 
 13. **A task does not wait for a linked folder.** The first sync can take hours. The context line says "still syncing".
 14. **The search reads the files.** It walks the folder with the matcher, and reads text files of at most 1 MiB. No index: a test with 2,087 files took 0.5 s. A result has the path in the folder and the absolute path on this computer.
 15. **Read access.** A session gets a read rule for each linked folder of its scope, as it has for the artifacts. AW adds no write rule.
-16. **Link, unlink, path and clean are actions of a person** (the default access of a write route). An agent can edit the description of a card with the current approval rules.
+16. **Link, unlink, path, clean and ignore are actions of a person** (the default access of a write route). An agent can edit the description of a card with the current approval rules.
+17. **The person changes the ignore rules in the app.** The preview takes the text of the field in place of `.awignore`, so the folder does not change before "Add" or "Save". The app edits the text of `.awignore` and has no list of its own: the file stays the only source, and an editor or an agent can change it too. A write has the hash of the text that it changes, so it never replaces newer rules. awd makes the rule of a folder (`/docs/`, with a backslash before a special character), because it also reads the rules. Alternative: a list of check boxes for each file and folder. Rejected: it cannot show patterns such as `*.mp4`, and it needs a second format.
 
 ## Risks / Trade-offs
 

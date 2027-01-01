@@ -4,9 +4,12 @@ import {
   changeResultView,
   contextView,
   digestView,
+  folderIgnoreBody,
   folderLinkBody,
   folderPathBody,
+  folderPreviewBody,
   folderPreviewView,
+  folderRulesBody,
   historyEntryView,
   kbAcceptBody,
   kbCallerHeaders,
@@ -148,11 +151,12 @@ export function registerKnowledgeRoutes(api: ZodApi, daemon: Daemon): void {
         operationId: "previewLinkedFolder",
         summary: "What syncs when the person links this folder. It changes nothing",
         params: kbWsParams,
-        body: folderPathBody,
+        body: folderPreviewBody,
         response: { 200: folderPreviewView, ...errorReplies },
       },
     },
-    (request) => folders.preview(workspace(request.params.ws), request.body.path),
+    (request) =>
+      folders.preview(workspace(request.params.ws), request.body.path, request.body.ignore),
   );
 
   api.post(
@@ -186,6 +190,39 @@ export function registerKnowledgeRoutes(api: ZodApi, daemon: Daemon): void {
     },
     (request) =>
       folders.setPath(workspace(request.params.ws), request.params.id, request.body.path),
+  );
+
+  api.post(
+    `${base}/folders/:id/preview`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "previewLinkedFolderRules",
+        summary: "What syncs of a linked folder with other ignore rules. It changes nothing",
+        params: linkedFolderParams,
+        body: folderRulesBody,
+        response: { 200: folderPreviewView, ...errorReplies },
+      },
+    },
+    (request) =>
+      folders.previewLinked(workspace(request.params.ws), request.params.id, request.body.ignore),
+  );
+
+  api.put(
+    `${base}/folders/:id/ignore`,
+    {
+      config: { access: "person" },
+      schema: {
+        tags,
+        operationId: "setLinkedFolderIgnore",
+        summary: "Write the .awignore file of a linked folder",
+        params: linkedFolderParams,
+        body: folderIgnoreBody,
+        response: { 200: linkedFolderView, ...errorReplies },
+      },
+    },
+    (request) => folders.setIgnore(workspace(request.params.ws), request.params.id, request.body),
   );
 
   api.post(

@@ -84,6 +84,8 @@ export type KnowledgeCallClient = Pick<
   | "digest"
   | "folders"
   | "previewFolder"
+  | "previewLinkedFolder"
+  | "setFolderIgnore"
   | "linkFolder"
   | "setFolderPath"
   | "cleanFolder"
@@ -412,7 +414,19 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
     case "kbFolders":
       return deps.knowledge.folders(request.args.ws);
     case "previewFolder":
-      return deps.knowledge.previewFolder(request.args.ws, request.args.path);
+      return deps.knowledge.previewFolder(request.args.ws, request.args.path, request.args.ignore);
+    case "previewLinkedFolder":
+      return deps.knowledge.previewLinkedFolder(
+        request.args.ws,
+        request.args.folder,
+        request.args.ignore,
+      );
+    case "setFolderIgnore":
+      return deps.knowledge.setFolderIgnore(
+        request.args.ws,
+        request.args.folder,
+        request.args.body,
+      );
     case "linkFolder":
       return deps.knowledge.linkFolder(request.args.ws, request.args.body);
     case "setFolderPath": {

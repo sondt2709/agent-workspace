@@ -3,7 +3,12 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compileIgnores, type CompiledIgnores, type IgnoreMatcher } from "./rules.ts";
+import {
+  compileIgnores,
+  type CompiledIgnores,
+  type IgnoreMatcher,
+  type IgnoreSource,
+} from "./rules.ts";
 
 /** The files of the sync engine in a linked folder. They never sync. */
 const ENGINE_NAMES =
@@ -64,21 +69,30 @@ export async function walkFolder(
   }
 }
 
-async function ignoreText(root: string, name: string): Promise<string | null> {
+function checkSize(name: IgnoreSource, bytes: number): void {
+  if (bytes > MAX_IGNORE_BYTES) {
+    throw new Error(`${name} has more than ${MAX_IGNORE_BYTES / 1024} KiB: make it shorter`);
+  }
+}
+
+/** The text of an ignore file, or null when it is no regular file. */
+export async function readIgnoreText(root: string, name: IgnoreSource): Promise<string | null> {
   const file = join(root, name);
   const info = await lstat(file).catch(() => null);
   if (!info?.isFile()) return null;
-  if (info.size > MAX_IGNORE_BYTES) {
-    throw new Error(`${name} has more than ${MAX_IGNORE_BYTES / 1024} KiB: make it shorter`);
-  }
+  checkSize(name, info.size);
   return readFile(file, "utf8");
 }
 
-/** The ignore rules of a linked folder, from the 2 ignore files at its top. */
-export async function readIgnores(root: string): Promise<CompiledIgnores> {
+/**
+ * The ignore rules of a linked folder, from the 2 ignore files at its top. `given` is a text in
+ * place of the text of `.awignore`.
+ */
+export async function readIgnores(root: string, given?: string): Promise<CompiledIgnores> {
+  if (given !== undefined) checkSize(".awignore", Buffer.byteLength(given));
   const [gitignore, awignore] = await Promise.all([
-    ignoreText(root, ".gitignore"),
-    ignoreText(root, ".awignore"),
+    readIgnoreText(root, ".gitignore"),
+    given ?? readIgnoreText(root, ".awignore"),
   ]);
   return compileIgnores({ gitignore, awignore });
 }

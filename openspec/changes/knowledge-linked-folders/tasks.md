@@ -32,6 +32,8 @@
 - [x] 5.2 Desktop: the view of a linked folder, with the state of each computer, "Change path", "Delete copies" and "Unlink".
 - [x] 5.3 Phone: the section "Linked folders" on the Devices screen.
 - [ ] 5.4 Check the desktop and the phone screens with synthetic data, and take screenshots.
+- [x] 5.5 awd and client: the preview for a given rule text, the rule of each large folder, and the write of `.awignore` at the link and later. Generate `contracts/openapi.yaml`.
+- [x] 5.6 Desktop: the field "Ignored files" and the buttons "Ignore" in "Add folder", and the dialog "Change ignored files".
 
 ## 6. Documents and checks
 

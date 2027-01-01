@@ -7,6 +7,7 @@ import { FakeClock } from "@aw/core";
 import { renderFolderCard } from "@aw/kb-files";
 import { EngineRest, linkedFolderId, readConfigText } from "@aw/sync-syncthing";
 import { ensureTestEngine } from "@aw/sync-syncthing/testing";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -82,7 +83,8 @@ describe("the preview and the link", () => {
     expect(preview).toMatchObject({
       name: "team-notes",
       files: 3,
-      folders: [{ path: "docs", files: 1 }],
+      folders: [{ path: "docs", files: 1, rule: "/docs/" }],
+      ignore: { text: "", hash: null },
       key_files: { count: 1, paths: [".env"] },
       rules: [],
       computers: [],
@@ -148,6 +150,88 @@ describe("the preview and the link", () => {
       status: 400,
     });
     expect(await refused(kb.previewFolder("-", "team-notes"))).toMatchObject({ status: 400 });
+  });
+});
+
+describe("the ignore rules from the person", () => {
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+  const text = (path: string) => readFile(join(path, ".awignore"), "utf8").catch(() => null);
+
+  it("shows the preview for other rules, and writes nothing", async () => {
+    const path = await files(join(place, "a [1]*"), { "b.md": "b", "x?/[2]/c.md": "c" });
+    const first = await kb.previewFolder("-", path);
+    expect(first).toMatchObject({ files: 2, folders: [{ path: "x?", rule: "/x\\?/" }] });
+    const second = await kb.previewFolder("-", path, `${first.folders[0]!.rule}\n`);
+    expect(second).toMatchObject({ files: 1, folders: [], ignore: { text: "", hash: null } });
+    expect(await text(path)).toBeNull();
+  });
+
+  it("gives the text of .awignore, and the text of the person replaces it", async () => {
+    const path = await notes();
+    await files(path, { ".awignore": "docs/\n" });
+    const ignore = { text: "docs/\n", hash: hash("docs/\n") };
+    expect(await kb.previewFolder("-", path)).toMatchObject({ folders: [], ignore });
+    expect(await kb.previewFolder("-", path, "")).toMatchObject({
+      folders: [{ path: "docs" }],
+      ignore,
+    });
+    expect(await refused(kb.previewFolder("-", path, "é".repeat(200_000)))).toMatchObject({
+      status: 400,
+    });
+  });
+
+  it("writes the rules at the link, and changes no other file", async () => {
+    const path = await notes();
+    const linked = await kb.linkFolder("-", {
+      path,
+      name: "team-notes",
+      ignore: { text: "/docs/\n", base: null },
+    });
+    expect(await text(path)).toBe("/docs/\n");
+    expect(await readFile(join(path, ".gitignore"), "utf8")).toBe("*.log\n");
+    expect(await kb.previewLinkedFolder("-", linked.id)).toMatchObject({ folders: [] });
+  });
+
+  it("puts the old rules back when the link fails", async () => {
+    const path = await notes();
+    const ignore = { text: "/docs/\n", base: null };
+    await kb.write("-", { path: "shared/plain.md", content: "text\n", base: null });
+    const link = { path, name: "plain" };
+    expect(await refused(kb.linkFolder("-", { ...link, ignore }))).toMatchObject({ status: 409 });
+    expect(await text(path)).toBeNull();
+    await files(path, { ".awignore": "old\n" });
+    const next = { ...ignore, base: hash("old\n") };
+    await refused(kb.linkFolder("-", { ...link, ignore: next }));
+    expect(await text(path)).toBe("old\n");
+    expect(await entries()).toEqual({});
+  });
+
+  it("changes the rules of a linked folder, and keeps a newer text", async () => {
+    const path = await notes();
+    const { id } = await kb.linkFolder("-", { path, name: "team-notes" });
+    const preview = await kb.previewLinkedFolder("-", id, "/docs/\n");
+    expect(preview).toMatchObject({ folders: [], ignore: { hash: null } });
+    expect(await text(path)).toBeNull();
+    // The reply has the line of a rule that AW does not use as written: awd read the new file.
+    const changed = await kb.setFolderIgnore("-", id, { text: "/docs/\n[[:x:]]\n", base: null });
+    expect(changed.rules).toMatchObject([{ file: ".awignore", line: 2 }]);
+    const error = await refused(kb.setFolderIgnore("-", id, { text: "", base: null }));
+    expect(error).toMatchObject({ status: 409 });
+    expect(error.message).toContain(".awignore changed");
+    expect(await text(path)).toBe("/docs/\n[[:x:]]\n");
+  });
+
+  it("does not replace a symbolic link, and makes no missing folder", async () => {
+    const path = await notes();
+    const { id } = await kb.linkFolder("-", { path, name: "team-notes" });
+    await symlink(join(path, "README.md"), join(path, ".awignore"));
+    const body = { text: "x\n", base: null };
+    expect((await refused(kb.setFolderIgnore("-", id, body))).message).toContain("is not a file");
+    expect(await readFile(join(path, "README.md"), "utf8")).toBe("# Start\n");
+    await rm(path, { recursive: true });
+    expect((await refused(kb.setFolderIgnore("-", id, body))).message).toContain("does not exist");
+    expect((await refused(kb.previewLinkedFolder("-", id))).message).toContain("does not exist");
+    expect(existsSync(path)).toBe(false);
   });
 });
 

@@ -16,6 +16,7 @@ import type {
   AppSettings,
   CreateTaskInput,
   EventRow,
+  FolderIgnoreInput,
   FolderLinkInput,
   GateListQuery,
   SessionOptionsInput,
@@ -603,8 +604,24 @@ export const useKbFolders = (ws: string) =>
     refetchInterval: 10_000,
   });
 
+/** The preview of a folder to link (`path`) or of a linked folder (`folder`). */
+export type PreviewTarget = { path: string } | { folder: string };
+
 export const usePreviewFolder = (ws: string) =>
-  useMutation({ mutationFn: (path: string) => call("previewFolder", { ws, path }) });
+  useMutation({
+    mutationFn: ({ target, ignore }: { target: PreviewTarget; ignore?: string }) => {
+      const rules = ignore === undefined ? {} : { ignore };
+      return "path" in target
+        ? call("previewFolder", { ws, ...target, ...rules })
+        : call("previewLinkedFolder", { ws, ...target, ...rules });
+    },
+  });
+
+export const useSetFolderIgnore = (ws: string) =>
+  useWrite(
+    (args: { folder: string; body: FolderIgnoreInput }) => call("setFolderIgnore", { ws, ...args }),
+    () => [keys.kb(ws)],
+  );
 
 export const useLinkFolder = (ws: string) =>
   useWrite(

@@ -3,6 +3,7 @@
 // the engine its ignore rules, and tells its state. The local API and the CLI call only these
 // methods.
 import type {
+  FolderIgnoreInput,
   LinkedFolder,
   LinkedFolderComputer,
   LinkedFolderList,
@@ -11,14 +12,17 @@ import type {
 import {
   engineLines,
   folderName,
+  folderRule,
   ignoreMatcher,
   KEY_FILE_PATTERNS,
   readIgnores,
+  readIgnoreText,
   walkFolder,
+  writeFileAtomic,
   type Clock,
   type CompiledIgnores,
 } from "@aw/core";
-import { renderFolderCard, slugOf, startPath, withClean } from "@aw/kb-files";
+import { renderFolderCard, sha256Of, slugOf, startPath, withClean } from "@aw/kb-files";
 import type {
   FolderCard,
   FolderCardProblem,
@@ -26,7 +30,7 @@ import type {
   LinkedFolderView,
 } from "@aw/plugin-api";
 import { newId, type HealthLinkedFolder } from "@aw/schema";
-import { lstat } from "node:fs/promises";
+import { lstat, rm } from "node:fs/promises";
 import { basename, join, matchesGlob } from "node:path";
 import PQueue from "p-queue";
 import type { Logger } from "../log.ts";
@@ -74,6 +78,8 @@ interface Workspace {
   folders: Map<string, Folder>;
   problems: FolderCardProblem[];
 }
+
+const AWIGNORE = ".awignore";
 
 const linesOf = (rules: CompiledIgnores | null) => (rules ? engineLines(rules.entries) : []);
 
@@ -434,12 +440,78 @@ export class LinkedFolderService {
     });
   }
 
-  /** What syncs when the person links this folder. It changes nothing. */
-  async preview(service: WorkspaceService, given: string): Promise<LinkedFolderPreview> {
-    const path = await this.#check(given, null);
-    const rules = await readIgnores(path).catch((error: Error) => {
+  /**
+   * What syncs when the person links this folder. It changes nothing. `ignore` is a text in place
+   * of the text of `.awignore`.
+   */
+  async preview(
+    service: WorkspaceService,
+    given: string,
+    ignore?: string,
+  ): Promise<LinkedFolderPreview> {
+    return this.#preview(service, await this.#check(given, null), ignore);
+  }
+
+  /** What syncs of a linked folder of this computer, also with other rules. */
+  async previewLinked(
+    service: WorkspaceService,
+    ref: string,
+    ignore?: string,
+  ): Promise<LinkedFolderPreview> {
+    return this.#preview(service, await this.#present(service, ref), ignore);
+  }
+
+  /** The path of a linked folder that is on this computer now. */
+  async #present(service: WorkspaceService, ref: string): Promise<string> {
+    const folder = this.#find(service, ref);
+    await this.#refresh(service.id, folder);
+    const info = await lstat(folder.path).catch(() => null);
+    if (folder.status.state === "missing" || !info?.isDirectory()) {
+      throw new ServiceError("conflict", `${folder.path} does not exist: change the path first`);
+    }
+    return folder.path;
+  }
+
+  /** The rules of a folder, with the text of the person in place of `.awignore`. */
+  #rules(path: string, ignore?: string): Promise<CompiledIgnores> {
+    return readIgnores(path, ignore).catch((error: Error) => {
       throw invalid(error.message);
     });
+  }
+
+  /**
+   * Writes `.awignore`, unless it changed after the person got its text. Returns a function that
+   * puts the old file back.
+   */
+  async #writeIgnore(path: string, input: FolderIgnoreInput): Promise<() => Promise<void>> {
+    await this.#rules(path, input.text);
+    const file = join(path, AWIGNORE);
+    const info = await lstat(file).catch(() => null);
+    if (info && !info.isFile()) {
+      throw new ServiceError("conflict", `${file} is not a file: AW does not replace it`);
+    }
+    const old = await readIgnoreText(path, AWIGNORE);
+    if ((old === null ? null : sha256Of(old)) !== input.base) {
+      throw new ServiceError(
+        "conflict",
+        `${AWIGNORE} changed after you opened it: cancel, then open it again`,
+      );
+    }
+    if (input.text === (old ?? "")) return () => Promise.resolve();
+    const mode = info ? { mode: info.mode & 0o777 } : {};
+    await writeFileAtomic(file, input.text, mode);
+    return () => (old === null ? rm(file, { force: true }) : writeFileAtomic(file, old, mode));
+  }
+
+  async #preview(
+    service: WorkspaceService,
+    path: string,
+    ignore?: string,
+  ): Promise<LinkedFolderPreview> {
+    const text = await readIgnoreText(path, AWIGNORE).catch((error: Error) => {
+      throw invalid(error.message);
+    });
+    const rules = await this.#rules(path, ignore ?? text ?? undefined);
     let files = 0;
     let bytes = 0;
     const folders = new Map<string, { files: number; bytes: number }>();
@@ -465,11 +537,12 @@ export class LinkedFolderService {
       files,
       bytes,
       folders: [...folders]
-        .map(([name, sum]) => ({ path: name, ...sum }))
+        .map(([name, sum]) => ({ path: name, ...sum, rule: folderRule(name) }))
         .sort((a, b) => b.bytes - a.bytes || (a.path < b.path ? -1 : 1))
         .slice(0, MAX_SUBFOLDERS),
       key_files: { count: keys.length, paths: keys.sort().slice(0, MAX_PATHS) },
       rules: rules.warnings.map((warning) => ({ ...warning })),
+      ignore: { text: text ?? "", hash: text === null ? null : sha256Of(text) },
       computers: (await this.#computers(service)).map((c) => c.device),
     };
   }
@@ -482,14 +555,13 @@ export class LinkedFolderService {
       description: string;
       start?: string | null | undefined;
       project?: string | null | undefined;
+      ignore?: FolderIgnoreInput | undefined;
     },
   ): Promise<LinkedFolder> {
     return this.#queue.add(async () => {
       const open = this.#open(service);
       const path = await this.#check(input.path, null);
-      await readIgnores(path).catch((error: Error) => {
-        throw invalid(error.message);
-      });
+      await this.#rules(path, input.ignore?.text);
       const name = folderName(input.name, "");
       if (name === "") throw invalid(`${input.name} is not a valid name`, [{ path: "name" }]);
       const start = input.start ? startPath(input.start) : null;
@@ -515,15 +587,18 @@ export class LinkedFolderService {
       const id = newId(this.#o.clock);
       const file = `${slugOf(name)}.md`;
       const card = project === null ? `shared/${file}` : `projects/${project}/${file}`;
-      // The path before the card: else this computer gives the card a default folder.
-      await this.#saveEntry(service.id, id, { path, origin: true, cleaned: null });
+      // The rules before the card: the first scan must not see a file that they ignore.
+      const restore = input.ignore ? await this.#writeIgnore(path, input.ignore) : null;
       try {
+        // The path before the card: else this computer gives the card a default folder.
+        await this.#saveEntry(service.id, id, { path, origin: true, cleaned: null });
         await service.knowledge.write({
           path: card,
           content: renderFolderCard({ id, name, description: input.description, start }),
           base: null,
         });
       } catch (error) {
+        await restore?.();
         await this.#saveEntry(service.id, id, undefined);
         if (error instanceof ServiceError && error.code === "conflict") {
           throw new ServiceError("conflict", `${card} exists already: give another name`, {
@@ -553,6 +628,21 @@ export class LinkedFolderService {
         path,
       });
       await this.#reconcile(service.id);
+      return this.#one(service, card.id);
+    });
+  }
+
+  /** Writes `.awignore` of a linked folder. The sync takes the file and the rules to each computer. */
+  setIgnore(
+    service: WorkspaceService,
+    ref: string,
+    input: FolderIgnoreInput,
+  ): Promise<LinkedFolder> {
+    return this.#queue.add(async () => {
+      const { card } = this.#find(service, ref);
+      await this.#writeIgnore(await this.#present(service, ref), input);
+      await this.#reconcile(service.id);
+      this.#o.log.info({ card: card.path }, "Changed the ignore rules of a linked folder");
       return this.#one(service, card.id);
     });
   }

@@ -320,22 +320,41 @@ describe("calls of the devices, knowledge and files screens", () => {
   it("sends the actions of a linked folder, and refuses a relative path and other fields", async () => {
     const setFolderPath = vi.fn(() => Promise.resolve({}));
     const linkFolder = vi.fn(() => Promise.resolve({}));
+    const previewFolder = vi.fn(() => Promise.resolve({}));
+    const previewLinkedFolder = vi.fn(() => Promise.resolve({}));
+    const setFolderIgnore = vi.fn(() => Promise.resolve({}));
     const d = deps(
       {},
       {
-        knowledge: { setFolderPath, linkFolder } as unknown as Partial<KnowledgeCallClient>,
+        knowledge: {
+          setFolderPath,
+          linkFolder,
+          previewFolder,
+          previewLinkedFolder,
+          setFolderIgnore,
+        } as unknown as Partial<KnowledgeCallClient>,
       },
     );
     const send = async (method: string, args: unknown) =>
       (await dispatchCall({ method, args }, d)).ok;
     expect(await send("setFolderPath", { ws: "-", folder: "f1", path: "/data/notes" })).toBe(true);
     expect(setFolderPath).toHaveBeenCalledWith("-", "f1", "/data/notes");
-    const body = { path: "/data/notes", name: "team-notes", project: null };
+    const ignore = { text: "/docs/\n", base: null };
+    const body = { path: "/data/notes", name: "team-notes", project: null, ignore };
     expect(await send("linkFolder", { ws: "-", body })).toBe(true);
     expect(linkFolder).toHaveBeenCalledWith("-", body);
     expect(await send("setFolderPath", { ws: "-", folder: "f1", path: "notes" })).toBe(false);
     expect(await send("previewFolder", { ws: "-", path: "../notes" })).toBe(false);
     expect(await send("linkFolder", { ws: "-", body: { ...body, clean: true } })).toBe(false);
+    const rules = { ws: "-", ignore: "/docs/\n" };
+    expect(await send("previewFolder", { ...rules, path: "/data/notes" })).toBe(true);
+    expect(previewFolder).toHaveBeenCalledWith("-", "/data/notes", "/docs/\n");
+    expect(await send("previewLinkedFolder", { ...rules, folder: "f1" })).toBe(true);
+    expect(previewLinkedFolder).toHaveBeenCalledWith("-", "f1", "/docs/\n");
+    expect(await send("setFolderIgnore", { ws: "-", folder: "f1", body: ignore })).toBe(true);
+    expect(setFolderIgnore).toHaveBeenCalledWith("-", "f1", ignore);
+    const bad = { text: "", base: "../x" };
+    expect(await send("setFolderIgnore", { ws: "-", folder: "f1", body: bad })).toBe(false);
   });
 
   it("reads the instructions file of a project, or null when it does not exist", async () => {

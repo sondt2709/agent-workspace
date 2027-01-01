@@ -14,6 +14,7 @@ import type {
   SourceInput,
 } from "@aw/client/inbox-api";
 import type {
+  FolderIgnoreInput,
   FolderLinkInput,
   LinkedFolder,
   LinkedFolderList,
@@ -80,6 +81,7 @@ export type {
   SourceInput,
 } from "@aw/client/inbox-api";
 export type {
+  FolderIgnoreInput,
   FolderLinkInput,
   LinkedFolder,
   LinkedFolderList,
@@ -274,7 +276,12 @@ export interface CallMap extends SetupCallMap {
   kbDigest: { args: Ws & { date?: string }; result: Digest };
   /** The linked folders (openspec knowledge-linked-folders). */
   kbFolders: { args: Ws; result: LinkedFolderList };
-  previewFolder: { args: Ws & { path: string }; result: LinkedFolderPreview };
+  previewFolder: { args: Ws & { path: string; ignore?: string }; result: LinkedFolderPreview };
+  previewLinkedFolder: {
+    args: Ws & { folder: string; ignore?: string };
+    result: LinkedFolderPreview;
+  };
+  setFolderIgnore: { args: Ws & { folder: string; body: FolderIgnoreInput }; result: LinkedFolder };
   linkFolder: { args: Ws & { body: FolderLinkInput }; result: LinkedFolder };
   setFolderPath: { args: Ws & { folder: string; path: string }; result: LinkedFolder };
   cleanFolder: { args: Ws & { folder: string }; result: LinkedFolder };

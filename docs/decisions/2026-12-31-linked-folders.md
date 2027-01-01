@@ -20,10 +20,10 @@ A person has notes, runbooks and documents in a folder on one computer. The agen
 4. **The agent gets the path of its own computer.** The session context has one line for each linked folder: the name, the description, the path and the first file. The agent reads the files with its normal tools.
 5. **The sync is two-way.** Each linked folder is one more folder of the sync engine, for computers only. The phone shows the state and gets no file.
 6. **The ignore rules apply before the first file leaves the computer.** AW reads `.gitignore` and `.awignore` at the top of the folder. `.awignore` has the same syntax and wins. `.git` never syncs.
-7. **Key files stay out by default** (`.env*`, `*.pem`, `*.key` and more). Only `.awignore` can include them. The person sees a preview before the link.
+7. **Key files stay out by default** (`.env*`, `*.pem`, `*.key` and more). Only `.awignore` can include them. The person sees a preview before the link, and can change the rules there. The app edits the text of `.awignore`, so the file is the only source of the rules. AW never changes `.gitignore`.
 8. **AW never deletes a file by itself.** A new rule does not delete the copies that synced before. AW shows them, and the person deletes them with "Delete copies". The computer that linked the folder keeps its files.
 9. **A missing folder is not a delete.** AW pauses the sync of the folder until it comes back, or until the person gives a new path. "Unlink" stops the sync and keeps the files on each computer.
-10. **Only a person links, unlinks, changes a path or deletes copies.** An agent can edit the description in the card with the normal approval rules.
+10. **Only a person links, unlinks, changes a path, changes the ignore rules in the app or deletes copies.** An agent can edit the description in the card with the normal approval rules.
 11. **Code syncs through git.** AW refuses a git repository with a remote, a git worktree, a folder in a workspace folder and a folder of another Syncthing.
 
 ## Reasons

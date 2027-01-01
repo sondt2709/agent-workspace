@@ -1,5 +1,6 @@
 // The linked folders of the Knowledge page (openspec knowledge-linked-folders): the dialog
-// "Add folder" with the preview, and the view of a folder with its state on each computer.
+// "Add folder" with the preview and the ignore rules, and the view of a folder with its state on
+// each computer.
 import {
   Alert,
   Box,
@@ -15,7 +16,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LinkedFolder, LinkedFolderPreview } from "../../../shared/channels.ts";
 import { errorText } from "../bridge.ts";
 import { computersWithCopies, filesText, FOLDER_STATE, sizeText } from "../kb-model.ts";
@@ -24,8 +25,10 @@ import {
   useLinkFolder,
   usePreviewFolder,
   useProjects,
+  useSetFolderIgnore,
   useSetFolderPath,
   useUnlinkFolder,
+  type PreviewTarget,
 } from "../queries.ts";
 import { InfoLabel, LoadingRows, PropertyRow } from "./common.tsx";
 import { FolderField } from "./ProjectCreate.tsx";
@@ -64,22 +67,141 @@ function RulesAlert({ rules }: { rules: LinkedFolder["rules"] }) {
   );
 }
 
-function PreviewText({ preview }: { preview: LinkedFolderPreview }) {
+/** The time without a key press before the preview follows the text. */
+const TYPING_MS = 500;
+
+/**
+ * The ignore rules in a dialog and the preview for them. The folder does not change: the caller
+ * writes `change` when the person confirms.
+ */
+function useFolderRules(ws: string) {
+  const request = usePreviewFolder(ws);
+  const [preview, setPreview] = useState<LinkedFolderPreview | null>(null);
+  const [text, setText] = useState("");
+  /** The text that `preview` belongs to. */
+  const [shown, setShown] = useState("");
+  /** `.awignore` at the time the person opened the folder. */
+  const [file, setFile] = useState<LinkedFolderPreview["ignore"]>({ text: "", hash: null });
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const target = useRef<PreviewTarget | null>(null);
+
+  // Only the callback of the last `mutate` runs, so an old reply never replaces a newer one.
+  const ask = (ignore: string) => {
+    if (!target.current) return;
+    request.mutate(
+      { target: target.current, ignore },
+      {
+        onSuccess: (data) => {
+          setPreview(data);
+          setShown(ignore);
+        },
+      },
+    );
+  };
+  return {
+    preview,
+    text,
+    /** The preview belongs to the text. */
+    current: preview !== null && shown === text,
+    loading: request.isPending && preview === null,
+    error: request.error,
+    change: text === file.text ? undefined : { text, base: file.hash },
+    open: (next: PreviewTarget, onOpen?: (data: LinkedFolderPreview) => void) => {
+      clearTimeout(timer.current);
+      target.current = next;
+      setPreview(null);
+      request.mutate(
+        { target: next },
+        {
+          onSuccess: (data) => {
+            setPreview(data);
+            setFile(data.ignore);
+            setText(data.ignore.text);
+            setShown(data.ignore.text);
+            onOpen?.(data);
+          },
+        },
+      );
+    },
+    edit: (next: string) => {
+      setText(next);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => ask(next), TYPING_MS);
+    },
+    add: (rule: string) => {
+      const next = `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${rule}\n`;
+      clearTimeout(timer.current);
+      setText(next);
+      ask(next);
+    },
+  };
+}
+
+type FolderRules = ReturnType<typeof useFolderRules>;
+
+/** The preview, the field "Ignored files" and the rules that AW does not use as written. */
+function RulesFields({ rules, info }: { rules: FolderRules; info: string }) {
+  return (
+    <>
+      {rules.loading && <LoadingRows rows={3} label="Reading the folder" />}
+      {rules.preview && (
+        <>
+          <PreviewText preview={rules.preview} current={rules.current} onIgnore={rules.add} />
+          <TextField
+            label={<InfoLabel label="Ignored files" info={info} />}
+            multiline
+            minRows={2}
+            maxRows={8}
+            value={rules.text}
+            onChange={(e) => rules.edit(e.target.value)}
+            slotProps={{
+              input: { label: "Ignored files", sx: MONO },
+              htmlInput: { "aria-label": "Ignored files", spellCheck: false },
+            }}
+          />
+          <RulesAlert rules={rules.preview.rules} />
+        </>
+      )}
+      {rules.error !== null && <Alert severity="error">{errorText(rules.error)}</Alert>}
+    </>
+  );
+}
+
+function PreviewText(props: {
+  preview: LinkedFolderPreview;
+  /** False while AW reads the folder again for a new rule. */
+  current: boolean;
+  onIgnore: (rule: string) => void;
+}) {
+  const { preview, current } = props;
   const keys = preview.key_files;
   return (
-    <Box role="group" aria-label="Preview">
+    <Box role="group" aria-label="Preview" aria-busy={!current} sx={{ opacity: current ? 1 : 0.6 }}>
       <PropertyRow label="Files">
         {filesText(preview.files)} · {sizeText(preview.bytes)}
       </PropertyRow>
       {preview.folders.length > 0 && (
         <PropertyRow label="Largest folders">
-          {preview.folders.map((folder) => (
-            <Typography key={folder.path} variant="body2">
-              <Box component="span" sx={MONO}>
-                {folder.path}
-              </Box>{" "}
-              · {filesText(folder.files)} · {sizeText(folder.bytes)}
-            </Typography>
+          {preview.folders.map(({ path, files, bytes, rule }) => (
+            <Stack key={path} direction="row" spacing={2} sx={{ alignItems: "center" }}>
+              <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
+                <Box component="span" sx={MONO}>
+                  {path}
+                </Box>{" "}
+                · {filesText(files)} · {sizeText(bytes)}
+              </Typography>
+              {rule !== null && (
+                <Button
+                  size="small"
+                  aria-label={`Ignore ${path}`}
+                  disabled={!current}
+                  onClick={() => props.onIgnore(rule)}
+                >
+                  Ignore
+                </Button>
+              )}
+            </Stack>
           ))}
         </PropertyRow>
       )}
@@ -105,14 +227,14 @@ export function AddFolderDialog(props: {
 }) {
   const { ws } = props;
   const projects = useProjects(ws);
-  const preview = usePreviewFolder(ws);
+  const rules = useFolderRules(ws);
   const link = useLinkFolder(ws);
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [start, setStart] = useState("");
   const [project, setProject] = useState(props.project ?? ALL);
-  const ready = preview.data !== undefined && name.trim() !== "";
+  const ready = rules.current && name.trim() !== "";
   return (
     <Dialog open onClose={props.onClose} fullWidth maxWidth="sm" aria-labelledby="add-folder-title">
       <DialogTitle id="add-folder-title">Add folder</DialogTitle>
@@ -120,22 +242,22 @@ export function AddFolderDialog(props: {
         <Stack spacing={4} sx={{ pt: 1 }}>
           <FolderField
             label="Folder"
-            info="AW syncs the folder both ways. The rules of .gitignore and .awignore in the folder say which files stay out."
+            info="AW syncs the folder both ways. The preview shows what syncs."
             purpose="knowledge"
             value={path}
             onPick={(folder) => {
               setPath(folder.path);
               link.reset();
-              preview.mutate(folder.path, { onSuccess: (data) => setName(data.name) });
+              rules.open({ path: folder.path }, (data) => setName(data.name));
             }}
             autoFocus
           />
-          {preview.isPending && <LoadingRows rows={3} label="Reading the folder" />}
-          {preview.isError && <Alert severity="error">{errorText(preview.error)}</Alert>}
-          {preview.data && (
+          <RulesFields
+            rules={rules}
+            info="One rule on each line, for example *.mp4 or /archive/. AW saves them in the file .awignore in the folder. The rules of .gitignore apply too."
+          />
+          {rules.preview && (
             <>
-              <PreviewText preview={preview.data} />
-              <RulesAlert rules={preview.data.rules} />
               <TextField
                 label="Name"
                 value={name}
@@ -205,6 +327,7 @@ export function AddFolderDialog(props: {
                 description: description.trim(),
                 start: start.trim() || null,
                 project: project || null,
+                ...(rules.change ? { ignore: rules.change } : {}),
               },
               { onSuccess: props.onAdded },
             )
@@ -252,6 +375,52 @@ function ChangePathDialog(props: { ws: string; folder: LinkedFolder; onClose: ()
           }
         >
           Use this folder
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function IgnoreDialog(props: { ws: string; folder: LinkedFolder; onClose: () => void }) {
+  const save = useSetFolderIgnore(props.ws);
+  const rules = useFolderRules(props.ws);
+  const { id } = props.folder;
+  const { open } = rules;
+  const opened = useRef<string>(undefined);
+  useEffect(() => {
+    if (opened.current === id) return;
+    opened.current = id;
+    open({ folder: id });
+  }, [id, open]);
+  return (
+    <Dialog
+      open
+      onClose={props.onClose}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby="folder-ignore-title"
+    >
+      <DialogTitle id="folder-ignore-title">Change ignored files</DialogTitle>
+      <DialogContent>
+        <Stack spacing={4} sx={{ pt: 1 }}>
+          <RulesFields
+            rules={rules}
+            info="One rule on each line, for example *.mp4 or /archive/. AW saves them in the file .awignore in the folder. A file that synced before stays on the other computers until you delete the copies."
+          />
+          {save.isError && <Alert severity="error">{errorText(save.error)}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>Cancel</Button>
+        <Button
+          variant="contained"
+          disabled={!rules.current || !rules.change || save.isPending}
+          onClick={() =>
+            rules.change &&
+            save.mutate({ folder: id, body: rules.change }, { onSuccess: props.onClose })
+          }
+        >
+          Save
         </Button>
       </DialogActions>
     </Dialog>
@@ -323,7 +492,7 @@ export function FolderView(props: { ws: string; folder: LinkedFolder; onUnlinked
   const projects = useProjects(ws);
   const clean = useCleanFolder(ws);
   const unlink = useUnlinkFolder(ws, props.onUnlinked);
-  const [dialog, setDialog] = useState<"path" | "clean" | "unlink" | null>(null);
+  const [dialog, setDialog] = useState<"path" | "ignore" | "clean" | "unlink" | null>(null);
   const close = () => {
     setDialog(null);
     clean.reset();
@@ -399,15 +568,23 @@ export function FolderView(props: { ws: string; folder: LinkedFolder; onUnlinked
           ))}
         </Alert>
       )}
-      <Stack direction="row" spacing={2}>
+      <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button variant="outlined" onClick={() => setDialog("path")}>
           Change path
+        </Button>
+        <Button
+          variant="outlined"
+          disabled={folder.folder === null || folder.state === "missing"}
+          onClick={() => setDialog("ignore")}
+        >
+          Change ignored files
         </Button>
         <Button variant="outlined" color="error" onClick={() => setDialog("unlink")}>
           Unlink
         </Button>
       </Stack>
       {dialog === "path" && <ChangePathDialog ws={ws} folder={folder} onClose={close} />}
+      {dialog === "ignore" && <IgnoreDialog ws={ws} folder={folder} onClose={close} />}
       {dialog === "clean" && (
         <ConfirmDialog
           title="Delete copies?"

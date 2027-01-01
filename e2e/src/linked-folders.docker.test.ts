@@ -1,10 +1,10 @@
 // The linked folders on 2 awd containers (openspec knowledge-linked-folders): macbook-pro links a
 // folder, ubuntu-01 gets it at its default path, and its agent gets that path. Then an edit on each
-// side, a new ignore rule, "Delete copies", a restart with a missing folder, a new path and the
-// unlink. Run it with "task e2e". Each step writes one "EVIDENCE {json}" line to stdout.
+// side, a new ignore rule, "Delete copies", a restart with a missing folder, a new path, the unlink,
+// and the ignore rules from the app on each computer. Run it with "task e2e". Each step writes one "EVIDENCE {json}" line to stdout.
 import type { SyncStatusReply, Task } from "@aw/client";
 import type { PairingView } from "@aw/client/identity";
-import type { LinkedFolder, LinkedFolderList } from "@aw/client/knowledge";
+import type { LinkedFolder, LinkedFolderList, LinkedFolderPreview } from "@aw/client/knowledge";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { aw, awJson, compose, exec, waitFor, WORKSPACE, type Device } from "./compose.ts";
 
@@ -37,6 +37,22 @@ async function write(device: Device, path: string, content: string): Promise<voi
 async function read(device: Device, path: string): Promise<string | null> {
   const result = await exec(device, ["cat", path]);
   return result.code === 0 ? result.stdout : null;
+}
+
+/** A request of the desktop app: the CLI has no command that writes the ignore rules. */
+const REQUEST = `
+const [method, path, body] = process.argv.slice(1);
+const options = { socketPath: "/aw/state/run/awd.sock", path, method, headers: { "content-type": "application/json" } };
+const request = require("node:http").request(options, (reply) => {
+  reply.pipe(process.stdout);
+  reply.on("end", () => { process.exitCode = reply.statusCode === 200 ? 0 : 1; });
+});
+request.end(body);`;
+async function api<T>(device: Device, method: string, path: string, body: unknown): Promise<T> {
+  const url = `/v1/workspaces/-/knowledge/folders${path}`;
+  const result = await exec(device, ["node", "-e", REQUEST, method, url, JSON.stringify(body)]);
+  if (result.code !== 0) throw new Error(`${method} ${url}: ${result.stdout}${result.stderr}`);
+  return JSON.parse(result.stdout) as T;
 }
 
 /** The files of a linked folder, without the files of the sync engine. */
@@ -256,4 +272,52 @@ describe("a linked folder on 2 computers", () => {
     expect((await exec(B, ["test", "-e", "/aw/moved-notes/.stfolder"])).code).toBe(1);
     evidence("unlink", { a: await list(A, NOTES), b: await list(B, "/aw/moved-notes") });
   }, 200_000);
+
+  it("8. the rules of the app apply before the first file leaves, and change on each computer", async () => {
+    const media = "/aw/media";
+    const mediaB = `${WORKSPACE}-linked/media`;
+    await write(A, `${media}/plan.md`, "Plan\n");
+    await write(A, `${media}/drafts/one.md`, "One\n");
+    await write(A, `${media}/recordings/call.txt`, `${SECRET}\n`);
+    const first = await api<LinkedFolderPreview>(A, "POST", "/preview", { path: media });
+    const rule = first.folders.find((f) => f.path === "recordings")!.rule!;
+    const text = `${rule}\n`;
+    const next = await api<LinkedFolderPreview>(A, "POST", "/preview", {
+      path: media,
+      ignore: text,
+    });
+    expect([first.files, next.files]).toEqual([3, 2]);
+    expect(await list(A, media)).not.toContain(".awignore");
+    const linked = await api<LinkedFolder>(A, "POST", "", {
+      path: media,
+      name: "media",
+      ignore: { text, base: first.ignore.hash },
+    });
+    await has(B, `${mediaB}/plan.md`, "Plan\n", "the files of media");
+    await has(B, `${mediaB}/.awignore`, text, "the rules on B");
+    await waitFor(async () => (await folder(B))?.state === "synced", 60_000, "synced on B", 500);
+    const files = await list(B, mediaB);
+    expect(files).toEqual([".awignore", "drafts/one.md", "plan.md"]);
+    expect((await exec(B, ["grep", "-rl", SECRET, "/aw"])).stdout).toBe("");
+
+    // The person changes the rules on the other computer.
+    const onB = await api<LinkedFolderPreview>(B, "POST", `/${linked.id}/preview`, {});
+    expect(onB.ignore.text).toBe(text);
+    // awd names the line that it does not use as written, so the test sees when A has the new rules.
+    const both = `${text}/drafts/\n[[:x:]]\n`;
+    await api(B, "PUT", `/${linked.id}/ignore`, { text: both, base: onB.ignore.hash });
+    await has(A, `${media}/.awignore`, both, "the rules of B on A");
+    await waitFor(
+      async () => (await folder(A))?.rules.some((r) => r.line === 3),
+      90_000,
+      "the new rules in awd of A",
+      500,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await write(A, `${media}/drafts/two.md`, "Two\n");
+    await write(A, `${media}/last.md`, "Last\n");
+    await has(B, `${mediaB}/last.md`, "Last\n", "the last file");
+    expect(await list(B, mediaB)).not.toContain("drafts/two.md");
+    evidence("rules", { preview: next, files, b: await list(B, mediaB) });
+  }, 400_000);
 });

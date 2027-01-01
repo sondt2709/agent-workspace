@@ -55,11 +55,26 @@ For the same rules, AW SHALL keep out each file that git ignores. When AW cannot
 - **THEN** no other computer gets `.env` at any time
 
 ### Requirement: Preview before the link
-Before AW links a folder, it SHALL show the number of files and the size that sync, at most 5 largest subfolders with their size, the key files that stay out, the rules that AW does not use, and the computers that get the files. The preview SHALL change nothing in the folder and SHALL start no sync.
+Before AW links a folder, it SHALL show the number of files and the size that sync, at most 5 largest subfolders with their size, the key files that stay out, the rules that AW does not use, and the computers that get the files. The preview SHALL change nothing in the folder and SHALL start no sync. The person SHALL be able to get the preview for rules that are not in `.awignore` yet.
 
 #### Scenario: Preview only
 - **WHEN** the person asks for the preview of a folder with 120 files, of which 20 are ignored
 - **THEN** AW shows 100 files, and the folder has no `.stfolder` and no `.stignore`
+
+### Requirement: Ignore rules from the person
+AW SHALL let a person change the rules of `.awignore` when they link a folder, and later for a linked folder on each computer. AW SHALL write only `.awignore`, and SHALL NOT change `.gitignore`. At a link, AW SHALL write the rules before the first scan. When the link fails, `.awignore` SHALL have its old text, or SHALL NOT exist when it did not exist before. When `.awignore` changed after the person got its text, AW SHALL refuse the write and SHALL keep the file. AW SHALL refuse the write when the folder is missing, and SHALL make no folder.
+
+#### Scenario: Rules at the link
+- **WHEN** the person links `team-notes` with the rule `/recordings/`
+- **THEN** `team-notes/.awignore` has `/recordings/`, and no other computer gets a file of `recordings` at any time
+
+#### Scenario: Link that fails
+- **WHEN** the person links a folder with a new rule, and the name is in use
+- **THEN** the folder has no `.awignore`
+
+#### Scenario: Newer text
+- **WHEN** an agent changes `.awignore` while the person edits the rules, and the person then saves
+- **THEN** AW refuses the write, and `.awignore` has the text of the agent
 
 ### Requirement: Sync of a linked folder
 AW SHALL sync a linked folder in both directions between the computers of the workspace, and SHALL NOT share it with a phone. A conflict SHALL follow the priority rule of the shared files when 2 computers share the folder. AW SHALL keep the losing version in `sync-versions` and SHALL leave no conflict copy in the folder. When the author of a version is not known, the newer version SHALL stay. AW SHALL NOT change a conflict copy that no device of the workspace made. A task SHALL NOT wait for the sync of a linked folder.

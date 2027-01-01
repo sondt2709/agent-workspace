@@ -3,8 +3,10 @@
 ### Requirement: Linked folder routes
 The local API SHALL have these routes under `/v1/workspaces/{ws}/knowledge/folders`:
 - `GET ""`: each linked folder with its card, the path and the state on this computer, the rules that AW does not use, and the state on each other computer.
-- `POST "/preview"` with `path`: the preview of a folder.
-- `POST ""` with `path`, `name`, `description`, and the optional `start` and `project`: link the folder.
+- `POST "/preview"` with `path`, and the optional `ignore`: the preview of a folder. `ignore` is a text in place of the text of `.awignore`. The reply SHALL have the text and the hash of `.awignore`, and for each of the largest subfolders the rule that ignores it.
+- `POST "/{id}/preview"` with the optional `ignore`: the preview of a linked folder on this computer.
+- `PUT "/{id}/ignore"` with `text` and `base`: write `.awignore` of a linked folder. `base` is the hash of the text that the person changed, or null when the file did not exist.
+- `POST ""` with `path`, `name`, `description`, and the optional `start`, `project` and `ignore` (`text` and `base`): link the folder.
 - `PUT "/{id}/path"` with `path`: change the path on this computer.
 - `POST "/{id}/clean"`: delete the copies of ignored files on the other computers.
 - `DELETE "/{id}"`: unlink the folder.

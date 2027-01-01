@@ -38,11 +38,14 @@ const PREVIEW: LinkedFolderPreview = {
   name: "team-notes",
   files: 1200,
   bytes: 3 * 1024 ** 3,
-  folders: [{ path: "docs", files: 900, bytes: 2 * 1024 ** 3 }],
+  folders: [{ path: "docs", files: 900, bytes: 2 * 1024 ** 3, rule: "/docs/" }],
   key_files: { count: 22, paths: [".env"] },
   rules: [{ file: ".gitignore", line: 3, rule: "[[:x:]]", reason: "AW does not know this class" }],
+  ignore: { text: "", hash: null },
   computers: ["ubuntu-01"],
 };
+/** The preview after the rule for `docs`. */
+const SMALL: LinkedFolderPreview = { ...PREVIEW, files: 300, bytes: 1024 ** 3, folders: [] };
 
 const cardFile = {
   path: CARD,
@@ -159,6 +162,111 @@ describe("Add folder", () => {
   });
 });
 
+describe("Ignored files", () => {
+  const HASH = "b".repeat(64);
+  const field = (dialog: HTMLElement) =>
+    within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Ignored files" });
+  const enabled = (dialog: HTMLElement, name: string) =>
+    !within(dialog).getByRole("button", { name }).hasAttribute("disabled");
+
+  async function openAdd(previewFolder: (args: { ignore?: string }) => unknown) {
+    const user = userEvent.setup();
+    const result = page({
+      folders: [],
+      handlers: { previewFolder, linkFolder: () => folder() },
+    });
+    await user.click(await screen.findByRole("button", { name: "Add folder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add folder" });
+    await user.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    await within(dialog).findByRole("group", { name: "Preview" });
+    return { user, dialog, ...result };
+  }
+
+  it("ignores a large folder with one click, and links with the rule", async () => {
+    const existing = { ...PREVIEW, ignore: { text: "*.mp4", hash: HASH } };
+    const { user, dialog, args } = await openAdd(({ ignore }) =>
+      ignore === undefined ? existing : { ...SMALL, ignore: existing.ignore },
+    );
+    expect(field(dialog).value).toBe("*.mp4");
+    await user.click(within(dialog).getByRole("button", { name: "Ignore docs" }));
+    expect(await within(dialog).findByText("300 files · 1.0 GB")).toBeTruthy();
+    expect(field(dialog).value).toBe("*.mp4\n/docs/\n");
+    expect(within(dialog).queryByRole("button", { name: "Ignore docs" })).toBeNull();
+    expect(args("previewFolder")).toEqual([
+      { ws: "ws", path: "/data/team-notes" },
+      { ws: "ws", path: "/data/team-notes", ignore: "*.mp4\n/docs/\n" },
+    ]);
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(args("linkFolder")).toMatchObject([
+        { body: { ignore: { text: "*.mp4\n/docs/\n", base: HASH } } },
+      ]),
+    );
+  });
+
+  it("does not add the folder before the preview shows the typed rules", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { user, dialog, args } = await openAdd(({ ignore }) =>
+      ignore === undefined ? PREVIEW : new Promise((resolve) => (answer = resolve)),
+    );
+    expect(enabled(dialog, "Add")).toBe(true);
+    await user.type(field(dialog), "docs/");
+    expect(enabled(dialog, "Add")).toBe(false);
+    // One request after the last key, not one for each key.
+    await waitFor(() => expect(args("previewFolder")).toHaveLength(2));
+    expect(args("previewFolder")[1]).toMatchObject({ ignore: "docs/" });
+    expect(enabled(dialog, "Add")).toBe(false);
+    await act(async () => {
+      answer(SMALL);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(enabled(dialog, "Add")).toBe(true));
+    expect(dialog.textContent).toContain("300 files · 1.0 GB");
+    // The text of the file again: nothing to write.
+    await user.clear(field(dialog));
+    await waitFor(() => expect(args("previewFolder")).toHaveLength(3));
+    await act(async () => {
+      answer(PREVIEW);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(enabled(dialog, "Add")).toBe(true));
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(args("linkFolder")).toHaveLength(1));
+    expect(JSON.stringify(args("linkFolder"))).not.toContain("ignore");
+  });
+
+  it("changes the rules of a linked folder, and keeps the dialog open after an error", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    const { args } = page({
+      folders: [folder()],
+      path: CARD,
+      handlers: {
+        previewLinkedFolder: ({ ignore }: { ignore?: string }) =>
+          ignore === undefined ? PREVIEW : SMALL,
+        setFolderIgnore: () => {
+          if (fail) throw new FakeCallError("conflict", ".awignore changed after you opened it");
+          return folder();
+        },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Change ignored files" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change ignored files" });
+    await user.click(await within(dialog).findByRole("button", { name: "Ignore docs" }));
+    await waitFor(() => expect(enabled(dialog, "Save")).toBe(true));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText(/changed after you opened it/)).toBeTruthy();
+    fail = false;
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(args("setFolderIgnore")[1]).toEqual({
+      ws: "ws",
+      folder: "f1",
+      body: { text: "/docs/\n", base: null },
+    });
+  });
+});
+
 describe("FolderView", () => {
   it("opens from the list, where it has the folder icon and its name", async () => {
     const user = userEvent.setup();
@@ -218,6 +326,8 @@ describe("FolderView", () => {
       },
     });
     expect(await screen.findByText("Folder missing")).toBeTruthy();
+    const ignore = screen.getByRole("button", { name: "Change ignored files" });
+    expect(ignore.hasAttribute("disabled")).toBe(true);
     await user.click(screen.getByRole("button", { name: "Change path" }));
     const dialog = await screen.findByRole("dialog", { name: "Change path" });
     await user.click(within(dialog).getByRole("button", { name: "Choose…" }));

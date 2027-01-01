@@ -1,14 +1,22 @@
 ## ADDED Requirements
 
 ### Requirement: Add a folder
-The Knowledge page SHALL have the button "Add folder". The dialog SHALL let the person choose a folder with the system dialog, then SHALL show the preview, and the fields "Name", "Description", "Start file" and "Used by" ("All projects" or one project). On the page of a project, "Used by" SHALL start with this project. The dialog SHALL name the computers that get the files. It SHALL link nothing before the person selects "Add". A refused folder SHALL show the cause.
+The Knowledge page SHALL have the button "Add folder". The dialog SHALL let the person choose a folder with the system dialog, then SHALL show the preview, and the fields "Name", "Description", "Start file" and "Used by" ("All projects" or one project). On the page of a project, "Used by" SHALL start with this project. The dialog SHALL name the computers that get the files. The dialog SHALL have the field "Ignored files" with the text of `.awignore`. Each of the largest folders in the preview SHALL have the button "Ignore", which adds the rule of this folder to the field. The preview SHALL follow each change of the field. "Add" SHALL be available only when the preview shows the rules of the field. The dialog SHALL link nothing and write nothing before the person selects "Add". A refused folder SHALL show the cause.
 
 #### Scenario: Add for the workspace
 - **WHEN** the person chooses the folder `team-notes`, writes a description and selects "Add"
 - **THEN** the group "Knowledge" shows `team-notes` with a folder icon, and its view is open
 
+#### Scenario: Ignore a large folder
+- **WHEN** the preview shows `recordings` with 2.0 GB, and the person selects "Ignore" for it
+- **THEN** the field "Ignored files" has `/recordings/`, and the preview shows the size without this folder
+
+#### Scenario: Cancel
+- **WHEN** the person changes "Ignored files" and selects "Cancel"
+- **THEN** the folder has no new file and no changed file
+
 ### Requirement: View of a linked folder
-The view of a linked folder SHALL show the description, the start file, the path on this computer, the state on each computer, and the rules that AW does not use with their line. It SHALL have "Change path" and "Unlink". When a computer has copies of ignored files, the view SHALL show their number and paths, with "Delete copies". "Unlink" and "Delete copies" SHALL ask for a confirmation that names the effect. The page SHALL show a link and an unlink of another computer in 10 seconds after the sync. When the open folder is unlinked, its view SHALL close, and its card SHALL NOT open as a file.
+The view of a linked folder SHALL show the description, the start file, the path on this computer, the state on each computer, and the rules that AW does not use with their line. It SHALL have "Change path", "Change ignored files" and "Unlink". "Change ignored files" SHALL open a dialog with the field "Ignored files" and the preview, and "Save" SHALL write the rules. When a computer has copies of ignored files, the view SHALL show their number and paths, with "Delete copies". "Unlink" and "Delete copies" SHALL ask for a confirmation that names the effect. The page SHALL show a link and an unlink of another computer in 10 seconds after the sync. When the open folder is unlinked, its view SHALL close, and its card SHALL NOT open as a file.
 
 #### Scenario: Copies on another computer
 - **WHEN** `ubuntu-01` has 2 copies of ignored files

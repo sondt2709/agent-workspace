@@ -60,11 +60,20 @@ export const folderPreviewView = z
     name: z.string(),
     files: z.int(),
     bytes: z.int(),
-    /** The largest subfolders, at most 5. */
-    folders: z.array(z.looseObject({ path: z.string(), files: z.int(), bytes: z.int() })),
+    /** The largest subfolders, at most 5, each with the rule that ignores it. */
+    folders: z.array(
+      z.looseObject({
+        path: z.string(),
+        files: z.int(),
+        bytes: z.int(),
+        rule: z.string().nullable(),
+      }),
+    ),
     /** The key files that stay out: the number and at most 20 paths. */
     key_files: z.looseObject({ count: z.int(), paths: z.array(z.string()) }),
     rules: z.array(ignoreWarning),
+    /** The file `.awignore` as it is now: an empty text and no hash when it does not exist. */
+    ignore: z.looseObject({ text: z.string(), hash: z.string().nullable() }),
     /** The other computers that get the files. */
     computers: z.array(z.string()),
   })
@@ -75,12 +84,26 @@ export const linkedFolderParams = z.object({
   id: z.string().min(1).max(200),
 });
 export const folderPathBody = z.object({ path: z.string().min(1).max(4096) });
+const ignoreText = z.string().max(256 * 1024);
+/** A text in place of the text of `.awignore`. */
+export const folderRulesBody = z.object({ ignore: ignoreText.optional() });
+export const folderPreviewBody = folderPathBody.extend(folderRulesBody.shape);
+export const folderIgnoreBody = z.object({
+  text: ignoreText,
+  /** The hash of the text that the person changed. Null: the file did not exist. */
+  base: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
+});
 export const folderLinkBody = folderPathBody.extend({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).default(""),
   /** The file that an agent reads first, relative to the folder. */
   start: z.string().trim().max(500).nullable().optional(),
   project: z.string().min(1).nullable().optional(),
+  /** The new text of `.awignore`. */
+  ignore: folderIgnoreBody.optional(),
 });
 
 export type LinkedFolder = z.infer<typeof linkedFolderView>;
@@ -88,3 +111,4 @@ export type LinkedFolderList = z.infer<typeof linkedFolderList>;
 export type LinkedFolderPreview = z.infer<typeof folderPreviewView>;
 export type LinkedFolderComputer = z.infer<typeof computerView>;
 export type FolderLinkInput = z.input<typeof folderLinkBody>;
+export type FolderIgnoreInput = z.input<typeof folderIgnoreBody>;

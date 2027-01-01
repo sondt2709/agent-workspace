@@ -18,6 +18,7 @@ import {
   folderPreviewView,
   linkedFolderList,
   linkedFolderView,
+  type FolderIgnoreInput,
   type FolderLinkInput,
   type LinkedFolder,
   type LinkedFolderList,
@@ -368,13 +369,28 @@ export class KnowledgeClient {
     });
   folders = (ws: string) =>
     this.#client.request<LinkedFolderList>("GET", `${this.#base(ws)}/folders`, linkedFolderList);
-  previewFolder = (ws: string, path: string) =>
+  /** `ignore`: a text in place of the text of `.awignore`. */
+  previewFolder = (ws: string, path: string, ignore?: string) =>
     this.#client.request<LinkedFolderPreview>(
       "POST",
       `${this.#base(ws)}/folders/preview`,
       folderPreviewView,
       // A large folder on a slow disk takes some minutes.
-      { body: { path }, timeoutMs: 300_000 },
+      { body: { path, ignore }, timeoutMs: 300_000 },
+    );
+  previewLinkedFolder = (ws: string, id: string, ignore?: string) =>
+    this.#client.request<LinkedFolderPreview>(
+      "POST",
+      `${this.#base(ws)}/folders/${encode(id)}/preview`,
+      folderPreviewView,
+      { body: { ignore }, timeoutMs: 300_000 },
+    );
+  setFolderIgnore = (ws: string, id: string, body: FolderIgnoreInput) =>
+    this.#client.request<LinkedFolder>(
+      "PUT",
+      `${this.#base(ws)}/folders/${encode(id)}/ignore`,
+      linkedFolderView,
+      { body },
     );
   linkFolder = (ws: string, body: FolderLinkInput) =>
     this.#client.request<LinkedFolder>("POST", `${this.#base(ws)}/folders`, linkedFolderView, {

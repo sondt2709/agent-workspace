@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compileIgnores, engineLines, ignoreMatcher } from "./rules.ts";
+import { compileIgnores, engineLines, folderRule, ignoreMatcher } from "./rules.ts";
 import { generateRules, random, TREE } from "./testing/generate.ts";
 
 const run = promisify(execFile);
@@ -89,6 +89,25 @@ describe("the same result as git", () => {
       expect(warnings).toEqual([]);
     });
   }
+
+  it("makes a rule that ignores exactly one folder", async () => {
+    const names = ["docs", "a b", "end ", "#x", "!y", "[z]", "q{1}", "s*", "sun", "w?", "b\\c"];
+    const root = await repository(names.flatMap((n) => [`${n}/f.md`, `in/${n}/f.md`]));
+    for (const name of names) {
+      const rule = folderRule(name)!;
+      const git = await gitIncludes(root, [rule]);
+      const { entries, warnings } = plainRules([rule]);
+      expect(warnings).toEqual([]);
+      const matcher = ignoreMatcher(entries);
+      for (const n of names) {
+        // git writes a path with a backslash in quotes.
+        if (!n.includes("\\")) expect(git.has(`${n}/f.md`), `git ${rule} ${n}`).toBe(n !== name);
+        expect(matcher.ignores(`${n}/f.md`), `${rule} ${n}`).toBe(n === name);
+        expect(matcher.ignores(`in/${n}/f.md`), `${rule} in/${n}`).toBe(false);
+      }
+    }
+    expect(folderRule("a\nb")).toBeNull();
+  });
 
   it("keeps out each file that git ignores, for generated rules", async () => {
     // 4 repositories at the same time: most of the time is the start of git.

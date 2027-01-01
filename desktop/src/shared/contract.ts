@@ -122,6 +122,17 @@ const absolutePath = z
   .min(1)
   .max(4096)
   .refine((p) => p.startsWith("/"), "an absolute path");
+/** The text of `.awignore` of a linked folder. */
+const ignoreText = z.string().max(256 * 1024);
+const folderIgnore = z
+  .object({
+    text: ignoreText,
+    base: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .nullable(),
+  })
+  .strict();
 /** A path from the workspace root. */
 const wsPath = z.string().min(1).max(1024);
 const ws = { ws: id };
@@ -345,7 +356,15 @@ export const callRequest = z.discriminatedUnion("method", [
       .strict(),
   ),
   call("kbFolders", z.object(ws).strict()),
-  call("previewFolder", z.object({ ...ws, path: absolutePath }).strict()),
+  call(
+    "previewFolder",
+    z.object({ ...ws, path: absolutePath, ignore: ignoreText.optional() }).strict(),
+  ),
+  call(
+    "previewLinkedFolder",
+    z.object({ ...ws, folder: id, ignore: ignoreText.optional() }).strict(),
+  ),
+  call("setFolderIgnore", z.object({ ...ws, folder: id, body: folderIgnore }).strict()),
   call(
     "linkFolder",
     z
@@ -358,6 +377,7 @@ export const callRequest = z.discriminatedUnion("method", [
             description: z.string().max(500).optional(),
             start: z.string().max(500).nullable().optional(),
             project: slug.nullable().optional(),
+            ignore: folderIgnore.optional(),
           })
           .strict(),
       })

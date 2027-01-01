@@ -573,6 +573,14 @@ export function compileIgnores(input: {
   return { entries: input.plain ? entries : [...FIXED, ...entries], warnings };
 }
 
+// ---- The person -------------------------------------------------------------------------------
+
+/** The rule that ignores one folder at the top, or null for a name that no rule can have. */
+export function folderRule(name: string): string | null {
+  if (/[\r\n]/.test(name)) return null;
+  return `/${name.replace(/[\\*?[]/g, "\\$&")}/`;
+}
+
 // ---- Output -----------------------------------------------------------------------------------
 
 /** The first line of an ignore list that AW wrote. */
