@@ -640,8 +640,8 @@ export function FolderView(props: {
           onClose={close}
         >
           <DialogContentText>
-            Each computer deletes its copies of the ignored files. The computer that linked the
-            folder keeps its files.
+            Each computer moves its copies of the ignored files to its old versions in
+            ~/.aw/sync-versions. The computer that linked the folder keeps its files.
           </DialogContentText>
           {copies.map((c) => (
             <Typography key={c.device} variant="body2">

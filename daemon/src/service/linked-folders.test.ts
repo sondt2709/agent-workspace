@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { startTestDaemon, tempDir, waitFor, type TestDaemon } from "../testing.ts";
 
@@ -608,6 +608,30 @@ describe("the agents", () => {
 });
 
 describe("health.yaml", () => {
+  it("looks again for the copies until another computer confirms them", async () => {
+    const { daemon } = d.server;
+    const synced = { state: "synced", needItems: 0, needBytes: 0, error: null } as const;
+    vi.spyOn(daemon.sync, "linkedStatus").mockResolvedValue(synced);
+    const copies = vi
+      .spyOn(daemon.sync, "linkedCopies")
+      .mockResolvedValueOnce({ paths: [], waits: true })
+      .mockResolvedValue({ paths: ["docs/old.md"], waits: false });
+    await remoteCard("other", "shared/other.md");
+    await daemon.linkedFolders.idle();
+    const count = async () => (await kb.folders("-")).folders[0]?.ignored_copies;
+    expect(await count()).toBe(0);
+    await mkdir(join((await kb.folders("-")).folders[0]!.folder!, "docs"), { recursive: true });
+    await writeFile(join((await kb.folders("-")).folders[0]!.folder!, "docs/old.md"), "old\n");
+    await daemon.linkedFolders.tick(daemon.workspace("acme").id);
+    await daemon.linkedFolders.idle();
+    expect(await count()).toBe(1);
+    // A confirmed answer needs no new search.
+    await daemon.linkedFolders.tick(daemon.workspace("acme").id);
+    await daemon.linkedFolders.idle();
+    expect(copies).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
   it("has the state and no path of this computer", async () => {
     await kb.linkFolder("-", { path: await notes(), name: "team-notes" });
     const health = d.server.daemon.linkedFolders.health(d.server.daemon.workspace("acme").id);
@@ -648,7 +672,7 @@ describe("aw kb", () => {
     await mkdir(join(place, "next"));
     const moved = await d.aw(["kb", "edit", "team-notes", "--path", "next"], { cwd: place });
     expect(moved.stdout).toContain(join(place, "next"));
-    expect((await d.aw(["kb", "clean", "team-notes"])).stdout).toContain("deletes its copies");
+    expect((await d.aw(["kb", "clean", "team-notes"])).stdout).toContain("moves its copies");
     expect((await d.aw(["kb", "unlink", "team-notes"])).stdout).toContain("keeps its files");
     expect((await d.aw(["kb", "unlink", "team-notes"])).code).not.toBe(0);
   });

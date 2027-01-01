@@ -4,7 +4,7 @@ import { compileIgnores, engineLines, ignoreMatcher } from "@aw/core";
 import type { LinkedFolderSpec } from "@aw/plugin-api";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pauseMissingFolders, readConfigText } from "./config.ts";
 import {
   folderIsGone,
@@ -60,6 +60,17 @@ const peerOf = (node: TestNode) => ({
 async function rules(awignore: string | null): Promise<void> {
   await a.transport.setLinkedFolders(WS, [spec(atA, true, awignore)]);
   await b.transport.setLinkedFolders(WS, [spec(atB, false, awignore)]);
+}
+
+/** The texts of the old versions of a file on a computer. */
+async function oldVersions(
+  node: TestNode,
+  folder: string,
+  name: string,
+): Promise<(string | null)[]> {
+  const at = join(node.home, "sync-versions", FOLDER, folder);
+  const names = await readdir(at).catch((): string[] => []);
+  return Promise.all(names.filter((n) => n.startsWith(`${name}~`)).map((n) => read(at, n)));
 }
 
 async function synced(): Promise<void> {
@@ -148,23 +159,41 @@ describe("a linked folder on 2 computers", () => {
     // A file of ubuntu-01 that never synced, in a folder that a default rule ignores.
     await write(atB, "node_modules/x/index.js", "local\n");
     await write(atA, "old/a.md", "a\n");
+    await write(atA, "whole/sub/b.md", "b\n");
     await write(atA, "old/changed.md", "c\n");
     await waitFor(async () => (await read(atB, "old/changed.md")) === "c\n");
     await synced();
-    await rules("docs/private.md\nold/\nonly-b.md\n");
+    await rules("docs/private.md\nold/\nonly-b.md\nwhole/\n");
     await write(atB, "only-b.md", "never synced\n");
     await write(atB, "old/changed.md", "changed after the rule\n");
-    expect(await b.transport.linkedCopies(WS, ID)).toEqual(["docs/private.md", "old/a.md"]);
+    const copies = { paths: ["docs/private.md", "old/a.md", "whole/sub/b.md"], waits: false };
+    // With no connection, no computer confirms a copy.
+    await a.transport.pause();
+    await waitFor(async () => (await b.transport.linkedCopies(WS, ID)).waits, 20_000);
+    const scan = vi.spyOn(EngineRest.prototype, "scan");
+    expect((await b.transport.linkedCopies(WS, ID)).paths).toEqual([]);
+    expect(scan).not.toHaveBeenCalled();
+    scan.mockRestore();
+    await a.transport.resume();
+    await waitFor(async () => !(await b.transport.linkedCopies(WS, ID)).waits, 40_000);
+    expect(await b.transport.linkedCopies(WS, ID)).toEqual(copies);
     // The computer that linked the folder never deletes a file.
     expect(await a.transport.deleteLinkedCopies(WS, ID)).toEqual([]);
-    expect(await b.transport.deleteLinkedCopies(WS, ID)).toEqual(["docs/private.md", "old/a.md"]);
+    expect(await b.transport.deleteLinkedCopies(WS, ID)).toEqual(copies.paths);
     expect(await isThere(join(atB, "docs/private.md"))).toBe(false);
+    expect(await oldVersions(b, "docs", "private")).toEqual(["private\n"]);
     expect(await read(atB, "old/changed.md")).toBe("changed after the rule\n");
     expect(await read(atB, "only-b.md")).toBe("never synced\n");
     expect(await read(atB, "node_modules/x/index.js")).toBe("local\n");
     expect(await read(atA, "docs/private.md")).toBe("private\n");
     expect(await read(atA, "old/a.md")).toBe("a\n");
-  }, 60_000);
+    // `whole/` ignores the files in `whole`, not `whole`: its delete would be an error on macbook-pro.
+    expect(await readdir(join(atB, "whole"))).toEqual([]);
+    await (await restOf(b)).scan(FOLDER);
+    await synced();
+    expect((await a.transport.linkedStatus(WS, ID)).state).toBe("synced");
+    expect(await read(atA, "whole/sub/b.md")).toBe("b\n");
+  }, 120_000);
 
   it("gets a deleted copy again when a rule includes it, and sends no delete", async () => {
     // The computer with the deleted copy gets the new rule first: the dangerous order.
@@ -211,6 +240,28 @@ describe("a linked folder on 2 computers", () => {
     expect(old.filter((name) => name.startsWith(".st"))).toEqual([]);
     atB = next;
   }, 60_000);
+
+  it("keeps the only version when the new folder of the other computer does not have it", async () => {
+    await write(atA, "big/one.md", "one\n");
+    await waitFor(async () => (await read(atB, "big/one.md")) === "one\n", 40_000);
+    await synced();
+    const next = join(dirname(atA), "empty");
+    await mkdir(next);
+    await a.transport.setLinkedFolders(WS, [spec(next, true, "/big/")]);
+    // macbook-pro gets the entry from ubuntu-01, and never the file. The rule arrives there later.
+    const entry = async () => (await (await restOf(a)).file(FOLDER, "big/one.md")).local;
+    await waitFor(async () => (await entry())?.ignored === true, 40_000);
+    await b.transport.setLinkedFolders(WS, [spec(atB, false, "/big/")]);
+    await waitFor(
+      async () => (await b.transport.linkedCopies(WS, ID)).paths.includes("big/one.md"),
+      40_000,
+    );
+    expect(await isThere(join(next, "big/one.md"))).toBe(false);
+    await b.transport.deleteLinkedCopies(WS, ID);
+    expect(await isThere(join(atB, "big/one.md"))).toBe(false);
+    expect(await oldVersions(b, "big", "one")).toEqual(["one\n"]);
+    atA = next;
+  }, 120_000);
 
   it("writes the rules of now before the scan at the engine start", async () => {
     await a.transport.stop();

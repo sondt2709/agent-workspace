@@ -4,6 +4,7 @@
 // methods.
 import type { Clock, WriteHook } from "@aw/core";
 import type {
+  LinkedCopies,
   LinkedFolderSpec,
   LinkedFolderStatus,
   PeerRecord,
@@ -134,8 +135,10 @@ export class SyncService {
     );
   }
 
-  linkedCopies(workspace: string, id: string): Promise<string[]> {
-    return this.#transport?.linkedCopies(workspace, id) ?? Promise.resolve([]);
+  linkedCopies(workspace: string, id: string): Promise<LinkedCopies> {
+    return (
+      this.#transport?.linkedCopies(workspace, id) ?? Promise.resolve({ paths: [], waits: false })
+    );
   }
 
   deleteLinkedCopies(workspace: string, id: string): Promise<string[]> {

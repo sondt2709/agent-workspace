@@ -173,8 +173,17 @@ export class LinkedFolderService {
         folder.copies.map((path) => lstat(join(folder.path, path)).catch(() => null)),
       );
       folder.copies = folder.copies.filter((_path, i) => here[i] !== null);
+      if (folder.copiesFor === null) this.#checkCopies(workspace, folder);
     }
     if (changed) this.changed(workspace);
+  }
+
+  #checkCopies(workspace: string, folder: Folder): void {
+    void this.#copyQueue
+      .add(() => this.#copies(workspace, folder))
+      .catch((error: unknown) => {
+        this.#o.log.warn({ err: error, card: folder.card.path }, "The copies were not checked");
+      });
   }
 
   #entries(workspace: string): Record<string, LinkedFolderEntry> {
@@ -229,11 +238,7 @@ export class LinkedFolderService {
     );
     for (const folder of next.values()) {
       await this.#refresh(workspace, folder);
-      void this.#copyQueue
-        .add(() => this.#copies(workspace, folder))
-        .catch((error: unknown) => {
-          this.#o.log.warn({ err: error, card: folder.card.path }, "The copies were not checked");
-        });
+      this.#checkCopies(workspace, folder);
     }
   }
 
@@ -295,8 +300,10 @@ export class LinkedFolderService {
       await this.#saveEntry(workspace, card.id, { ...entry, cleaned: request });
       this.#o.log.info({ card: card.path, files: deleted.length }, "Deleted the copies");
     }
-    folder.copies = await this.#o.sync().linkedCopies(workspace, card.id);
-    folder.copiesFor = wanted;
+    const { paths, waits } = await this.#o.sync().linkedCopies(workspace, card.id);
+    folder.copies = paths;
+    // A copy that no other computer confirms yet: the next heartbeat looks again.
+    folder.copiesFor = waits ? null : wanted;
   }
 
   // ---- The state --------------------------------------------------------------------------------

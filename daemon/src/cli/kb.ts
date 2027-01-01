@@ -335,7 +335,8 @@ export function addKnowledgeCommands(program: Command, ctx: KbCommandContext): v
       const cleaned = await kb.cleanFolder(ctx.wsName(), folder);
       ctx.print(
         cleaned,
-        () => `Requested: each other computer deletes its copies of ${cleaned.name}`,
+        () =>
+          `Requested: each other computer moves its copies of ${cleaned.name} to its old versions`,
       );
     });
 

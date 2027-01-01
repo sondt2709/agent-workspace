@@ -8,7 +8,7 @@ import {
   refuseLinkedFolders,
   type Clock,
 } from "@aw/core";
-import type { LinkedFolderState } from "@aw/plugin-api";
+import type { LinkedCopies, LinkedFolderState } from "@aw/plugin-api";
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import PQueue from "p-queue";
@@ -101,6 +101,16 @@ export function versionPath(path: string, stamp: string): string {
   return posix.join(dir, `${name}~${stamp}${ext}`);
 }
 
+/** The path for the old version of a file, in `<AW_HOME>/sync-versions/<folder id>`. */
+export function asidePath(versions: string, path: string, clock: Clock): string {
+  const stamp = new Date(clock.now())
+    .toISOString()
+    .slice(0, 19)
+    .replaceAll(/[-:]/g, "")
+    .replace("T", "-");
+  return join(versions, ...versionPath(path, stamp).split("/"));
+}
+
 export interface LinkedResolveContext {
   root: string;
   /** The folder for old versions: `<AW_HOME>/sync-versions/<folder id>`. */
@@ -159,12 +169,7 @@ export async function resolveLinkedCopy(
     copyAuthor,
     originalAuthor: short ? ctx.byShortId(short) : null,
   });
-  const stamp = new Date(ctx.clock.now())
-    .toISOString()
-    .slice(0, 19)
-    .replaceAll(/[-:]/g, "")
-    .replace("T", "-");
-  const aside = join(ctx.versions, ...versionPath(parsed.original, stamp).split("/"));
+  const aside = asidePath(ctx.versions, parsed.original, ctx.clock);
   if (decision.keep === "copy") {
     await mkdir(dirname(aside), { recursive: true, mode: 0o700 });
     // The original stays in place until the copy replaces it in one step.
@@ -191,11 +196,13 @@ export interface CopyContext {
 
 /**
  * The files that synced before and that a rule ignores now: ignored, on disk, unchanged since the
- * sync, and another computer has the same version. A folder that never synced (`node_modules`) has
- * no index entry, so the walk does not open it. (`old/` ignores the paths in `old`, not `old`.)
+ * sync, and another computer has the same version in its index. A folder that never synced
+ * (`node_modules`) has no index entry, so the walk does not open it. (`old/` ignores the paths in
+ * `old`, not `old`.) An ignored entry of another computer does not prove that the file is there.
  */
-export async function ignoredCopies(ctx: CopyContext): Promise<string[]> {
+export async function ignoredCopies(ctx: CopyContext): Promise<LinkedCopies> {
   const copies: string[] = [];
+  let waits = false;
   const queue = new PQueue({ concurrency: 8 });
   let probes = 0;
   /** The index entry of a path that synced before, or null. */
@@ -224,10 +231,12 @@ export async function ignoredCopies(ctx: CopyContext): Promise<string[]> {
         next.push(
           queue.add(async () => {
             const found = await probe(child);
-            if (!found?.ignored || !found.elsewhere) return;
+            if (!found?.ignored) return;
             const info = await lstat(join(ctx.root, child)).catch(() => null);
             // A file that changed after the sync is a file of this computer, not a copy.
-            if (info?.isFile() && Math.abs(info.mtimeMs - found.modified) < 1) copies.push(child);
+            if (!info?.isFile() || Math.abs(info.mtimeMs - found.modified) >= 1) return;
+            if (found.elsewhere) copies.push(child);
+            else waits = true;
           }),
         );
       }
@@ -235,23 +244,28 @@ export async function ignoredCopies(ctx: CopyContext): Promise<string[]> {
     await Promise.all(next);
   };
   await folder("", false);
-  return copies.sort();
+  return { paths: copies.sort(), waits };
 }
 
-/** Deletes the copies, and each ignored folder that is empty after that. */
+/**
+ * Moves the copies to the old versions, as the engine does for a delete of another computer: a copy
+ * can be the only version. Deletes each empty folder that the engine ignores too: the delete of
+ * another folder would go to each computer.
+ */
 export async function deleteCopies(
   root: string,
   copies: string[],
-  skipsFolder: (path: string) => boolean,
+  ignores: (path: string) => boolean,
+  aside: (path: string) => string,
 ): Promise<void> {
   const folders = new Set<string>();
   for (const path of copies) {
     await refuseLinkedFolders(root, path);
-    await rm(join(root, ...path.split("/")), { force: true });
+    await moveAside(join(root, ...path.split("/")), aside(path));
     for (let at = posix.dirname(path); at !== "."; at = posix.dirname(at)) folders.add(at);
   }
   // The deepest folder first. `rmdir` removes only an empty folder.
   for (const path of [...folders].sort((a, b) => b.length - a.length)) {
-    if (skipsFolder(path)) await rmdir(join(root, ...path.split("/"))).catch(() => undefined);
+    if (ignores(path)) await rmdir(join(root, ...path.split("/"))).catch(() => undefined);
   }
 }

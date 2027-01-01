@@ -152,7 +152,7 @@ includes: {macbook-pro: 41, ubuntu-01: 118, pixel-9: 6}   # log lines in this sn
     - **Ignore rules**: `.gitignore` and `.awignore` at the top of the folder, with the `.gitignore` syntax. `.awignore` wins. `.git` never syncs. `node_modules`, `.DS_Store` and key files (`.env*`, `*.pem`, `*.key` and more) stay out unless `.awignore` includes them. Rules have no letter case. AW shows each rule that it cannot use as written. The 2 files can have 2,000 rules and 256 KiB each: with more, the folder stops and shows the cause. The desktop app edits `.awignore` in "Ignored files", when the person links a folder and later. AW writes the file only after "Add" or "Save", and only when its text did not change in the meantime.
     - **State**: `health.yaml` of each computer has `linked_folders` with the state and the copies of ignored files: `synced`, `syncing`, `missing`, `paused`, `error` or `off`.
     - **Missing folder**: AW pauses the sync of the folder, so no delete goes to the other computers.
-    - **Copies**: a file that synced before a new rule stays on the other computers. `aw kb clean` deletes these copies there, and never on the computer that linked the folder.
+    - **Copies**: a file that synced before a new rule stays on the other computers. `aw kb clean` moves these copies to `~/.aw/sync-versions/` there, and never on the computer that linked the folder.
     - **Commands**: `aw kb link <path>` shows the preview, and `--yes` links. `aw kb folders`, `aw kb edit`, `aw kb clean` and `aw kb unlink` need the person, except the list.
 
 ## 6. Built-in sync

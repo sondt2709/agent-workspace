@@ -10,6 +10,7 @@ import {
 import type {
   FolderPeerStatus,
   FolderSpec,
+  LinkedCopies,
   LinkedFolderSpec,
   LinkedFolderStatus,
   PeerRecord,
@@ -25,6 +26,7 @@ import { dirname, join, relative, sep } from "node:path";
 import PQueue from "p-queue";
 import { sha256Hex, WriteJournal } from "./journal.ts";
 import {
+  asidePath,
   deleteCopies,
   folderIsGone,
   ignoredCopies,
@@ -621,10 +623,15 @@ export class SyncthingTransport implements SyncTransport {
   }
 
   /** The copies of ignored files of a linked folder on this computer. */
-  async linkedCopies(workspace: string, id: string): Promise<string[]> {
+  async linkedCopies(workspace: string, id: string): Promise<LinkedCopies> {
     const entry = this.#linkedEntry(workspace, id);
     const rest = this.#supervisor.restOrNull;
-    if (!entry || !rest || entry.paused || this.#gone.has(entry.id)) return [];
+    if (!entry || !rest || entry.paused || this.#gone.has(entry.id)) {
+      return { paths: [], waits: false };
+    }
+    // Only a connected computer confirms a copy, so no scan runs without one.
+    const connections = Object.values(await rest.connections());
+    if (!connections.some((c) => c.connected)) return { paths: [], waits: true };
     // The scan marks each index entry that a new rule ignores.
     await rest.scan(entry.id);
     return ignoredCopies({
@@ -635,12 +642,15 @@ export class SyncthingTransport implements SyncTransport {
     });
   }
 
-  /** Deletes the copies of ignored files on this computer. Returns their paths. */
+  /** Moves the copies of ignored files to the old versions. Returns their paths. */
   async deleteLinkedCopies(workspace: string, id: string): Promise<string[]> {
     const entry = this.#linkedEntry(workspace, id);
     if (!entry || entry.linked.origin) return [];
-    const copies = await this.linkedCopies(workspace, id);
-    await deleteCopies(entry.path, copies, entry.linked.skipsFolder);
+    const { paths: copies } = await this.linkedCopies(workspace, id);
+    const versions = join(this.#o.home, "sync-versions", entry.id);
+    await deleteCopies(entry.path, copies, entry.linked.ignores, (path) =>
+      asidePath(versions, path, this.#o.clock),
+    );
     this.#o.log.info(
       { folder: entry.id, copies: copies.length },
       "Copies of ignored files deleted",

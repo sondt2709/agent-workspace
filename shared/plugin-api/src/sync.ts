@@ -39,6 +39,13 @@ export interface LinkedFolderStatus {
   error: string | null;
 }
 
+/** The copies of ignored files of a linked folder on this computer. */
+export interface LinkedCopies {
+  paths: string[];
+  /** A file can be a copy, but no connected computer confirms it yet. */
+  waits: boolean;
+}
+
 /** A peer device of this device. identity-pairing makes it from a signed device record. */
 export interface PeerRecord {
   /** The AW device slug, for example `ubuntu-01`. */

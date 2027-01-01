@@ -125,7 +125,11 @@ Each computer SHALL write the state of each linked folder to its `health.yaml`: 
 - **THEN** `macbook-pro` shows "Syncing" for `ubuntu-01`
 
 ### Requirement: Copies of ignored files
-When a rule ignores a file that synced before, a computer that did not link the folder SHALL count this file as a copy, and SHALL give at most 20 of these paths in its state. A file that never synced, that changed on this computer after the sync, or that no other computer has, SHALL NOT count. "Delete copies" SHALL delete these copies on each computer that did not link the folder, one time for each request. It SHALL NOT delete a file on the computer that linked the folder. When a later rule includes the file again, the file SHALL come back from the other computer, and no delete SHALL be sent.
+When a rule ignores a file that synced before, a computer that did not link the folder SHALL count this file as a copy, and SHALL give at most 20 of these paths in its state. A file that never synced, that changed on this computer after the sync, or that the index of no other computer has, SHALL NOT count. While no connected computer confirms a copy, AW SHALL look again at each heartbeat. "Delete copies" SHALL move these copies to `sync-versions` on each computer that did not link the folder, one time for each request. The folder SHALL then be "synced" on each computer, also when a rule ignores a whole subfolder. It SHALL NOT delete a file on the computer that linked the folder. When a later rule includes the file again, the file SHALL come back from the other computer, and no delete SHALL be sent.
+
+#### Scenario: The only version
+- **WHEN** the person gives the folder a new path that does not have `big/one.md`, with the rule `/big/`, and then selects "Delete copies"
+- **THEN** `ubuntu-01` has `big/one.md` in `sync-versions`
 
 #### Scenario: Delete the copies
 - **WHEN** `private.md` synced to `ubuntu-01`, `.awignore` then gets `private.md`, and the person selects "Delete copies"

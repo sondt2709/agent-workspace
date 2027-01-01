@@ -37,6 +37,7 @@
 - [x] 5.7 awd, client and CLI: `PATCH` of a linked folder and `aw kb edit`, with the check of the start file. It also changes the path and `.awignore`, in place of their own routes. Generate `contracts/openapi.yaml`.
 - [x] 5.8 Desktop: the button and the dialog "Edit", in place of "Change path" and "Change ignored files".
 - [x] 5.9 Desktop: the info icon shows its explanation after a click.
+- [x] 5.10 Sync: "Delete copies" moves each copy to the old versions, and AW looks again for a copy that no computer confirmed.
 
 ## 6. Documents and checks
 
