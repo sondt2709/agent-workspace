@@ -87,7 +87,7 @@ export const sessionHostsReply = z
       z.looseObject({
         device: z.string(),
         may_run: z.boolean(),
-        use_orca: z.boolean().describe("Use Orca on this device (bindings.yaml)"),
+        use_orca: z.boolean().describe("Use Orca by default on this device (bindings.yaml)"),
         checkouts: z.array(
           z.looseObject({
             project: z.string(),

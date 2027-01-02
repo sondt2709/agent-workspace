@@ -1,5 +1,5 @@
 // The session hosts of each computer for the desktop forms New task and Start session (integrate-ui,
-// host-orca open issue 1, openspec agent-session-link): "Use Orca on this device" (`use_orca`) and the
+// host-orca open issue 1, openspec agent-session-link): "Use Orca by default" (`use_orca`) and the
 // `session_host` of each checkout come from the synced bindings. Only this device can detect Orca;
 // the state of another computer is not known (null). Its session runs in tmux, with one comment,
 // when Orca is missing there (docs/phase-1.md 9.9.6).

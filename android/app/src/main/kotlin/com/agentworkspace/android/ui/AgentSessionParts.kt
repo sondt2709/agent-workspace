@@ -73,6 +73,14 @@ fun AgentSessionFields(
     startChoice: Boolean,
 ) {
     val draft = resolved.draft
+    var hostProblem by remember(project) { mutableStateOf<String?>(null) }
+
+    // A selected Orca goes back to tmux when the device cannot use it.
+    fun setHost(next: AgentSessionDraft) {
+        val checked = AgentSessionForm.checkHost(snapshot, project, next)
+        hostProblem = checked.problem
+        onChange(checked.draft)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (startChoice) {
             Column(Modifier.selectableGroup()) {
@@ -88,10 +96,11 @@ fun AgentSessionFields(
         ChipGroup("Agent", resolved.offer.agents.map { it.name to it.label }, draft.agent) {
             onChange(draft.copy(agent = it))
         }
-        ChipGroup("Device", resolved.devices.map { it to it }, draft.device) { onChange(draft.copy(device = it)) }
+        ChipGroup("Device", resolved.devices.map { it to it }, draft.device) { setHost(draft.copy(device = it)) }
         if (resolved.offer.stale) Text("No recent update", style = MaterialTheme.typography.bodySmall, color = muted())
-        ChipGroup("Runs in", resolved.offer.hosts.map { it.name to it.label }, draft.host) {
-            onChange(draft.copy(host = it))
+        ChipGroup("Runs in", AgentSessionForm.RUNS_IN, draft.host) { setHost(draft.copy(host = it)) }
+        hostProblem?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
         WorksIn(draft, WorktreeRule.available(snapshot.health[draft.device], project), onChange)
         Text("Permissions", style = MaterialTheme.typography.labelLarge)

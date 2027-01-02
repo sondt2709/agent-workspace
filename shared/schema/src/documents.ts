@@ -321,7 +321,7 @@ export const bindingsV1 = z.looseObject({
   device: deviceSlug,
   /** True when this device may run agents. A mobile device never runs agents. */
   may_run: z.boolean(),
-  /** "Use Orca on this device": new sessions run in Orca (add-orca-session-host). */
+  /** "Use Orca by default": a session that names no host runs in Orca (add-orca-session-host). */
   use_orca: z.boolean().default(false),
   checkouts: z
     .array(

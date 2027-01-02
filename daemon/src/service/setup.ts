@@ -239,7 +239,7 @@ async function checkoutPath(path: string, project: string, root: string): Promis
   return clean;
 }
 
-/** Changes the bindings of this device: the checkouts, the test slots and "Use Orca". */
+/** Changes the bindings of this device: the checkouts, the test slots and "Use Orca by default". */
 export async function editBindings(service: WorkspaceService, fields: EditBindingsFields) {
   if (service.device.role === "mobile") {
     throw new ServiceError("refused", "A phone runs no agent: it has no checkouts or test slots");

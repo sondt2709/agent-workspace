@@ -173,7 +173,7 @@ export function registerSetupRoutes(api: ZodApi, daemon: Daemon): void {
       schema: {
         tags: ["workspaces"],
         operationId: "getBindings",
-        summary: "The bindings of this device: checkouts, test slots and Use Orca",
+        summary: "The bindings of this device: checkouts, test slots and Use Orca by default",
         params: setupWsParams,
         response: { 200: bindingsView, ...errorReplies },
       },

@@ -4,7 +4,7 @@ import { FAKE_CLAUDE } from "@aw/agent-claude/testing";
 import { AwClient } from "@aw/client";
 import type { EventRow, TaskView } from "@aw/core";
 import { OrcaHost } from "@aw/host-orca";
-import { fakeOrcaWrapper } from "@aw/host-orca/testing";
+import { fakeOrcaWrapper, NO_ORCA } from "@aw/host-orca/testing";
 import { findTmux, TmuxHost } from "@aw/host-tmux";
 import type { EventType } from "@aw/schema";
 import { execa } from "execa";
@@ -189,7 +189,7 @@ export async function startSessionDaemon(
       AW_TMUX: tmux ?? "",
       AW_TMUX_SOCKET: socket,
       // Always a known Orca CLI in tests: never the Orca app of the person.
-      AW_ORCA: orcaBinary ?? "/nonexistent/orca",
+      AW_ORCA: orcaBinary ?? NO_ORCA,
     },
     ...(options.permissionTimeoutMs === undefined
       ? {}

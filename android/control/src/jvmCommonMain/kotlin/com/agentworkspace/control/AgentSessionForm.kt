@@ -111,9 +111,19 @@ data class ResolvedSession(
     val devices: List<String>,
 )
 
+/** The form after a change of "Runs in" or "Device". [problem] is the cause when Orca went back to tmux. */
+data class HostCheck(
+    val draft: AgentSessionDraft,
+    val problem: String?,
+)
+
 object AgentSessionForm {
     private const val DEFAULT_AGENT = "claude"
     private const val DEFAULT_HOST = "tmux"
+    private const val ORCA = "orca"
+
+    /** The choices of "Runs in": both hosts for each device (openspec orca-always-in-runs-in). */
+    val RUNS_IN = listOf(DEFAULT_HOST to DEFAULT_HOST, ORCA to "Orca")
 
     /** The devices of a project that can run an agent: no mobile device. */
     fun computers(
@@ -200,6 +210,20 @@ object AgentSessionForm {
             agent,
             devices,
         )
+    }
+
+    /**
+     * The check of a selected Orca (openspec orca-always-in-runs-in): when the health of the device
+     * of [draft] has no Orca, [HostCheck.draft] has tmux. The phone knows only the last health.
+     */
+    fun checkHost(
+        snapshot: WorkspaceSnapshot,
+        project: String?,
+        draft: AgentSessionDraft,
+    ): HostCheck {
+        val offer = offer(snapshot, draft.device, computers(snapshot, project), defaultAgent(snapshot, project))
+        if (draft.host != ORCA || offer.hosts.any { it.name == ORCA }) return HostCheck(draft, null)
+        return HostCheck(draft.copy(host = DEFAULT_HOST), "Orca is not available on ${draft.device}.")
     }
 
     /** The devices of `project.yaml`. */

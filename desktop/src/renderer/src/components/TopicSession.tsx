@@ -8,8 +8,9 @@ import {
   type TopicSession,
 } from "@aw/client/inbox-plan";
 import { Alert } from "@mui/material";
-import type { SessionHostName } from "../agent-session-model.ts";
-import { DEFAULT_CHOICES, formFromChoices, resolveForm } from "../agent-session-model.ts";
+import type { Dispatch, SetStateAction } from "react";
+import { DEFAULT_CHOICES, formFromChoices, resolveForm, RUNS_IN } from "../agent-session-model.ts";
+import type { OrcaCheck } from "../orca-check.ts";
 import { useDevices, useSessionHosts } from "../queries.ts";
 import { FolderField } from "./ProjectCreate.tsx";
 import {
@@ -38,7 +39,9 @@ export function TopicSessionFields(props: {
   /** The collecting device of the source: the device of a topic that names none. */
   collector: string | null;
   session: TopicSession;
-  onChange: (session: TopicSession) => void;
+  onChange: Dispatch<SetStateAction<TopicSession>>;
+  /** The check of a selected Orca: the dialog waits for it. */
+  orca: OrcaCheck;
   /** The messages that wait on the device of the saved topic, or null for a new topic. */
   waiting: { device: string | null; count: number } | null;
 }) {
@@ -63,18 +66,15 @@ export function TopicSessionFields(props: {
   const view = { ...resolved, form: { ...resolved.form, device } };
   const mode = session.permission_mode ?? DEFAULT_TOPIC_PERMISSIONS;
   const host = session.host ?? "tmux";
-  // The saved host, also when the device does not report it now.
-  const offered = view.offer.hosts;
-  const hostList = offered.some((h) => h.name === host)
-    ? offered
-    : [...offered, { name: host, label: host }];
   const set = (patch: Partial<TopicSession>) => props.onChange({ ...session, ...patch });
   const without = (key: "device" | "agent_options", patch: Partial<TopicSession> = {}) => {
     const next = { ...session, ...patch };
     delete next[key];
     props.onChange(next);
   };
-  const { waiting } = props;
+  const { waiting, orca } = props;
+  const checkOrca = (target: string) =>
+    void orca.check(target, devices, () => props.onChange((old) => ({ ...old, host: "tmux" })));
   const moved = waiting !== null && waiting.count > 0 && waiting.device !== device;
   return (
     <FormSection title="Agent session">
@@ -84,7 +84,12 @@ export function TopicSessionFields(props: {
         // The options belong to one agent.
         onAgent={(agent) => without("agent_options", { agent })}
         // A topic with no device follows the collecting device.
-        onDevice={(value) => (value === collector ? without("device") : set({ device: value }))}
+        onDevice={(value) => {
+          if (value === collector) without("device");
+          else set({ device: value });
+          if (host === "orca") checkOrca(value);
+          else orca.clear();
+        }}
       />
       {moved && (
         <Alert severity="warning">
@@ -95,9 +100,15 @@ export function TopicSessionFields(props: {
       <RadioField
         label="Runs in"
         value={host}
-        options={hostList.map((h) => ({ value: h.name as SessionHostName, label: h.label }))}
-        onChange={(value) => set({ host: value })}
-      />
+        options={RUNS_IN}
+        onChange={(value) => {
+          set({ host: value });
+          if (value === "orca") checkOrca(device);
+          else orca.clear();
+        }}
+      >
+        {orca.problem && <Alert severity="warning">{orca.problem}</Alert>}
+      </RadioField>
       <FolderField
         label="Folder"
         info="The folder on the selected device where the agent works. With no folder, AW keeps one for this topic."

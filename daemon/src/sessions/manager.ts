@@ -186,6 +186,8 @@ export const DIALOG_NOTICE_MS = DELIVERY_RETRY_MS * DELIVERY_ATTEMPTS;
 export const MAX_AGENT_FILE_BYTES = 50 * 1024 * 1024;
 /** The wait before AW asks Orca again whether it is available (add-orca-session-host). */
 export const ORCA_DETECT_MS = 60_000;
+/** The age limit of the Orca state for the check of the forms (openspec orca-always-in-runs-in). */
+export const ORCA_CHECK_MS = 5_000;
 /**
  * A session host that does not answer this long, or an agent in a host that does not read the
  * screen with no SessionStart this long, gets one comment on the task (principle 2).
@@ -383,7 +385,7 @@ export class SessionManager {
   readonly #attempts = new Map<string, Attempt>();
   /** The waits of the texts whose images did not sync yet (openspec image-attachments). */
   readonly #images: ImageWaits;
-  /** The cause of the last "Orca is off or missing" comment of each task. */
+  /** The cause of the last "Orca is not available" comment of each task. */
   readonly #hostNotices = new Map<string, string>();
   /**
    * The sessions whose host does not answer (Orca): the time of the first failed check, the last
@@ -392,7 +394,7 @@ export class SessionManager {
   readonly #hostDown = new Map<string, { since: number; error: string; noticed: boolean }>();
   /** The sessions that did not stop for a new session of their task, with the "waits" comment. */
   readonly #stopWaitNoticed = new Set<string>();
-  /** The last detect of Orca, at most once per ORCA_DETECT_MS. */
+  /** The last detect of Orca: each reader gives the age that it accepts. */
   #orcaInfo: { at: number; info: HostInfo } | null = null;
   /**
    * Tasks whose session did not start: the error and the person start at the failure. AW tries
@@ -784,16 +786,17 @@ export class SessionManager {
   }
 
   /**
-   * Can a new session of this device run in Orca (the desktop host choice, integrate-ui)? The
-   * checks of #chooseHost except `use_orca`: the Orca host is found, and AW covers the agent.
+   * Can a new session of this device run in Orca? The checks of #chooseHost: the Orca host is
+   * found, and AW covers the agent. The state is at most `maxAgeMs` old: a person who selects Orca
+   * in a form gets the state of now (openspec orca-always-in-runs-in).
    */
-  async orcaState(): Promise<{
+  async orcaState(maxAgeMs = ORCA_CHECK_MS): Promise<{
     available: boolean;
     version: string | null;
     reason: string | null;
   }> {
     const agent = this.#tools.agent;
-    const info = await this.#orca();
+    const info = await this.#orca(maxAgeMs);
     if (!info) {
       return { available: false, version: null, reason: "the Orca host is not set up" };
     }
@@ -810,11 +813,11 @@ export class SessionManager {
     return { available: true, version: info.version, reason: null };
   }
 
-  async #orca(): Promise<HostInfo | null> {
+  async #orca(maxAgeMs = ORCA_DETECT_MS): Promise<HostInfo | null> {
     const host = this.#tools.hosts?.get("orca");
     if (!host) return null;
     const now = this.#clock.now();
-    if (this.#orcaInfo && now - this.#orcaInfo.at < ORCA_DETECT_MS) return this.#orcaInfo.info;
+    if (this.#orcaInfo && now - this.#orcaInfo.at < maxAgeMs) return this.#orcaInfo.info;
     const info = await host.detect().catch((error: unknown): HostInfo => ({
       name: "orca",
       available: false,
@@ -844,9 +847,10 @@ export class SessionManager {
 
   /**
    * The host of a new session (design decision 8): the `session_host` of the task (#askedHost),
-   * the checkout binding, then "Use Orca on this device". Orca that is off or missing, or a Claude
-   * Code version that the contract tests do not cover, gives tmux and one comment with the cause:
-   * AW does not read the Orca screen, so it cannot answer the trust screen of such a version.
+   * the checkout binding, then "Use Orca by default" (only a default: an explicit Orca does not
+   * need it, openspec orca-always-in-runs-in). Orca that is not available, or a Claude Code version
+   * that the contract tests do not cover, gives tmux and one comment with the cause: AW does not
+   * read the Orca screen, so it cannot answer the trust screen of such a version.
    */
   async #chooseHost(task: TaskView, binding: Binding): Promise<string> {
     const wanted =
@@ -856,9 +860,7 @@ export class SessionManager {
     if (wanted !== "orca") return this.#tools.host.name;
     let cause: string | null = null;
     const agent = this.#tools.agent;
-    if (!binding.useOrca) {
-      cause = `Orca is off on ${this.#me}. Turn it on with 'aw binding orca on' on ${this.#me}, or with "Use Orca on this device" in the project Settings`;
-    } else if (!agent.covered) {
+    if (!agent.covered) {
       cause = `Orca needs a Claude Code version that AW covers, and ${this.#me} has ${agent.version ?? "an unknown version"}: AW cannot answer its trust screen in Orca`;
     } else {
       const info = await this.#orca();
@@ -1257,7 +1259,7 @@ export class SessionManager {
     return max;
   }
 
-  /** The bindings of this device for a project: the checkout, its host and "Use Orca". */
+  /** The bindings of this device for a project: the checkout, its host and "Use Orca by default". */
   async #binding(project: string | null): Promise<Binding> {
     const none: Binding = { checkout: null, sessionHost: undefined, useOrca: false };
     if (project === null) return none;
@@ -3815,8 +3817,8 @@ export class SessionManager {
 
   /**
    * The agents and hosts of device health (openspec agent-plugin-description): each registered
-   * agent plugin whose detect() found the agent; tmux when it is found; Orca when "Use Orca on
-   * this device" is on and Orca is available.
+   * agent plugin whose detect() found the agent; tmux when it is found; Orca when a
+   * new session can run in it (orcaState). "Use Orca by default" does not change the list.
    */
   async #plugins(): Promise<{ agents: AgentDescription[]; hosts: HostDescription[] }> {
     const plugins =
@@ -3835,22 +3837,10 @@ export class SessionManager {
     }
     if (this.#tmuxInfo.available) hosts.push(this.#tools.host.describe());
     const orca = this.#tools.hosts?.get("orca");
-    if (orca && (await this.#useOrca()) && (await this.#orca())?.available) {
+    if (orca && (await this.orcaState(ORCA_DETECT_MS)).available) {
       hosts.push(orca.describe());
     }
     return { agents, hosts };
-  }
-
-  /** "Use Orca on this device" of the bindings of this device. */
-  async #useOrca(): Promise<boolean> {
-    try {
-      const doc = await this.service.files.readDocument<"bindings">(
-        `tasks/devices/${this.#me}/bindings.yaml`,
-      );
-      return doc.value.use_orca;
-    } catch {
-      return false;
-    }
   }
 
   /** `health.yaml` of this device, at most once per 60 s (docs/architecture.md 4.6.12). */

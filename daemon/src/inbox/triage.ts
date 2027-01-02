@@ -96,8 +96,6 @@ export interface TriageOptions {
   launch: TopicLaunch;
   /** The slug of this device, for the texts. */
   device: string;
-  /** "Use Orca on this device" of the workspace. */
-  useOrca: () => Promise<boolean>;
   /** The registered workspace folders of this device: the session never works there. */
   workspaceFolders: () => string[];
 }
@@ -246,7 +244,7 @@ export class TriageSession {
   }
 
   /**
-   * The host of a new pane. Orca that is off or missing, or an agent version that AW does not
+   * The host of a new pane. Orca that is not available, or an agent version that AW does not
    * cover, gives tmux and a notice with the cause (spec inbox-triage "Session of a topic").
    */
   async #chooseHost(tools: SessionTools, covered: boolean): Promise<SessionHost> {
@@ -255,8 +253,7 @@ export class TriageSession {
     const { device } = this.#o;
     const orca = tools.hosts?.get("orca");
     let cause: string | null = null;
-    if (!(await this.#o.useOrca())) cause = `Orca is off on ${device}`;
-    else if (!covered) cause = `AW does not cover the agent version of ${device} in Orca`;
+    if (!covered) cause = `AW does not cover the agent version of ${device} in Orca`;
     else if (!(await orca?.detect().catch(() => null))?.available) {
       cause = `Orca is not available on ${device}`;
     }

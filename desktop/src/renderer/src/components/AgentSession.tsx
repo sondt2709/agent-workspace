@@ -28,6 +28,7 @@ import {
   formFromChoices,
   linkRows,
   resolveForm,
+  RUNS_IN,
   sessionAgent,
   sessionCard,
   sessionProblem,
@@ -40,6 +41,7 @@ import { errorText } from "../bridge.ts";
 import { sessionFolder } from "../create-model.ts";
 import { clockTime } from "../devices-model.ts";
 import { details, pauseLabel, taskLabel } from "../model.ts";
+import { useOrcaCheck } from "../orca-check.ts";
 import {
   useProjects,
   useResumeSession,
@@ -84,6 +86,7 @@ export function useAgentSession(ws: string, project: string | null) {
   const projects = useProjects(ws);
   const hosts = useSessionHosts(ws);
   const choices = useSessionChoices(ws, project);
+  const orca = useOrcaCheck(ws, project);
   const current = projects.data?.find((p) => p.slug === project);
   const [changes, setChanges] = useState<{
     project: string | null;
@@ -99,6 +102,7 @@ export function useAgentSession(ws: string, project: string | null) {
       devices: current?.devices ?? [],
       defaultAgent: current?.default_agent ?? "claude",
       worktreeBlocked: blocked,
+      checkingOrca: orca.checking,
     },
   );
   const set = (patch: Partial<AgentSessionForm>) =>
@@ -106,15 +110,31 @@ export function useAgentSession(ws: string, project: string | null) {
       project,
       form: { ...(prev.project === project ? prev.form : {}), ...patch },
     }));
+  // A selected Orca goes back to tmux when the device cannot use it.
+  const checkOrca = (device: string) =>
+    void orca.check(device, current?.devices ?? [], () => set({ host: "tmux" }));
   return {
     ...resolved,
     set,
+    selectHost: (host: string) => {
+      set({ host });
+      if (host === "orca") checkOrca(resolved.form.device);
+      else orca.clear();
+    },
+    selectDevice: (device: string) => {
+      set({ device });
+      if (resolved.form.host === "orca") checkOrca(device);
+      else orca.clear();
+    },
+    /** Why Orca went back to tmux, or null. */
+    orcaProblem: orca.problem,
     /** The project, or undefined while it loads. */
     project: current,
     /** The last choices, or null while they load or with an older awd. */
     choices: choices.data ?? null,
-    /** The choices and the hosts load: the buttons wait. */
-    loading: (choices.isPending && choices.fetchStatus !== "idle") || hosts.isPending,
+    /** The choices and the hosts load, or the check of Orca runs: the buttons wait. */
+    loading:
+      (choices.isPending && choices.fetchStatus !== "idle") || hosts.isPending || orca.checking,
     hostKnown: hosts.isSuccess,
     blocked: blocked(resolved.form.device),
     problem: sessionProblem(resolved.form),
@@ -126,7 +146,7 @@ export type AgentSession = ReturnType<typeof useAgentSession>;
 
 /**
  * Agent, Device, Runs in, Work in, Permissions and the options of the agent plugin. Only complex
- * items have a text: the skip warning, the checkout warning, a checkout with no commit, a device
+ * items have a text: the cause of an Orca that is not available, the skip warning, the checkout warning, a checkout with no commit, a device
  * with no checkout, and a device with no recent health.
  */
 export function AgentSessionFields(props: {
@@ -137,7 +157,7 @@ export function AgentSessionFields(props: {
   disabled?: boolean;
 }) {
   const { session, disabled } = props;
-  const { form, offer } = session;
+  const { form } = session;
   const set = session.set;
   const hosts = useSessionHosts(props.ws);
   const bindings = useBindings(props.ws);
@@ -163,15 +183,17 @@ export function AgentSessionFields(props: {
         devices={devices}
         disabled={disabled}
         onAgent={(value) => set({ agent: value })}
-        onDevice={(value) => set({ device: value })}
+        onDevice={session.selectDevice}
       />
       <RadioField
         label="Runs in"
         value={form.host}
-        options={offer.hosts.map((h) => ({ value: h.name, label: h.label }))}
+        options={RUNS_IN}
         disabled={disabled}
-        onChange={(host) => set({ host })}
-      />
+        onChange={session.selectHost}
+      >
+        {session.orcaProblem && <Alert severity="warning">{session.orcaProblem}</Alert>}
+      </RadioField>
       <RadioField
         label="Work in"
         value={form.workIn}

@@ -48,6 +48,7 @@ import { useNavigate, useParams } from "react-router";
 import type { InboxSource, InboxSourceStatus, SourceInput } from "../../../shared/channels.ts";
 import { call, errorText } from "../bridge.ts";
 import { useNow } from "../clock.ts";
+import { useOrcaCheck } from "../orca-check.ts";
 import {
   useCredentials,
   useDevices,
@@ -787,6 +788,7 @@ function TopicDialog(props: {
     mentions: start?.mentions ?? false,
   });
   const [s, setS] = useState<TopicSession>(start?.session ?? props.newSession);
+  const orca = useOrcaCheck(props.ws);
   const [every, setEvery] = useState(everyText(s.every_min));
   const [limit, setLimit] = useState(everyText(s.batch_limit_min ?? DEFAULT_BATCH_LIMIT_MIN));
   const valid =
@@ -913,6 +915,7 @@ function TopicDialog(props: {
             collector={props.collector}
             session={s}
             onChange={setS}
+            orca={orca}
             waiting={
               start && {
                 device: topicDevice({ collector: props.collector }, start),
@@ -932,7 +935,7 @@ function TopicDialog(props: {
         <Button onClick={props.onClose}>Cancel</Button>
         <Button
           variant="contained"
-          disabled={!valid}
+          disabled={!valid || orca.checking}
           onClick={() =>
             props.onSave({ name: name.trim(), projects, ...items, session: cleanSession(s) })
           }

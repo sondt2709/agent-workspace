@@ -10,6 +10,7 @@ import {
   PROJECT,
   renderApp,
   sessionHosts,
+  TMUX,
   type Handlers,
 } from "../testing.tsx";
 import { StartSessionDialog } from "./AgentSession.tsx";
@@ -189,12 +190,93 @@ describe("New task with the section Agent session (agent-session-link)", () => {
     expect(section().getByRole<HTMLInputElement>("radio", { name: "Orca" }).checked).toBe(true);
   });
 
-  it("shows only the hosts of the selected device in Runs in", async () => {
-    const { section } = newTask();
-    await waitFor(() => expect(section().getByRole("radio", { name: "Orca" })).toBeTruthy());
+  // openspec orca-always-in-runs-in, spec desktop-app "Check of a selected Orca".
+  const radio = (area: Area, name: string) => area.getByRole<HTMLInputElement>("radio", { name });
+  const ready = (area: () => Area, device: string) =>
+    waitFor(() => expect(combo(area(), "Device")).toBe(device));
+  const liveOrca = (available: boolean, reason: string | null) =>
+    sessionHosts({
+      "macbook-pro": {
+        use_orca: false,
+        hosts: [TMUX],
+        orca: { available, version: "1.4.257", reason },
+      },
+    });
+
+  it("shows tmux and Orca in Runs in for each device", async () => {
+    const { section } = newTask({ device: "ubuntu-01" });
+    await ready(section, "ubuntu-01");
+    expect(radio(section(), "tmux").checked).toBe(true);
+    expect(radio(section(), "Orca").disabled).toBe(false);
+  });
+
+  it("keeps a selected Orca that is available now, also when it is not the default host", async () => {
+    const { call, section } = newTask({}, { sessionHosts: () => liveOrca(true, null) });
+    await ready(section, "macbook-pro");
+    await userEvent.click(radio(section(), "Orca"));
+    await userEvent.type(screen.getByLabelText("First message"), "Add a CSV export");
+    expect(radio(section(), "Orca").checked).toBe(true);
+    expect(section().queryByText(/Orca is not available/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(created(call)?.body).toMatchObject({ session_host: "orca" }));
+  });
+
+  it("goes back to tmux with the cause when Orca stopped after the dialog opened", async () => {
+    let up = true;
+    const { section } = newTask(
+      {},
+      { sessionHosts: () => liveOrca(up, up ? null : "Orca is not running") },
+    );
+    await ready(section, "macbook-pro");
+    up = false;
+    await userEvent.click(radio(section(), "Orca"));
+    expect(
+      await section().findByText("Orca is not available on macbook-pro: Orca is not running"),
+    ).toBeTruthy();
+    expect(radio(section(), "tmux").checked).toBe(true);
+    // A new selection checks again.
+    up = true;
+    await userEvent.click(radio(section(), "Orca"));
+    await waitFor(() => expect(section().queryByText(/Orca is not available/)).toBeNull());
+    expect(radio(section(), "Orca").checked).toBe(true);
+  });
+
+  it("goes back to tmux when the newly selected device has no Orca", async () => {
+    const { section } = newTask({ session_host: "orca" });
+    await waitFor(() => expect(radio(section(), "Orca").checked).toBe(true));
     await pick(section(), "Device", "ubuntu-01");
-    expect(section().getByRole("radio", { name: "tmux" })).toBeTruthy();
-    expect(section().queryByRole("radio", { name: "Orca" })).toBeNull();
+    expect(await section().findByText("Orca is not available on ubuntu-01.")).toBeTruthy();
+    expect(radio(section(), "tmux").checked).toBe(true);
+    // Back on a device with Orca: the cause goes, and tmux stays selected.
+    await pick(section(), "Device", "macbook-pro");
+    expect(section().queryByText(/Orca is not available/)).toBeNull();
+    expect(radio(section(), "tmux").checked).toBe(true);
+  });
+
+  it("waits with Create task for the check, and a newer selection cancels it", async () => {
+    let calls = 0;
+    let finish: (reply: ReturnType<typeof sessionHosts>) => void = () => undefined;
+    const { section } = newTask(
+      {},
+      {
+        sessionHosts: () =>
+          ++calls === 1
+            ? liveOrca(true, null)
+            : new Promise<ReturnType<typeof sessionHosts>>((resolve) => (finish = resolve)),
+      },
+    );
+    await ready(section, "macbook-pro");
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Create task" });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(radio(section(), "Orca"));
+    expect(radio(section(), "Orca").checked).toBe(true);
+    expect(button.disabled).toBe(true);
+    await userEvent.click(radio(section(), "tmux"));
+    expect(button.disabled).toBe(false);
+    finish(liveOrca(false, "Orca is not running"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(radio(section(), "tmux").checked).toBe(true);
+    expect(section().queryByText(/Orca is not available/)).toBeNull();
   });
 
   it("sends the options of the agent plugin: Model and Agent teams", async () => {

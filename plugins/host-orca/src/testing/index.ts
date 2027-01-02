@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 /** The fake Orca CLI for `AW_ORCA` (src/testing/fake-orca.ts). */
 export const FAKE_ORCA = fileURLToPath(new URL("../../testing/bin/orca", import.meta.url));
 
+/**
+ * An Orca CLI that is too old for AW, for the `AW_ORCA` of a test with no Orca. A missing file is
+ * not sufficient: AW then finds the Orca app of the person.
+ */
+export const NO_ORCA = fileURLToPath(new URL("../../testing/bin/orca-too-old", import.meta.url));
+
 /** A captured reply of the Orca CLI (fixtures/<folder>/<name>, default orca-ide 1.4.257). */
 export function capturedReply(name: string, folder = "orca-1.4.257"): string {
   return readFileSync(

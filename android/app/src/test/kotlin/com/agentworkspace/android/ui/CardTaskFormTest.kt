@@ -103,6 +103,17 @@ class CardTaskFormTest {
         assertEquals(SessionOptions.SKIP, draft.sessionOptions?.permissionMode)
     }
 
+    // Openspec orca-always-in-runs-in: no device reports Orca, so the form goes back to tmux.
+    @Test
+    fun aSelectedOrcaThatIsNotAvailableGoesBackToTmuxWithTheCause() {
+        var created: NewTaskDraft? = null
+        openForm { created = it }
+        compose.onNodeWithText("Orca").performScrollTo().performClick()
+        compose.onNodeWithText("Orca is not available on ubuntu-01.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Create task").performScrollTo().performClick()
+        assertEquals("tmux", requireNotNull(created).sessionHost)
+    }
+
     @Test
     fun doNotStartASessionGivesNoAssignee() {
         var created: NewTaskDraft? = null
