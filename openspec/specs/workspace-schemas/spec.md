@@ -131,7 +131,7 @@ The schemas SHALL have: `vapid_public_key` (an uncompressed P-256 point, base64u
 - **THEN** it passes `push.v1`, and a subscription with no `endpoint` fails
 
 ### Requirement: Session host fields
-`bindings.v1` SHALL have `use_orca` ("Use Orca on this device", default `false`) and an optional `session_host` (`tmux` or `orca`) on each checkout. The data of `task.created` and `task.assigned` SHALL have an optional `session_host` (`tmux` or `orca`) with no default, so an event without it parses as before.
+`bindings.v1` SHALL have `use_orca` ("Use Orca by default": the host of a session that names no host, default `false`) and an optional `session_host` (`tmux` or `orca`) on each checkout. The data of `task.created` and `task.assigned` SHALL have an optional `session_host` (`tmux` or `orca`) with no default, so an event without it parses as before.
 
 #### Scenario: Old bindings
 - **WHEN** the schema `bindings.v1` parses a bindings file with no `use_orca`

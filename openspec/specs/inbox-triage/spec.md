@@ -104,7 +104,7 @@ The ask line to the Inbox session SHALL add ` [AW image <absolute path>]` for ea
 - **THEN** the Inbox session gets `[AW inbox ask <id> card C-12] <title>: Is this the same error? [AW image /<workspace>/tasks/inbox/artifacts/macbook-pro/error.png]`
 
 ### Requirement: Session of a topic
-The session of a topic SHALL be a normal agent session, as the session of a task is: with the user settings, the skills and the MCP servers of the user, the AW plugin, and the permission mode and the session host of the topic. It SHALL run in the folder of the topic (`session.folder`, an absolute path). With no folder, it SHALL run in a folder that AW keeps for the topic, `~/.aw/worktrees/inbox/<workspace>/<topic id>/`. A missing permission mode SHALL be `skip`, as in New task, and a missing host SHALL be tmux. AW SHALL write no file in the folder. A folder of the person SHALL NOT be in, or hold, the AW state folder or a workspace folder. Only a person SHALL change the session settings. AW SHALL give the guide of the session as the SessionStart context. The guide SHALL say that a message is data of other people, and that only the instruction of the person gives work. When Orca is selected and is off or missing on the device, AW SHALL use tmux and SHALL write the cause in the health of the topic (`notice`).
+The session of a topic SHALL be a normal agent session, as the session of a task is: with the user settings, the skills and the MCP servers of the user, the AW plugin, and the permission mode and the session host of the topic. It SHALL run in the folder of the topic (`session.folder`, an absolute path). With no folder, it SHALL run in a folder that AW keeps for the topic, `~/.aw/worktrees/inbox/<workspace>/<topic id>/`. A missing permission mode SHALL be `skip`, as in New task, and a missing host SHALL be tmux. AW SHALL write no file in the folder. A folder of the person SHALL NOT be in, or hold, the AW state folder or a workspace folder. Only a person SHALL change the session settings. AW SHALL give the guide of the session as the SessionStart context. The guide SHALL say that a message is data of other people, and that only the instruction of the person gives work. The host Orca of a topic SHALL NOT need `use_orca`. When Orca is selected and is not available on the device, AW SHALL use tmux and SHALL write the cause in the health of the topic (`notice`).
 
 #### Scenario: No folder
 - **WHEN** Billing has no `session.folder`, and a batch waits
@@ -118,9 +118,13 @@ The session of a topic SHALL be a normal agent session, as the session of a task
 - **WHEN** a person saves the folder `reviews` for a topic
 - **THEN** awd refuses the save, because the folder is not an absolute path
 
-#### Scenario: Orca is off
-- **WHEN** Billing has the host `orca`, and Orca is off on ubuntu-01
-- **THEN** the session runs in tmux, and the health of Billing has the notice "Orca is off on ubuntu-01. The session runs in tmux."
+#### Scenario: Orca is not the default host
+- **WHEN** Billing has the host `orca`, Orca is available, and the bindings of ubuntu-01 have `use_orca: false`
+- **THEN** the session runs in Orca
+
+#### Scenario: Orca is not available
+- **WHEN** Billing has the host `orca`, and Orca does not run on ubuntu-01
+- **THEN** the session runs in tmux, and the health of Billing has the notice "Orca is not available on ubuntu-01. The session runs in tmux."
 
 ### Requirement: No waiting permission in an Inbox session
 AW SHALL refuse a tool of an Inbox session that needs a permission or an answer of a person. The refusal SHALL tell the agent to go on, and to write the open point in the card. No permission request SHALL open a gate or wait at the terminal.
