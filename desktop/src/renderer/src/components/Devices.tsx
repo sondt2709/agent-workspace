@@ -189,7 +189,7 @@ function DeviceCard(props: {
               {props.hosts && (
                 <>
                   <PropertyRow label="Session hosts">{props.hosts.hosts.join(" · ")}</PropertyRow>
-                  <PropertyRow label="Use Orca">{props.hosts.useOrca}</PropertyRow>
+                  <PropertyRow label="Use Orca by default">{props.hosts.useOrca}</PropertyRow>
                   {props.hosts.checkouts.length > 0 && (
                     <PropertyRow label="Projects">
                       <Stack spacing={0.5}>

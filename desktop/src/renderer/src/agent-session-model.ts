@@ -48,6 +48,12 @@ function entryOf(hosts: SessionHostsReply | undefined, device: string): HostsEnt
 export type SessionHostName = "tmux" | "orca";
 const HOST_NAMES: ReadonlySet<string> = new Set(["tmux", "orca"]);
 
+/** The choices of "Runs in": both hosts for each device (openspec orca-always-in-runs-in). */
+export const RUNS_IN: readonly { value: SessionHostName; label: string }[] = [
+  { value: "tmux", label: "tmux" },
+  { value: "orca", label: "Orca" },
+];
+
 /** What a device offers: its agents and hosts, and `stale` when they come from another device. */
 export interface DeviceOffer {
   agents: AgentDescription[];
@@ -89,6 +95,24 @@ export function deviceOffer(
     hosts: list.length > 0 ? list : [{ name: "tmux", label: "tmux", link: [] }],
     stale: source !== own,
   };
+}
+
+/**
+ * Why a new session of `device` cannot run in Orca, or null. This device gives its Orca state of now
+ * with the reason. Another device gives only the hosts of its last health.
+ */
+export function orcaProblem(
+  hosts: SessionHostsReply | undefined,
+  device: string,
+  projectDevices: readonly string[],
+): string | null {
+  const live = device === hosts?.device ? entryOf(hosts, device)?.orca : null;
+  if (live) {
+    if (live.available) return null;
+    return `Orca is not available on ${device}${live.reason ? `: ${live.reason}` : "."}`;
+  }
+  const reported = deviceOffer(hosts, device, projectDevices, "").hosts;
+  return reported.some((h) => h.name === "orca") ? null : `Orca is not available on ${device}.`;
 }
 
 /** The values of the section. `mode: "project"` sends no permission mode (the project default). */
@@ -156,7 +180,7 @@ export interface ResolvedSession {
 
 /**
  * Replaces each value that the project or the device does not have: a device that is not in the
- * project (the first device), an agent or a host that the device does not report (the first one),
+ * project (the first device), an agent or a host that the device cannot use (the first one),
  * an option of another agent. A blocked "Separate worktree" becomes "Project checkout".
  */
 export function resolveForm(
@@ -166,12 +190,18 @@ export function resolveForm(
     devices: readonly string[];
     defaultAgent: string;
     worktreeBlocked: (device: string) => boolean;
+    /** The check of a selected Orca runs or passed: Orca stays selected. */
+    keepOrca?: boolean;
   },
 ): ResolvedSession {
   const device = input.devices.includes(form.device) ? form.device : (input.devices[0] ?? "");
   const offer = deviceOffer(input.hosts, device, input.devices, input.defaultAgent);
   const agent = offer.agents.find((a) => a.name === form.agent) ?? offer.agents[0]!;
-  const host = offer.hosts.some((h) => h.name === form.host) ? form.host : offer.hosts[0]!.name;
+  const usable =
+    form.host === "orca"
+      ? input.keepOrca === true || orcaProblem(input.hosts, device, input.devices) === null
+      : offer.hosts.some((h) => h.name === form.host);
+  const host = usable ? form.host : offer.hosts[0]!.name;
   const agentOptions =
     agent.options.length === 0
       ? { ...form.agentOptions }

@@ -50,7 +50,8 @@ export function registerDesktopRoutes(api: ZodApi, daemon: Daemon): void {
       schema: {
         tags: ["workspaces"],
         operationId: "listSessionHosts",
-        summary: "The session hosts of each computer: Use Orca, the checkout hosts, Orca here",
+        summary:
+          "The session hosts of each computer: Use Orca by default, the checkout hosts, Orca here",
         params: presenceParams,
         response: { 200: sessionHostsReply, ...errorReplies },
       },

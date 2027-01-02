@@ -171,7 +171,7 @@ export function testSlotsText(resources: Record<string, number> | undefined): st
 export interface HostSummary {
   /** The host lines: "tmux · default", then the Orca state. */
   hosts: string[];
-  /** "On" or "Off" for "Use Orca on this device". */
+  /** "On" or "Off" for "Use Orca by default". */
   useOrca: string;
   /** Each checkout of the bindings with the host of its new sessions. */
   checkouts: { project: string; host: string }[];
@@ -179,8 +179,8 @@ export interface HostSummary {
 
 /**
  * The session hosts of a computer from the session-hosts route. AW detects Orca only on this
- * device (`orca` is null for another device). A checkout with no host uses Orca when "Use Orca" is
- * on and Orca is not known to be missing, else tmux.
+ * device (`orca` is null for another device). A checkout with no host uses Orca when "Use Orca by
+ * default" is on and Orca is not known to be missing, else tmux.
  */
 export function hostSummary(entry: SessionHostsEntry | undefined): HostSummary | null {
   if (!entry || !entry.may_run) return null;

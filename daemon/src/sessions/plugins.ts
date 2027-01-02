@@ -151,8 +151,8 @@ export async function sessionAdapter(
 }
 
 /**
- * The Orca host: optional, off by default, on per device ("Use Orca on this device" in the
- * bindings). It looks for Orca only when a session asks for it.
+ * The Orca host: optional. A person selects it for a session, or as the default host of the device
+ * ("Use Orca by default" in the bindings). It looks for Orca for the health, the forms and a start.
  */
 export function makeOrcaHost(settings: Settings, log?: Logger): OrcaHost {
   return new OrcaHost({

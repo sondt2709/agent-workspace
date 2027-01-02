@@ -76,7 +76,7 @@ export const editProjectBody = z
 
 export const editBindingsBody = z
   .object({
-    use_orca: z.boolean().optional().describe("Use Orca on this device"),
+    use_orca: z.boolean().optional().describe("Use Orca by default on this device"),
     resources: z
       .record(entryName, z.int().min(1).max(1000))
       .optional()

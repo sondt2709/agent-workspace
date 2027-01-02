@@ -155,7 +155,7 @@ components:
       type: object
       properties:
         use_orca:
-          description: Use Orca on this device
+          description: Use Orca by default on this device
           type: boolean
         resources:
           description: The full map of the test slot resources and their capacity
@@ -1988,7 +1988,7 @@ components:
                 type: boolean
               use_orca:
                 type: boolean
-                description: Use Orca on this device (bindings.yaml)
+                description: Use Orca by default on this device (bindings.yaml)
               checkouts:
                 type: array
                 items:
@@ -11396,8 +11396,8 @@ paths:
   /v1/workspaces/{ws}/session-hosts:
     get:
       operationId: listSessionHosts
-      summary: "The session hosts of each computer: Use Orca, the checkout hosts, Orca
-        here"
+      summary: "The session hosts of each computer: Use Orca by default, the checkout
+        hosts, Orca here"
       tags:
         - workspaces
       parameters:
@@ -12197,7 +12197,8 @@ paths:
   /v1/workspaces/{ws}/bindings:
     get:
       operationId: getBindings
-      summary: "The bindings of this device: checkouts, test slots and Use Orca"
+      summary: "The bindings of this device: checkouts, test slots and Use Orca by
+        default"
       tags:
         - workspaces
       parameters:

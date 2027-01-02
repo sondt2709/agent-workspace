@@ -345,6 +345,17 @@ describe("Sources page", () => {
   };
   const save = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Save" });
 
+  it("goes back to tmux with the cause when the computer of a topic has no Orca", async () => {
+    stored();
+    const dialog = await settings("API platform");
+    await choose(dialog, "Device", "ubuntu-01");
+    const radio = (name: string) => within(dialog).getByRole<HTMLInputElement>("radio", { name });
+    await userEvent.click(radio("Orca"));
+    expect(await within(dialog).findByText("Orca is not available on ubuntu-01.")).toBeTruthy();
+    expect(radio("tmux").checked).toBe(true);
+    expect(save(dialog).hasAttribute("disabled")).toBe(false);
+  });
+
   it("saves a topic with the session choices of a task, and shows its computer in the block", async () => {
     const bodies = stored();
     const dialog = await settings("API platform");
@@ -472,7 +483,7 @@ describe("Sources page", () => {
     expect(within(dialog).getByRole("combobox", { name: "Device" }).textContent).toBe(
       "mac-mini-lab",
     );
-    const orca = within(dialog).getByRole("radio", { name: "orca" });
+    const orca = within(dialog).getByRole("radio", { name: "Orca" });
     expect((orca as HTMLInputElement).checked).toBe(true);
     await userEvent.click(save(dialog));
     await waitFor(() => expect(bodies).toHaveLength(1));

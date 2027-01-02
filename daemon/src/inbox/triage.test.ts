@@ -37,7 +37,6 @@ interface Extra {
   linked?: string[];
   /** The session choices of the topic (openspec inbox-topic-agent). */
   session?: Partial<TopicSession>;
-  useOrca?: boolean;
   orca?: boolean;
 }
 
@@ -88,7 +87,6 @@ async function startSession(projects: string[], checkouts: string[], extra: Extr
     model: null,
     launch: topicLaunch({ ...SESSION, ...extra.session }),
     device: "ubuntu-01",
-    useOrca: () => Promise.resolve(extra.useOrca ?? false),
     workspaceFolders: () => [join(home!, "AW", "Personal")],
   });
   await triage.open("new", "[AW triage batch b1] 2 new messages.");
@@ -198,7 +196,7 @@ describe("Topic session launch", () => {
     );
   });
 
-  it("uses Orca when it is on, else tmux with the cause", async () => {
+  it("uses Orca when it is available, else tmux with the cause", async () => {
     const run = async (extra: Extra) => {
       const { triage, opened } = await startSession([], [], {
         session: { host: "orca" },
@@ -207,12 +205,8 @@ describe("Topic session launch", () => {
       await rm(home!, { recursive: true, force: true });
       return [opened[0]!.host, triage.notice];
     };
-    expect(await run({ useOrca: true })).toEqual(["orca", null]);
-    expect(await run({ useOrca: false })).toEqual([
-      "tmux",
-      "Orca is off on ubuntu-01. The session runs in tmux.",
-    ]);
-    expect(await run({ useOrca: true, orca: false })).toEqual([
+    expect(await run({ orca: true })).toEqual(["orca", null]);
+    expect(await run({ orca: false })).toEqual([
       "tmux",
       "Orca is not available on ubuntu-01. The session runs in tmux.",
     ]);

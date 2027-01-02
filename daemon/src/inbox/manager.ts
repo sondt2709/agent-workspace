@@ -104,7 +104,6 @@ export class InboxManager {
           model: this.#o.settings.sessions.claudeModel,
           launch: topicLaunch(session.topic.session),
           device: service.device.slug,
-          useOrca: async () => (await readBindings(service).catch(() => null))?.use_orca ?? false,
           workspaceFolders: () => [service.root, ...(this.#o.workspaceFolders?.() ?? [])],
         }),
       ...(this.#o.push ? { pushHigh: (card) => this.#o.push!(service, card) } : {}),

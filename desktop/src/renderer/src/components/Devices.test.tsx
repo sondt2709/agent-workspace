@@ -221,7 +221,9 @@ describe("DevicesPage cards (openspec screens-align)", () => {
     expect(within(other).getByText("web-app · tmux")).toBeTruthy();
     expect(within(other).queryByText(/slot/)).toBeNull();
     expect(within(other).queryByRole("group", { name: "Workspace folder" })).toBeNull();
-    expect(within(other).getByRole("group", { name: "Use Orca" }).textContent).toBe("Use OrcaOff");
+    expect(within(other).getByRole("group", { name: "Use Orca by default" }).textContent).toBe(
+      "Use Orca by defaultOff",
+    );
   });
 });
 

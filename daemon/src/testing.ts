@@ -2,6 +2,7 @@
 // another device. Not exported from the package index.
 import { AwClient } from "@aw/client";
 import { openWorkspace, systemClock, type Clock, type WorkspaceFiles } from "@aw/core";
+import { NO_ORCA } from "@aw/host-orca/testing";
 import type { DeviceRole } from "@aw/schema";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -112,6 +113,7 @@ export async function startTestDaemon(options: TestDaemonOptions = {}): Promise<
     AW_MCP_PORT: "0",
     // A full disk of the test computer must not stop the sessions of the tests (add-continuity).
     AW_DISK_FULL_PERCENT: "100",
+    AW_ORCA: NO_ORCA,
     ...options.env,
     AW_HOME: home,
     HOME: userHome,

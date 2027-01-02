@@ -420,26 +420,57 @@ describe.skipIf(!TEST_TMUX || (REAL && !ORCA))("sessions in Orca with the fake a
 
   it("gives the desktop the Orca state of this device and its use_orca (integrate-ui)", async () => {
     awd = await startSessionDaemon({ orca: ORCA });
-    const reply = await new DesktopClient(awd.client).sessionHosts("-");
-    const me = reply.devices.find((e) => e.device === reply.device);
-    expect(me).toMatchObject({
+    const desktop = new DesktopClient(awd.client);
+    const me = async () => {
+      const reply = await desktop.sessionHosts("-");
+      return reply.devices.find((e) => e.device === reply.device);
+    };
+    // awd merges the bindings of the test some time after the write.
+    await waitFor(async () => (await me())?.use_orca === true, 20_000);
+    expect(await me()).toMatchObject({
       use_orca: true,
       orca: { available: true, reason: null, version: expect.any(String) as unknown },
     });
   }, 60_000);
 
-  it("runs in tmux with one comment when Orca is off, and when a task asks for tmux", async () => {
+  it("gives a new Orca state to the forms after some seconds (orca-always-in-runs-in)", async () => {
     awd = await startSessionDaemon({ orca: ORCA, useOrca: false });
-    const asked = await awd.createTask("reply in tmux", "orca");
+    const desktop = new DesktopClient(awd.client);
+    const state = async () => {
+      const reply = await desktop.sessionHosts("-");
+      return reply.devices.find((e) => e.device === reply.device)?.orca ?? null;
+    };
+    await waitFor(async () => (await state())?.available === true, 20_000);
+    await orcaDown(awd);
+    await waitFor(async () => (await state())?.available === false, 15_000);
+    expect((await state())!.reason).toBeTruthy();
+    await orcaUp(awd);
+    await waitFor(async () => (await state())?.available === true, 15_000);
+  }, 60_000);
+
+  it("runs a task that asks for Orca in Orca when Orca is not the default host (orca-always-in-runs-in)", async () => {
+    awd = await startSessionDaemon({ orca: ORCA, useOrca: false });
+    const asked = await awd.createTask("reply in Orca", "orca");
     const started = await awd.waitRow(asked.id, (r) => r.type === "session.started", 40_000);
-    expect(data(started)).toMatchObject({ host: "tmux" });
-    const comments = (await awd.rows(asked.id)).filter(
-      (r) => r.type === "comment.added" && text(r).startsWith("Orca is off on macbook-pro"),
-    );
-    expect(comments).toHaveLength(1);
-    expect(text(comments[0]!)).toContain("AW starts the session in tmux");
-    expect((await record(awd, asked.id)).host).toBe("tmux");
+    expect(data(started)).toMatchObject({ host: "orca" });
+    expect((await record(awd, asked.id)).host).toBe("orca");
+    expect((await awd.rows(asked.id)).filter((r) => r.type === "comment.added")).toEqual([]);
+    // With no host in the task and in the checkout, `use_orca: false` gives tmux.
+    const plain = await awd.createTask("reply in tmux");
+    const other = await awd.waitRow(plain.id, (r) => r.type === "session.started", 40_000);
+    expect(data(other)).toMatchObject({ host: "tmux" });
   }, 120_000);
+
+  it("reports Orca in the device health when Orca is not the default host (orca-always-in-runs-in)", async () => {
+    awd = await startSessionDaemon({ orca: ORCA, useOrca: false });
+    const desktop = new DesktopClient(awd.client);
+    const hosts = async () => {
+      const reply = await desktop.sessionHosts("-");
+      return reply.devices.find((e) => e.device === reply.device)?.hosts ?? null;
+    };
+    await waitFor(async () => (await hosts()) !== null, 20_000);
+    expect((await hosts())!.map((h) => h.name)).toEqual(["tmux", "orca"]);
+  }, 60_000);
 
   it("makes no Orca worktree for a checkout with no commit, and says what to do", async () => {
     awd = await startSessionDaemon({ orca: ORCA });

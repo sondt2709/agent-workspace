@@ -4,6 +4,7 @@
 import { FAKE_CLAUDE } from "@aw/agent-claude/testing";
 import { AwClient } from "@aw/client";
 import { openWorkspace, systemClock, type EventRow } from "@aw/core";
+import { NO_ORCA } from "@aw/host-orca/testing";
 import { TmuxHost } from "@aw/host-tmux";
 import { execa } from "execa";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -28,6 +29,7 @@ const env = () => ({
   HOME: home,
   AW_LOG_LEVEL: "info",
   AW_CLAUDE: FAKE_CLAUDE,
+  AW_ORCA: NO_ORCA,
   AW_TMUX: TEST_TMUX ?? "",
   AW_TMUX_SOCKET: socket,
   // A full disk of the test computer must not stop the session (add-continuity).

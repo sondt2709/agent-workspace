@@ -73,7 +73,7 @@ export function formatRemoved(r: RemoveProjectReply): string {
 export function formatBindings(b: BindingsView): string {
   const lines = [
     `Device: ${b.device}${b.may_run ? "" : " (runs no agent)"}`,
-    `Use Orca: ${b.use_orca ? "on" : "off"}`,
+    `Use Orca by default: ${b.use_orca ? "on" : "off"}`,
   ];
   if (b.checkouts.length === 0)
     lines.push("Checkouts: none. Add one with: aw binding set <project> <path>");
@@ -339,7 +339,7 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
   // ---- binding ----
   const binding = program
     .command("binding")
-    .description("The bindings of this device: checkouts, test slots and Use Orca");
+    .description("The bindings of this device: checkouts, test slots and Use Orca by default");
   binding
     .command("show")
     .description("Show the bindings of this device")
@@ -401,7 +401,7 @@ export function addSetupCommands(program: Command, ctx: SetupCommandContext): vo
     });
   binding
     .command("orca")
-    .description("Use Orca on this device for new sessions: on or off")
+    .description("Use Orca by default for the sessions of this device that name no host: on or off")
     .argument("<on|off>", "on or off")
     .action(async (value) => {
       const reply = await setup.editBindings(wsName(), {

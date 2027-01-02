@@ -299,6 +299,30 @@ class AgentSessionActionsTest {
             }
         }
 
+    // Openspec orca-always-in-runs-in: Runs in always has both hosts, and the phone checks the health.
+    @Test
+    fun aSelectedOrcaGoesBackToTmuxWhenTheDeviceHasNoOrca() =
+        runTest {
+            TestWorkspace().use { ws ->
+                ws.root.resolve("tasks/devices/macbook-pro/health.yaml").appendText(plugins)
+                ws.root
+                    .resolve("tasks/devices/ubuntu-01/health.yaml")
+                    .appendText(plugins.substringBefore("  - name: orca").trimEnd() + "\n")
+                ws.refresh()
+                val snapshot = ws.model(backgroundScope).reload()
+                assertEquals(listOf("tmux" to "tmux", "orca" to "Orca"), AgentSessionForm.RUNS_IN)
+                val orca = AgentSessionDraft(true, "claude", "macbook-pro", "orca", SessionOptionsDraft("skip"))
+                assertEquals(HostCheck(orca, null), AgentSessionForm.checkHost(snapshot, "billing-api", orca))
+                val ubuntu = orca.copy(device = "ubuntu-01")
+                assertEquals(
+                    HostCheck(ubuntu.copy(host = "tmux"), "Orca is not available on ubuntu-01."),
+                    AgentSessionForm.checkHost(snapshot, "billing-api", ubuntu),
+                )
+                val tmux = ubuntu.copy(host = "tmux")
+                assertEquals(HostCheck(tmux, null), AgentSessionForm.checkHost(snapshot, "billing-api", tmux))
+            }
+        }
+
     @Test
     fun aDeviceWithNoPluginsUsesAnotherDeviceOrTheDefault() =
         runTest {
