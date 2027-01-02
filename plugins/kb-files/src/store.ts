@@ -16,12 +16,15 @@ import type {
   ChangeKind,
   ChangeResult,
   Digest,
+  FolderCard,
+  FolderCardProblem,
   HistoryEntry,
   KnowledgeChange,
   KnowledgeFile,
   KnowledgeScope,
   KnowledgeStore,
   KnowledgeVersion,
+  LinkedFolderView,
   SearchHit,
   SessionContext,
   Suggestion,
@@ -32,6 +35,7 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { ChangeLog, type ChangedEvent, type ChangeView, type SuggestionState } from "./changes.ts";
 import { buildContext, type ContextTask } from "./context.ts";
+import { readFolderCards } from "./folders.ts";
 import { readFrontMatter, renderFile } from "./front-matter.ts";
 import { HistoryStore, SeenState, sha256Of } from "./history.ts";
 import {
@@ -53,6 +57,8 @@ export const MAX_SUGGESTION_BYTES = 48 * 1024;
 /** The largest version that the history shows a diff for. */
 const MAX_DIFF_BYTES = 256 * 1024;
 const MAX_SEARCH_BYTES = 1024 * 1024;
+/** The largest card of a linked folder. */
+const MAX_CARD_BYTES = 64 * 1024;
 
 export type KnowledgeErrorCode = "conflict" | "not_found" | "refused" | "invalid" | "ambiguous";
 
@@ -488,6 +494,22 @@ export class FileKnowledgeStore implements KnowledgeStore {
     return result;
   }
 
+  /** The cards of the linked folders (openspec knowledge-linked-folders). */
+  folderCards(): Promise<{ cards: FolderCard[]; problems: FolderCardProblem[] }> {
+    return this.#serial(async () => {
+      const files: { parts: PathParts; text: string }[] = [];
+      for (const [path, file] of await this.#walk()) {
+        // A rule and a learned item is never a card, and a card is short.
+        if (!isMarkdown(path) || isRule(file.parts) || isLearned(file.parts)) continue;
+        if (file.size > MAX_CARD_BYTES) continue;
+        const bytes = await this.#readBytes(path);
+        const text = bytes ? textOf(bytes) : null;
+        if (text !== null) files.push({ parts: file.parts, text });
+      }
+      return readFolderCards(files);
+    });
+  }
+
   read(path: string, version?: string): Promise<KnowledgeVersion> {
     return this.#serial(async () => {
       const parts = this.#parts(path);
@@ -576,7 +598,12 @@ export class FileKnowledgeStore implements KnowledgeStore {
     );
   }
 
-  undo(change: string, by: string): Promise<ChangeResult> {
+  /** `check` can refuse the undo: it gets the current and the next text of the file. */
+  undo(
+    change: string,
+    by: string,
+    check?: (path: string, before: string | null, after: string | null) => void,
+  ): Promise<ChangeResult> {
     return this.#serial(async () => {
       const view = await this.#log.read();
       const found = view.find(change);
@@ -597,6 +624,10 @@ export class FileKnowledgeStore implements KnowledgeStore {
             { change: found.id, version: target },
           );
         }
+      }
+      if (check) {
+        const now = await this.#readBytes(found.data.path);
+        check(found.data.path, now ? textOf(now) : null, content ? textOf(content) : null);
       }
       return this.#apply({
         parts: this.#parts(found.data.path),
@@ -779,7 +810,7 @@ export class FileKnowledgeStore implements KnowledgeStore {
 
   context(
     task: ContextTask,
-    options: { load_limit?: number; text_limit?: number } = {},
+    options: { load_limit?: number; text_limit?: number; linked?: LinkedFolderView[] } = {},
   ): Promise<SessionContext> {
     return this.#serial(async () => {
       const files = (await this.#list({ kind: "all" })).filter(

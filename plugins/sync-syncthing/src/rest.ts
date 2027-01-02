@@ -36,6 +36,8 @@ const fileInfoSchema = z.looseObject({
   deleted: z.boolean().optional(),
   modified: z.string().optional(),
   size: z.number().optional(),
+  /** The file synced before, and an ignore rule matches it now. */
+  ignored: z.boolean().optional(),
 });
 export type EngineFileInfo = z.infer<typeof fileInfoSchema>;
 
@@ -94,6 +96,16 @@ const folderConfigSchema = z.looseObject({
   versioning: versioningSchema,
 });
 export type EngineFolderConfig = z.infer<typeof folderConfigSchema>;
+
+const folderStatusSchema = z.looseObject({
+  state: z.string(),
+  error: z.string().optional(),
+  pullErrors: z.number().optional(),
+  globalFiles: z.number(),
+  needTotalItems: z.number(),
+  needBytes: z.number(),
+});
+export type EngineFolderStatus = z.infer<typeof folderStatusSchema>;
 
 const optionsSchema = z.record(z.string(), z.unknown());
 const statusSchema = z.looseObject({ myID: z.string() });
@@ -326,6 +338,10 @@ export class EngineRest {
 
   async setIgnores(folder: string, ignore: string[]): Promise<void> {
     await this.#send("POST", "/rest/db/ignores", { params: { folder }, data: { ignore } });
+  }
+
+  folderStatus(folder: string): Promise<EngineFolderStatus> {
+    return this.#get(folderStatusSchema, "/rest/db/status", { params: { folder } });
   }
 
   /** Scans a folder, or one path in it. The call returns after the scan. */

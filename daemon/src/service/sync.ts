@@ -3,10 +3,18 @@
 // and write journal), Sync now, the status and the peers. The local API and the CLI call only these
 // methods.
 import type { Clock, WriteHook } from "@aw/core";
-import type { PeerRecord, SyncDeviceRole, SyncEvent } from "@aw/plugin-api";
+import type {
+  LinkedCopies,
+  LinkedFolderSpec,
+  LinkedFolderStatus,
+  PeerRecord,
+  SyncDeviceRole,
+  SyncEvent,
+} from "@aw/plugin-api";
 import {
   describePeer,
   folderId,
+  parseLinkedFolderId,
   PeerInputError,
   shortId,
   SYNC_NOW_TIMEOUT_MS,
@@ -57,6 +65,10 @@ export class SyncService {
   readonly #workspaces = new Map<string, WorkspaceService>();
   /** The roots of the workspaces whose folder is missing: their engine folders stay paused. */
   readonly #pausedRoots = new Map<string, string>();
+  /** The linked folders of each workspace (openspec knowledge-linked-folders). */
+  readonly #linked = new Map<string, LinkedFolderSpec[]>();
+  /** Called with the workspace when an ignore file at the top of a linked folder changed. */
+  readonly #ignoreListeners = new Set<(workspace: string) => void>();
   #device: { slug: string; role: SyncDeviceRole };
   /** The peers from the signed device records (awd gives them, design decision 9). */
   #recordPeers: PeerRecord[] = [];
@@ -96,6 +108,46 @@ export class SyncService {
   onRoutes(listener: (kind: "own" | "peer") => void): () => void {
     this.#routeListeners.add(listener);
     return () => this.#routeListeners.delete(listener);
+  }
+
+  // ---- Linked folders (openspec knowledge-linked-folders) --------------------------------------
+
+  /** Calls the listener when an ignore file of a linked folder changed. Returns the remove function. */
+  onIgnoreFile(listener: (workspace: string) => void): () => void {
+    this.#ignoreListeners.add(listener);
+    return () => this.#ignoreListeners.delete(listener);
+  }
+
+  /** Sets all linked folders of a workspace. With no engine, the next engine start gets them. */
+  async setLinkedFolders(workspace: string, folders: LinkedFolderSpec[]): Promise<void> {
+    this.#linked.set(workspace, folders);
+    await this.#transport?.setLinkedFolders(workspace, folders);
+  }
+
+  async linkedStatus(workspace: string, id: string): Promise<LinkedFolderStatus> {
+    return (
+      (await this.#transport?.linkedStatus(workspace, id)) ?? {
+        state: "off",
+        needItems: 0,
+        needBytes: 0,
+        error: null,
+      }
+    );
+  }
+
+  linkedCopies(workspace: string, id: string): Promise<LinkedCopies> {
+    return (
+      this.#transport?.linkedCopies(workspace, id) ?? Promise.resolve({ paths: [], waits: false })
+    );
+  }
+
+  deleteLinkedCopies(workspace: string, id: string): Promise<string[]> {
+    return this.#transport?.deleteLinkedCopies(workspace, id) ?? Promise.resolve([]);
+  }
+
+  /** The next `setLinkedFolders()` adds this folder with an empty index. */
+  async forgetLinkedFolder(workspace: string, id: string): Promise<void> {
+    await this.#transport?.forgetLinkedFolder(workspace, id);
   }
 
   get #peers(): PeerRecord[] {
@@ -220,6 +272,7 @@ export class SyncService {
     // The folders first: the first engine start applies them with the options and the peers.
     for (const service of this.#workspaces.values()) await this.#addFolders(service);
     for (const [ws, root] of this.#pausedRoots) await this.#pauseFolders(ws, root);
+    for (const [ws, folders] of this.#linked) await this.#transport.setLinkedFolders(ws, folders);
     await this.#transport.start();
     if (this.#stopped) {
       // awd stopped during the start: stop what the start made.
@@ -262,6 +315,14 @@ export class SyncService {
       for (const listener of this.#routeListeners) listener("peer");
       return;
     }
+    if (event.type === "changed") {
+      const linked = parseLinkedFolderId(event.folder);
+      if (linked) {
+        if (event.path === ".gitignore" || event.path === ".awignore")
+          for (const listener of this.#ignoreListeners) listener(linked.workspace);
+        return;
+      }
+    }
     if (event.type !== "changed" || event.local || !event.path.startsWith("knowledge/")) return;
     for (const service of this.#workspaces.values()) {
       if (folderId(service.id, "knowledge") !== event.folder) continue;
@@ -284,7 +345,18 @@ export class SyncService {
   async pauseWorkspace(workspace: string, root: string): Promise<void> {
     this.#workspaces.delete(workspace);
     this.#pausedRoots.set(workspace, root);
-    if (this.#transport) await this.#pauseFolders(workspace, root);
+    // A missing workspace folder is no unlink: the linked folders wait for it too.
+    const linked = this.#linked.get(workspace);
+    if (linked) {
+      this.#linked.set(
+        workspace,
+        linked.map((folder) => ({ ...folder, paused: true })),
+      );
+    }
+    if (this.#transport) {
+      await this.#pauseFolders(workspace, root);
+      await this.#transport.pauseLinkedFolders(workspace);
+    }
   }
 
   async #pauseFolders(workspace: string, root: string): Promise<void> {
@@ -299,6 +371,7 @@ export class SyncService {
   async unregister(workspace: string): Promise<void> {
     this.#workspaces.delete(workspace);
     this.#pausedRoots.delete(workspace);
+    this.#linked.delete(workspace);
     await this.#transport?.removeWorkspace(workspace);
   }
 

@@ -4,8 +4,47 @@
 /** The role of a device (docs/decisions/2026-11-22-device-sync.md). */
 export type SyncDeviceRole = "local" | "remote" | "mobile";
 
-/** The 3 synced folders of a workspace (docs/phase-1.md 3.1). */
-export type SyncFolderKind = "tasks" | "knowledge" | "secure";
+/**
+ * The 3 synced folders of a workspace (docs/phase-1.md 3.1), and `linked`: a folder of the person
+ * that is knowledge (openspec knowledge-linked-folders).
+ */
+export type SyncFolderKind = "tasks" | "knowledge" | "secure" | "linked";
+
+/** The state of a linked folder on one computer. */
+export type LinkedFolderState = "synced" | "syncing" | "missing" | "paused" | "error" | "off";
+
+/** One linked folder of a workspace on this computer. */
+export interface LinkedFolderSpec {
+  /** The id of the card. */
+  id: string;
+  /** The absolute path on this computer. */
+  path: string;
+  /** This computer linked the folder. */
+  origin: boolean;
+  /** The ignore lines for the engine. */
+  ignore: string[];
+  /** The same rules for a path in the folder. */
+  ignores: (path: string) => boolean;
+  /** True when no path in this subfolder can sync. */
+  skipsFolder: (path: string) => boolean;
+  /** Keep the folder paused: the workspace folder is missing. */
+  paused?: boolean;
+}
+
+export interface LinkedFolderStatus {
+  state: LinkedFolderState;
+  needItems: number;
+  needBytes: number;
+  /** The error text of the engine, or null. */
+  error: string | null;
+}
+
+/** The copies of ignored files of a linked folder on this computer. */
+export interface LinkedCopies {
+  paths: string[];
+  /** A file can be a copy, but no connected computer confirms it yet. */
+  waits: boolean;
+}
 
 /** A peer device of this device. identity-pairing makes it from a signed device record. */
 export interface PeerRecord {
@@ -99,6 +138,8 @@ export interface SyncTransport {
   /** Removes a peer by its device slug (revoke). */
   removePeer(device: string): Promise<void>;
   addFolder(folder: FolderSpec): Promise<void>;
+  /** Sets all linked folders of a workspace. A folder that is not in the list stops, with its files kept. */
+  setLinkedFolders?(workspace: string, folders: LinkedFolderSpec[]): Promise<void>;
   /** Asks for a targeted scan after a write. Paths are relative to the workspace root. */
   wrote(paths: string[], workspace?: string): void;
   syncNow(options: { timeoutMs: number }): Promise<SyncResult>;

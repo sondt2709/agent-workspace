@@ -116,6 +116,7 @@ describe("first start", () => {
       crashReportingEnabled: false,
       autoUpgradeIntervalH: 0,
       reconnectionIntervalS: 60,
+      relayReconnectIntervalM: 1,
     });
   });
 });

@@ -37,7 +37,11 @@ export function searchTexts(
       snippet: snippet.length > SNIPPET_LIMIT ? `${snippet.slice(0, SNIPPET_LIMIT - 1)}…` : snippet,
     });
   }
-  return hits
+  return sortHits(hits, limit);
+}
+
+export function sortHits(hits: SearchHit[], limit: number): SearchHit[] {
+  return [...hits]
     .sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : 1))
     .slice(0, Math.max(0, limit));
 }

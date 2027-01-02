@@ -14,6 +14,16 @@ import type {
 import { agentRef } from "@aw/schema";
 import { z } from "zod";
 import type { AwClient } from "./index.ts";
+import {
+  folderPreviewView,
+  linkedFolderList,
+  linkedFolderView,
+  type FolderEditInput,
+  type FolderLinkInput,
+  type LinkedFolder,
+  type LinkedFolderList,
+  type LinkedFolderPreview,
+} from "./knowledge-folders.ts";
 
 const selector = z.string().min(1).max(128);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -229,7 +239,14 @@ export interface LearnResult extends ChangeResult {
 }
 
 export const searchHitView = z
-  .looseObject({ path: z.string(), score: z.int(), line: z.int(), snippet: z.string() })
+  .looseObject({
+    path: z.string(),
+    score: z.int(),
+    line: z.int(),
+    snippet: z.string(),
+    /** The absolute path on this computer, for a file of a linked folder. */
+    absolute_path: z.string().optional(),
+  })
   .meta({ id: "KnowledgeSearchHit" });
 
 export const digestView = z
@@ -277,6 +294,8 @@ export type KbSearchQuery = Omit<z.input<typeof kbSearchQuery>, "limit"> & { lim
 export type KbLearnInput = z.input<typeof kbLearnBody>;
 export type KbWriteInput = z.input<typeof kbWriteBody>;
 export type KbContextInput = z.input<typeof kbContextBody>;
+
+export * from "./knowledge-folders.ts";
 
 const encode = encodeURIComponent;
 
@@ -348,6 +367,48 @@ export class KnowledgeClient {
     this.#client.request<Digest>("GET", `${this.#base(ws)}/digest`, digestView, {
       query: { date },
     });
+  folders = (ws: string) =>
+    this.#client.request<LinkedFolderList>("GET", `${this.#base(ws)}/folders`, linkedFolderList);
+  /** `ignore`: a text in place of the text of `.awignore`. */
+  previewFolder = (ws: string, path: string, ignore?: string) =>
+    this.#client.request<LinkedFolderPreview>(
+      "POST",
+      `${this.#base(ws)}/folders/preview`,
+      folderPreviewView,
+      // A large folder on a slow disk takes some minutes.
+      { body: { path, ignore }, timeoutMs: 300_000 },
+    );
+  /** `path` is a new path of the folder, and `ignore` a new text of `.awignore`. */
+  previewLinkedFolder = (ws: string, id: string, body: { path?: string; ignore?: string } = {}) =>
+    this.#client.request<LinkedFolderPreview>(
+      "POST",
+      `${this.#base(ws)}/folders/${encode(id)}/preview`,
+      folderPreviewView,
+      { body, timeoutMs: 300_000 },
+    );
+  linkFolder = (ws: string, body: FolderLinkInput) =>
+    this.#client.request<LinkedFolder>("POST", `${this.#base(ws)}/folders`, linkedFolderView, {
+      body,
+    });
+  editFolder = (ws: string, id: string, body: FolderEditInput) =>
+    this.#client.request<LinkedFolder>(
+      "PATCH",
+      `${this.#base(ws)}/folders/${encode(id)}`,
+      linkedFolderView,
+      { body },
+    );
+  cleanFolder = (ws: string, id: string) =>
+    this.#client.request<LinkedFolder>(
+      "POST",
+      `${this.#base(ws)}/folders/${encode(id)}/clean`,
+      linkedFolderView,
+    );
+  unlinkFolder = (ws: string, id: string) =>
+    this.#client.request<LinkedFolder>(
+      "DELETE",
+      `${this.#base(ws)}/folders/${encode(id)}`,
+      linkedFolderView,
+    );
   context = (ws: string, body: KbContextInput) =>
     this.#client.request<SessionContext>("POST", `${this.#base(ws)}/context`, contextView, {
       body,

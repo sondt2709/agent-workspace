@@ -16,7 +16,11 @@ import type {
   AppSettings,
   CreateTaskInput,
   EventRow,
+  FolderEditInput,
+  FolderLinkInput,
   GateListQuery,
+  LinkedFolder,
+  LinkedFolderList,
   SessionOptionsInput,
   Task,
   TaskListQuery,
@@ -74,6 +78,7 @@ export const keys = {
   kbHistory: (ws: string, path: string) => ["aw", "ws", ws, "kb", "history", path] as const,
   kbSuggestions: (ws: string) => ["aw", "ws", ws, "kb", "suggestions"] as const,
   kbDigest: (ws: string) => ["aw", "ws", ws, "kb", "digest"] as const,
+  kbFolders: (ws: string) => ["aw", "ws", ws, "kb", "folders"] as const,
   taskFilesAll: (ws: string) => ["aw", "ws", ws, "files"] as const,
   taskFiles: (ws: string, task: string) => ["aw", "ws", ws, "files", task] as const,
   terminal: (ws: string, task: string) => ["aw", "ws", ws, "terminal", task] as const,
@@ -542,6 +547,8 @@ export const useKbList = (
     queryKey: keys.kbList(ws, scope, project),
     queryFn: () =>
       call("kbList", { ws, scope, ...(project && scope !== "shared" ? { project } : {}) }),
+    // awd sends no event for a knowledge file that another computer changed.
+    refetchInterval: 10_000,
   });
 
 export const useKbFile = (ws: string, path: string | null) =>
@@ -588,6 +595,69 @@ export const useKbAccept = (ws: string) =>
 export const useKbReject = (ws: string) =>
   useWrite(
     (args: { suggestion: string; comment?: string }) => call("kbReject", { ws, ...args }),
+    () => [keys.kb(ws)],
+  );
+
+/** The state of a folder changes on another computer with no event, so the screen asks again. */
+export const useKbFolders = (ws: string) =>
+  useQuery({
+    queryKey: keys.kbFolders(ws),
+    queryFn: () => call("kbFolders", { ws }),
+    refetchInterval: 10_000,
+  });
+
+/** The preview of a folder to link (`path`) or of a linked folder (`folder`), also at a new path. */
+export type PreviewTarget = { path: string } | { folder: string; path?: string };
+
+export const usePreviewFolder = (ws: string) =>
+  useMutation({
+    mutationFn: ({ target, ignore }: { target: PreviewTarget; ignore?: string }) => {
+      const rules = ignore === undefined ? {} : { ignore };
+      return "folder" in target
+        ? call("previewLinkedFolder", { ws, ...target, ...rules })
+        : call("previewFolder", { ws, ...target, ...rules });
+    },
+  });
+
+export const useLinkFolder = (ws: string) =>
+  useWrite(
+    (body: FolderLinkInput) => call("linkFolder", { ws, body }),
+    () => [keys.kb(ws)],
+  );
+
+/**
+ * `onSaved` gets the folder with its new card. The list has it at once: the page must not open a card
+ * that moved as a file.
+ */
+export const useEditFolder = (ws: string, onSaved: (folder: LinkedFolder) => void) => {
+  const client = useQueryClient();
+  return useWrite(
+    async (args: { folder: string; body: FolderEditInput }) => {
+      const next = await call("editFolder", { ws, ...args });
+      await client.cancelQueries({ queryKey: keys.kbFolders(ws) });
+      client.setQueryData<LinkedFolderList>(
+        keys.kbFolders(ws),
+        (old) => old && { ...old, folders: old.folders.map((f) => (f.id === next.id ? next : f)) },
+      );
+      onSaved(next);
+    },
+    () => [keys.kb(ws)],
+  );
+};
+
+export const useCleanFolder = (ws: string) =>
+  useWrite(
+    (folder: string) => call("cleanFolder", { ws, folder }),
+    () => [keys.kb(ws)],
+  );
+
+/** `onUnlinked` runs before the lists load again: the page must not open the deleted card. */
+export const useUnlinkFolder = (ws: string, onUnlinked: () => void) =>
+  useWrite(
+    async (folder: string) => {
+      await call("unlinkFolder", { ws, folder });
+      onUnlinked();
+    },
     () => [keys.kb(ws)],
   );
 

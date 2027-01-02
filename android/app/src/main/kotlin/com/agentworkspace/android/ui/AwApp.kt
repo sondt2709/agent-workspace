@@ -48,6 +48,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.agentworkspace.android.R
 import com.agentworkspace.control.InboxCards
 import com.agentworkspace.control.InboxItems
+import com.agentworkspace.control.LinkedFolders
 import com.agentworkspace.control.NavKind
 import com.agentworkspace.control.Pane
 import com.agentworkspace.control.Route
@@ -385,6 +386,7 @@ private fun Panes(
                             onKeyReplacedRead = vm::dismissKeyReplaced,
                             network = remember(snapshot.workspace, vm.networkSaves) { vm.network(snapshot.workspace) },
                             onNetwork = { vm.saveNetwork(snapshot.workspace, it) },
+                            linkedFolders = LinkedFolders.rows(snapshot),
                         )
                     }
                     // A task of the Tasks list: next to the list from medium width, with "Open as page"; on a

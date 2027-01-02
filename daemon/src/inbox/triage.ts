@@ -72,6 +72,8 @@ export interface TriageOptions {
   stateDir: string;
   /** The knowledge folder of the workspace: the session can read it. */
   knowledgeDir: string;
+  /** The linked folders on this computer (openspec knowledge-linked-folders). */
+  linkedDirs?: () => string[];
   /** The folder of the images of the Inbox asks (openspec image-attachments), or absent. */
   imagesDir?: string;
   /**
@@ -331,6 +333,7 @@ export class TriageSession {
     const checkouts = await this.#o.checkouts();
     const readDirs = [
       this.#o.knowledgeDir,
+      ...(this.#o.linkedDirs?.() ?? []),
       ...(this.#o.imagesDir ? [this.#o.imagesDir] : []),
       ...checkouts,
     ];

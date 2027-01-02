@@ -1,9 +1,18 @@
 // SyncthingTransport: the SyncTransport of phase 1 (docs/architecture.md 4.4, 6.1; docs/phase-1.md
 // 6). awd owns the engine: the config before the first start, then REST only.
-import { isConflictCopy, parseConflictCopy, type Clock, type WriteHook } from "@aw/core";
+import {
+  isConflictCopy,
+  parseConflictCopy,
+  walkFolder,
+  type Clock,
+  type WriteHook,
+} from "@aw/core";
 import type {
   FolderPeerStatus,
   FolderSpec,
+  LinkedCopies,
+  LinkedFolderSpec,
+  LinkedFolderStatus,
   PeerRecord,
   PeerStatus,
   SyncDeviceRole,
@@ -16,6 +25,17 @@ import { readdir, readFile, rmdir, stat } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import PQueue from "p-queue";
 import { sha256Hex, WriteJournal } from "./journal.ts";
+import {
+  asidePath,
+  deleteCopies,
+  folderIsGone,
+  ignoredCopies,
+  linkedFolderId,
+  linkedState,
+  parseLinkedFolderId,
+  removeEngineFiles,
+  resolveLinkedCopy,
+} from "./linked.ts";
 import {
   networkOptions,
   relayRoute,
@@ -41,6 +61,9 @@ import { EngineSupervisor, type EngineState, type SyncLogger } from "./superviso
 /** The reconnect interval while a new peer is not connected yet, and after (docs/phase-1.md 6.2). */
 export const PAIRING_RECONNECT_S = 5;
 export const NORMAL_RECONNECT_S = 60;
+/** The time to the next dial through a relay after a failed one. The engine default is 10 minutes:
+ * a short stop of the relay then stops the sync that long (openspec sync-relay-reconnect). */
+export const RELAY_RECONNECT_M = 1;
 /** A connection that lasts this long ends the short interval (a peer that does not know this
  * device yet, or a paused peer, closes the connection at once). */
 export const PAIRING_STABLE_MS = 5000;
@@ -104,6 +127,7 @@ const isFolder = (path: string) =>
 
 interface FolderEntry extends FolderSpec {
   id: string;
+  linked?: LinkedFolderSpec;
 }
 
 type Listener = (event: SyncEvent) => void;
@@ -114,6 +138,12 @@ export class SyncthingTransport implements SyncTransport {
   readonly #supervisor: EngineSupervisor;
   readonly #journal: WriteJournal;
   readonly #folders = new Map<string, FolderEntry>();
+  /** The workspaces that gave their linked folders since the start. */
+  readonly #linkedKnown = new Set<string>();
+  /** The engine ids of the linked folders whose path went away. */
+  readonly #gone = new Set<string>();
+  /** The engine config of the linked folders changes one step at a time. */
+  readonly #linkedQueue = new PQueue({ concurrency: 1 });
   readonly #listeners = new Set<Listener>();
   readonly #scans = new PQueue({ concurrency: 4 });
   readonly #pendingScans = new Set<string>();
@@ -297,6 +327,7 @@ export class SyncthingTransport implements SyncTransport {
     await this.#patchChanged(rest, {
       ...this.networkOptions,
       reconnectionIntervalS: this.#pairing.size > 0 ? PAIRING_RECONNECT_S : NORMAL_RECONNECT_S,
+      relayReconnectIntervalM: RELAY_RECONNECT_M,
     });
     const me = this.#supervisor.deviceId!;
     const devices = await rest.devices();
@@ -329,6 +360,11 @@ export class SyncthingTransport implements SyncTransport {
   async #removeEmptyPausedPaths(): Promise<void> {
     const roots = new Set<string>();
     for (const folder of this.#folders.values()) {
+      if (folder.linked) {
+        // Never the parent: it is a folder of the person.
+        if (this.#gone.has(folder.id)) await rmdir(folder.path).catch(() => undefined);
+        continue;
+      }
       if (!folder.paused) continue;
       await rmdir(folder.path).catch(() => undefined);
       roots.add(dirname(folder.path));
@@ -342,7 +378,15 @@ export class SyncthingTransport implements SyncTransport {
    */
   async #removeOtherFolders(rest: EngineRest): Promise<void> {
     for (const folder of await rest.folders()) {
-      if (this.#folders.has(folder.id) || !WORKSPACE_FOLDER.test(folder.id)) continue;
+      if (this.#folders.has(folder.id)) continue;
+      const linked = parseLinkedFolderId(folder.id);
+      if (linked) {
+        // awd did not read the cards of this workspace yet: the folder stays paused.
+        const open = this.#folders.has(folderId(linked.workspace, "tasks"));
+        if (!open || this.#linkedKnown.has(linked.workspace)) await this.#dropLinked(rest, folder);
+        continue;
+      }
+      if (!WORKSPACE_FOLDER.test(folder.id)) continue;
       await rest.deleteFolder(folder.id);
       this.#o.log.info({ folder: folder.id }, "Removed the engine folder of a removed workspace");
     }
@@ -374,9 +418,10 @@ export class SyncthingTransport implements SyncTransport {
     });
   }
 
-  /** The devices that share a folder kind: each peer, `secure` only with computers. */
+  /** The devices that share a folder kind: each peer, `secure` and `linked` only with computers. */
   #peersOf(kind: SyncFolderKind): PeerRecord[] {
-    return this.#peers.filter((peer) => kind !== "secure" || peer.role !== "mobile");
+    const all = kind !== "secure" && kind !== "linked";
+    return this.#peers.filter((peer) => all || peer.role !== "mobile");
   }
 
   #wantedFolder(folder: FolderEntry): Partial<EngineFolderConfig> & { id: string } {
@@ -430,6 +475,7 @@ export class SyncthingTransport implements SyncTransport {
   }
 
   async #ensureFolder(rest: EngineRest, entry: FolderEntry): Promise<void> {
+    if (entry.linked) return this.#linkedQueue.add(() => this.#ensureLinked(rest, entry));
     // A folder whose path does not exist stays paused: a started folder with no path makes its
     // path with a `.stfolder` marker, finds no file, and sends a delete of each file
     // (openspec workspace-move).
@@ -449,6 +495,171 @@ export class SyncthingTransport implements SyncTransport {
     if (JSON.stringify(ignores) !== JSON.stringify(folder.ignore)) {
       await rest.setIgnores(folder.id, folder.ignore);
     }
+  }
+
+  // ---- Linked folders (openspec knowledge-linked-folders) --------------------------------------
+
+  /**
+   * The engine folder of a linked folder. A folder that does not run gets its ignore rules while it
+   * is paused, so the engine never scans a file that a rule ignores.
+   */
+  async #ensureLinked(rest: EngineRest, entry: FolderEntry): Promise<void> {
+    // A newer list replaced this entry while it waited.
+    if (this.#folders.get(entry.id) !== entry) return;
+    let current = await rest.folder(entry.id);
+    if (current && current.path !== entry.path) {
+      // A new path is a new folder for the engine. With the old index, each file that is not at the
+      // new path would be a delete on each computer.
+      await this.#dropLinked(rest, current);
+      current = null;
+    }
+    const gone = await folderIsGone(entry.path, current !== null);
+    if (gone) this.#gone.add(entry.id);
+    else this.#gone.delete(entry.id);
+    const put = async (paused: boolean) => {
+      const now = await rest.folder(entry.id);
+      const wanted = this.#wantedFolder({ ...entry, paused });
+      if (now && SyncthingTransport.folderMatches(now, wanted)) return;
+      await rest.putFolder(now ? { ...now, ...wanted } : wanted);
+    };
+    if (gone || entry.paused) {
+      if (current) await put(true);
+      return;
+    }
+    if (!current || current.paused === true) {
+      await put(true);
+      await rest.setIgnores(entry.id, entry.ignore);
+      this.#o.log.info({ folder: entry.id, created: !current }, "Linked folder started");
+    } else if (JSON.stringify(await rest.ignores(entry.id)) !== JSON.stringify(entry.ignore)) {
+      await rest.setIgnores(entry.id, entry.ignore);
+    }
+    await put(false);
+  }
+
+  /** Removes a linked folder from the engine. Its files stay, the files of the engine go. */
+  async #dropLinked(rest: EngineRest, folder: { id: string; path: string }): Promise<void> {
+    await rest.deleteFolder(folder.id);
+    await removeEngineFiles(folder.path);
+    this.#gone.delete(folder.id);
+    this.#o.log.info({ folder: folder.id }, "Linked folder removed from the engine");
+  }
+
+  async setLinkedFolders(workspace: string, folders: LinkedFolderSpec[]): Promise<void> {
+    const wanted = new Map<string, FolderEntry>();
+    for (const linked of folders) {
+      const id = linkedFolderId(workspace, linked.id);
+      wanted.set(id, {
+        workspace,
+        kind: "linked",
+        path: linked.path,
+        ignore: linked.ignore,
+        ...(linked.paused ? { paused: true } : {}),
+        id,
+        linked,
+      });
+    }
+    for (const [id, entry] of this.#folders) {
+      if (entry.linked && entry.workspace === workspace && !wanted.has(id)) {
+        this.#folders.delete(id);
+      }
+    }
+    for (const [id, entry] of wanted) this.#folders.set(id, entry);
+    this.#linkedKnown.add(workspace);
+    const rest = this.#supervisor.restOrNull;
+    if (!rest) return;
+    await this.#linkedQueue.add(async () => {
+      for (const folder of await rest.folders()) {
+        if (parseLinkedFolderId(folder.id)?.workspace !== workspace) continue;
+        if (!this.#folders.has(folder.id)) await this.#dropLinked(rest, folder);
+      }
+    });
+    for (const entry of wanted.values()) await this.#ensureFolder(rest, entry);
+  }
+
+  /**
+   * Forgets the engine folder of a linked folder, for a new start at the same path or at a new one:
+   * the next `setLinkedFolders()` adds it with an empty index, so a file that is not there comes
+   * from the other computers.
+   */
+  async forgetLinkedFolder(workspace: string, id: string): Promise<void> {
+    const folder = linkedFolderId(workspace, id);
+    this.#folders.delete(folder);
+    const rest = this.#supervisor.restOrNull;
+    if (!rest) return;
+    await this.#linkedQueue.add(async () => {
+      const current = await rest.folder(folder);
+      if (current) await this.#dropLinked(rest, current);
+    });
+  }
+
+  /** Pauses the linked folders of a workspace whose folder is missing. */
+  async pauseLinkedFolders(workspace: string): Promise<void> {
+    const rest = this.#supervisor.restOrNull;
+    for (const [id, entry] of this.#folders) {
+      if (!entry.linked || entry.workspace !== workspace) continue;
+      const paused = { ...entry, paused: true };
+      this.#folders.set(id, paused);
+      if (rest) await this.#ensureFolder(rest, paused);
+    }
+  }
+
+  #linkedEntry(workspace: string, id: string): (FolderEntry & { linked: LinkedFolderSpec }) | null {
+    const entry = this.#folders.get(linkedFolderId(workspace, id));
+    return entry?.linked ? { ...entry, linked: entry.linked } : null;
+  }
+
+  async linkedStatus(workspace: string, id: string): Promise<LinkedFolderStatus> {
+    const entry = this.#linkedEntry(workspace, id);
+    const rest = this.#supervisor.restOrNull;
+    const none = { needItems: 0, needBytes: 0, error: null };
+    if (!entry || !rest) return { state: "off", ...none };
+    // The folder can go away while it syncs: the engine then stops with an error.
+    const gone = this.#gone.has(entry.id) || (await folderIsGone(entry.path, false));
+    const paused = entry.paused === true || this.#paused;
+    const status =
+      gone || paused ? null : await rest.folderStatus(entry.id).catch((): null => null);
+    return {
+      state: linkedState({ gone, paused, origin: entry.linked.origin, status }),
+      needItems: status?.needTotalItems ?? 0,
+      needBytes: status?.needBytes ?? 0,
+      error: status?.error ? status.error : null,
+    };
+  }
+
+  /** The copies of ignored files of a linked folder on this computer. */
+  async linkedCopies(workspace: string, id: string): Promise<LinkedCopies> {
+    const entry = this.#linkedEntry(workspace, id);
+    const rest = this.#supervisor.restOrNull;
+    if (!entry || !rest || entry.paused || this.#gone.has(entry.id)) {
+      return { paths: [], waits: false };
+    }
+    // Only a connected computer confirms a copy, so no scan runs without one.
+    const connections = Object.values(await rest.connections());
+    if (!connections.some((c) => c.connected)) return { paths: [], waits: true };
+    // The scan marks each index entry that a new rule ignores.
+    await rest.scan(entry.id);
+    return ignoredCopies({
+      root: entry.path,
+      ignores: entry.linked.ignores,
+      skipsFolder: entry.linked.skipsFolder,
+      entry: (path) => rest.file(entry.id, path),
+    });
+  }
+
+  /** Moves the copies of ignored files to the old versions. Returns their paths. */
+  async deleteLinkedCopies(workspace: string, id: string): Promise<string[]> {
+    const entry = this.#linkedEntry(workspace, id);
+    if (!entry || entry.linked.origin) return [];
+    const { paths: copies } = await this.linkedCopies(workspace, id);
+    const versions = join(this.#o.home, "sync-versions", entry.id);
+    await deleteCopies(entry.path, copies, entry.linked.ignores, (path) =>
+      asidePath(versions, path, this.#o.clock),
+    );
+    this.#o.log.info(
+      { folder: entry.id, copies: copies.length },
+      "Copies of ignored files deleted",
+    );
+    return copies;
   }
 
   async addFolder(spec: FolderSpec): Promise<void> {
@@ -492,6 +703,8 @@ export class SyncthingTransport implements SyncTransport {
       this.#folders.delete(id);
       if (rest && (await rest.folder(id))) await rest.deleteFolder(id);
     }
+    await this.setLinkedFolders(workspace, []);
+    this.#linkedKnown.delete(workspace);
   }
 
   get folders(): FolderSpec[] {
@@ -847,7 +1060,8 @@ export class SyncthingTransport implements SyncTransport {
         const connected = connection?.connected ?? false;
         const folders: FolderPeerStatus[] = await Promise.all(
           [...this.#folders.values()]
-            .filter((f) => f.kind !== "secure" || peer.role !== "mobile")
+            .filter((f) => this.#peersOf(f.kind).includes(peer))
+            .filter((f) => !f.linked || !(f.paused || this.#gone.has(f.id)))
             .map(async (f) => {
               const completion = await rest.completion(f.id, peer.sync_id).catch(() => null);
               return folderStatus(
@@ -856,6 +1070,12 @@ export class SyncthingTransport implements SyncTransport {
                 connected,
               );
             }),
+        ).then((all) =>
+          // A computer with an older awd, or whose linked folder is missing, does not share it now:
+          // Sync now does not wait for it. `health.yaml` shows this state.
+          all.filter(
+            (f) => f.kind !== "linked" || !["notSharing", "paused"].includes(f.remoteState),
+          ),
         );
         const lastSeen = connected ? now : stats[peer.sync_id]?.lastSeen;
         const status = peerStatus({
@@ -889,7 +1109,9 @@ export class SyncthingTransport implements SyncTransport {
     // Always scan first: without it the completion showed 100 % while the peer did not have the
     // file (docs/phase-1.md 6.4.1).
     await Promise.race([this.#scans.onIdle(), clock.sleep(left())]);
-    const folders = [...this.#folders.values()];
+    const folders = [...this.#folders.values()].filter(
+      (f) => !f.linked || !(f.paused || this.#gone.has(f.id)),
+    );
     const scans = await Promise.allSettled(folders.map((f) => rest.scan(f.id, undefined, left())));
     scans.forEach((scan, i) => {
       // A folder that fails its scan (for example a missing folder path) does not stop Sync now:
@@ -1052,8 +1274,16 @@ export class SyncthingTransport implements SyncTransport {
     const data = event.data ?? {};
     const folder = this.#folders.get(text(data.folder));
     if (!folder || typeof data.path !== "string") return;
-    const path = `${folder.kind}/${data.path.split(sep).join("/")}`;
     const local = event.type === "LocalChangeDetected";
+    if (folder.linked) {
+      // No journal: it reads each changed file, and a linked file can be very large.
+      const path = data.path.split(sep).join("/");
+      this.#emit({ type: "changed", folder: folder.id, path, local, at: this.#now() });
+      if (isConflictCopy(path) && data.action !== "deleted")
+        await this.#resolveLinked(folder, path);
+      return;
+    }
+    const path = `${folder.kind}/${data.path.split(sep).join("/")}`;
     this.#emit({ type: "changed", folder: folder.id, path, local, at: this.#now() });
     if (isConflictCopy(path)) {
       if (data.action !== "deleted") await this.#resolve(folder.workspace, path);
@@ -1098,12 +1328,7 @@ export class SyncthingTransport implements SyncTransport {
   }
 
   #resolve(workspace: string, copy: string): Promise<ResolveOutcome | null> {
-    let queue = this.#resolving.get(workspace);
-    if (!queue) {
-      queue = new PQueue({ concurrency: 1 });
-      this.#resolving.set(workspace, queue);
-    }
-    return queue.add(async () => {
+    return this.#resolveQueue(workspace).add(async () => {
       const files = this.#o.files?.(workspace);
       const rest = this.#supervisor.restOrNull;
       if (!files || !rest) return null;
@@ -1156,10 +1381,86 @@ export class SyncthingTransport implements SyncTransport {
     });
   }
 
+  /** The queue of the conflict copies of one workspace, or of one linked folder. */
+  #resolveQueue(key: string): PQueue {
+    let queue = this.#resolving.get(key);
+    if (!queue) {
+      queue = new PQueue({ concurrency: 1 });
+      this.#resolving.set(key, queue);
+    }
+    return queue;
+  }
+
+  #resolveLinked(folder: FolderEntry, copy: string): Promise<ResolveOutcome | null> {
+    return this.#resolveQueue(folder.id).add(async () => {
+      const rest = this.#supervisor.restOrNull;
+      if (!rest || this.#folders.get(folder.id) === undefined) return null;
+      const rank = this.#ranks(folder.workspace);
+      const author = (device: string): Author => ({ device, rank: rank(device) });
+      const me = author(this.#device.slug);
+      const myShort = shortId(this.#supervisor.deviceId ?? "");
+      const outcome = await resolveLinkedCopy(copy, {
+        root: folder.path,
+        versions: join(this.#o.home, "sync-versions", folder.id),
+        clock: this.#o.clock,
+        byShortId: (short) => {
+          if (short === myShort) return me;
+          const peer = this.#peers.find((p) => shortId(p.sync_id) === short);
+          return peer ? author(peer.device) : null;
+        },
+        devices: [me, ...this.#peersOf("linked").map((p) => author(p.device))],
+        originalModifiedBy: async (path) =>
+          (await rest.file(folder.id, path)).global?.modifiedBy ?? null,
+        elected: () => this.#elected(folder.workspace),
+      });
+      const left = outcome.action.startsWith("left") || outcome.action === "gone";
+      this.#o.log[left ? "debug" : "info"](
+        { ...outcome, folder: folder.id },
+        "Conflict copy handled",
+      );
+      if (!left) {
+        for (const path of [outcome.original, outcome.copy])
+          await rest.scan(folder.id, path).catch(() => undefined);
+      }
+      this.#emit({
+        type: "conflict",
+        folder: folder.id,
+        path: copy,
+        action: outcome.action,
+        at: this.#now(),
+      });
+      return outcome;
+    });
+  }
+
+  /** The conflict copies in a linked folder. The walk opens no ignored folder. */
+  async #sweepLinked(folder: FolderEntry, linked: LinkedFolderSpec): Promise<ResolveOutcome[]> {
+    if (folder.paused || this.#gone.has(folder.id)) return [];
+    const found: string[] = [];
+    await walkFolder(folder.path, linked, {
+      onFile: ({ path }) => {
+        if (isConflictCopy(path)) found.push(path);
+      },
+    }).catch(() => undefined);
+    const outcomes: ResolveOutcome[] = [];
+    for (const path of found) {
+      const outcome = await this.#resolveLinked(folder, path).catch((error: unknown) => {
+        this.#o.log.warn({ err: error, path }, "A conflict copy was not resolved");
+        return null;
+      });
+      if (outcome) outcomes.push(outcome);
+    }
+    return outcomes;
+  }
+
   /** Finds each conflict copy in the folders and resolves it (start, reconnect, Sync now). */
   async sweep(): Promise<ResolveOutcome[]> {
     const outcomes: ResolveOutcome[] = [];
-    for (const folder of this.#folders.values()) {
+    for (const folder of [...this.#folders.values()]) {
+      if (folder.linked) {
+        outcomes.push(...(await this.#sweepLinked(folder, folder.linked)));
+        continue;
+      }
       let entries;
       try {
         entries = await readdir(folder.path, { recursive: true, withFileTypes: true });

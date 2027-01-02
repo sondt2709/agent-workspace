@@ -26,6 +26,7 @@ import { CredentialService } from "./credentials.ts";
 import { DeviceService } from "./devices.ts";
 import { invalid, notFound, ServiceError } from "./errors.ts";
 import { IdentityService } from "./identity.ts";
+import { LinkedFolderService } from "./linked-folders.ts";
 import { NetworkService } from "./network.ts";
 import { PairingService } from "./pairing.ts";
 import { readBindings } from "./setup.ts";
@@ -150,6 +151,8 @@ export class Daemon {
   readonly sessions: SessionService | null;
   /** The Inbox of this device: the collectors and the triage sessions (openspec inbox-mattermost). */
   readonly inbox: InboxManager;
+  /** The linked folders of the open workspaces (openspec knowledge-linked-folders). */
+  readonly linkedFolders: LinkedFolderService;
   #config: AwdConfig | null = null;
   #sync: SyncService | null = null;
   #identity: IdentityService | null = null;
@@ -204,8 +207,22 @@ export class Daemon {
             bootTime,
             // The collector state of this device in health.yaml (openspec inbox-mattermost).
             inboxHealth: (workspace) => this.inbox.health(workspace),
+            linkedHealth: (workspace) => this.linkedFolders.health(workspace),
           })
         : null;
+    this.linkedFolders = new LinkedFolderService({
+      log: this.log.child({ module: "linked-folders" }),
+      clock: this.clock,
+      home: this.settings.home,
+      userHome: this.settings.userHome,
+      config: () => this.config,
+      saveConfig: (config) => saveConfig(this.settings, config),
+      sync: () => this.sync,
+      workspaceFolders: () => [
+        ...this.config.workspaces.map((w) => w.path),
+        ...(this.#pairing?.reservedFolders() ?? []).map((r) => r.path),
+      ],
+    });
     this.inbox = new InboxManager({
       settings: this.settings,
       log: this.log,
@@ -407,6 +424,7 @@ export class Daemon {
       clock: this.clock,
       device: { slug: this.#config.device.slug, role: this.#config.device.role },
     });
+    this.#sync.onIgnoreFile((workspace) => this.linkedFolders.changed(workspace));
     // The Relay and Discovery choices before the first engine start (openspec sync-relay-discovery).
     await this.#sync.setNetwork(await this.network.networks());
     await this.#recoverMoves();
@@ -545,6 +563,12 @@ export class Daemon {
       slot.folderProblem = null;
       slot.name = service.summary().name;
       await this.#sync?.addWorkspace(service);
+      await this.linkedFolders.attach(service).catch((error: unknown) => {
+        this.log.error(
+          { err: error, workspace: slot.entry.id },
+          "The linked folders did not start",
+        );
+      });
       await this.#afterOpen(service);
       await this.sessions?.attach(service).catch((error: unknown) => {
         this.log.error({ err: error, workspace: slot.entry.id }, "The sessions did not start");
@@ -602,6 +626,7 @@ export class Daemon {
     // slot while this close runs (openspec fix-missing-root-merge).
     const { id, path } = slot.entry;
     const service = slot.service;
+    this.linkedFolders.detach(id);
     const close = (async () => {
       await this.sessions?.detach(id).catch((error: unknown) => {
         this.log.warn({ err: error, workspace: id }, "The sessions did not detach");
@@ -672,6 +697,7 @@ export class Daemon {
     for (const slot of [...this.#slots.values()]) {
       try {
         if (!(await this.#checkFolder(slot.entry.id))) continue;
+        await this.linkedFolders.tick(slot.entry.id);
         await this.#beat(slot.service);
         if (retention && slot.service.ready) {
           const removed = await slot.service.removeExpiredHeartbeats();
@@ -718,6 +744,7 @@ export class Daemon {
     });
     // A start that runs now sees the stop and stops what it started.
     await this.#syncStart;
+    await this.linkedFolders.idle();
     // The sessions keep running in tmux; only their managers stop.
     await this.inbox.stop();
     await this.sessions?.close();
@@ -808,6 +835,7 @@ export class Daemon {
       home: this.settings.home,
       registered: this.config.workspaces.map((w) => ({ id: w.id, path: w.path })),
       checkouts,
+      linked: this.linkedFolders.inUse(),
       reserved: this.#pairing?.reservedFolders() ?? [],
     };
   }
@@ -1088,6 +1116,7 @@ export class Daemon {
         );
       }
       slot.error = "The workspace folder moves now";
+      this.linkedFolders.detach(id);
       await this.#sync?.pauseWorkspace(id, from);
       await slot.service.close().catch(() => undefined);
       this.log.info({ workspace: id, from, to }, "The workspace folder moves");
@@ -1187,6 +1216,7 @@ export class Daemon {
       config.workspaces = config.workspaces.filter((w) => w.id !== id);
       await saveConfig(this.settings, config);
       this.#slots.delete(id);
+      this.linkedFolders.detach(id);
       await slot.service.close().catch((error: unknown) => {
         this.log.warn({ err: error, workspace: id }, "The workspace close failed");
       });

@@ -18,7 +18,7 @@ This document tells what happens from "the human has a task" to "the task is don
 | remote | ubuntu-01, a second laptop | Yes (its agents) | Yes, default | 0 or more. Each project has an ordered list of implementing devices. |
 | mobile | Pixel 9 | Yes | No | A remote control. |
 
-1. The devices sync the AW folder (for example `~/AW/`) with built-in Syncthing, in 3 separate Syncthing folders: `tasks`, `knowledge` and `secure` (section 9).
+1. The devices sync the AW folder (for example `~/AW/`) with built-in Syncthing, in 3 separate Syncthing folders: `tasks`, `knowledge` and `secure` (section 9). Each linked folder of knowledge is one more Syncthing folder, for computers only.
 2. Each device writes only its own log files. Code goes through git, never through the AW folder.
 3. **Presence comes from AW heartbeats, not from the Syncthing connection state.** Each device writes a heartbeat every 30 s. The other devices show it offline after 90 s with no new heartbeat. In the test, a frozen laptop stayed "connected" in Syncthing for 2 minutes.
 4. awd supervises both Syncthing processes (the monitor and the worker). It restarts the engine when the worker stops or does not answer its REST API.

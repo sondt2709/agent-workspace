@@ -546,7 +546,7 @@ const syncRole = z.enum(["local", "remote", "mobile"]);
 export const syncFolderStatus = z.looseObject({
   folder: z.string(),
   workspace: z.string(),
-  kind: z.enum(["tasks", "knowledge", "secure"]),
+  kind: z.enum(["tasks", "knowledge", "secure", "linked"]),
   needItems: z.number().int(),
   needBytes: z.number().int(),
   remoteState: z.string(),

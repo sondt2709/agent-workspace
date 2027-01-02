@@ -131,7 +131,7 @@ systemd user manager (linger: starts at boot, no login) · macOS laptop: LaunchA
 6. **Revoke**: a device with the master key writes `revoked: true` with a new sequence number. Each device removes the revoked device from its engine. Online devices apply it within 10 s. The revoked device keeps the data that it already has. AW makes a new workspace credential key, seals it to each remaining computer, encrypts the credential files again and lists the credentials to rotate.
 
 ### 4.2 Data model
-1. **Workspace folder**: one folder per workspace, `~/AW/<workspace>/` on a computer, app-private storage on the phone. It is never inside a code checkout, so it has no `.git` folder. It holds 3 Syncthing folders: `tasks` and `knowledge` on all devices, `secure` (test server configuration and credentials) on computers only. `phase-1.md` 3 has the folder tree, which is the same in all phases.
+1. **Workspace folder**: one folder per workspace, `~/AW/<workspace>/` on a computer, app-private storage on the phone. It is never inside a code checkout, so it has no `.git` folder. It holds 3 Syncthing folders: `tasks` and `knowledge` on all devices, `secure` (test server configuration and credentials) on computers only. A linked folder is outside it (4.8.5). `phase-1.md` 3 has the folder tree, which is the same in all phases.
 2. **Collection = folder. Document = YAML file. Log = JSON Lines file per device.** Each type has a JSON Schema, generated from zod, with a major version in `schemas/`.
 3. **Event** (one line of a log): `{"v":1,"id":"<uuidv7>","hlc":"2026-11-22T14:20:01.123Z#0003","dev":"ubuntu-01","type":"gate.answered","by":"human@pixel-9","data":{…}}`.
 4. **Order**: the hybrid logical clock (HLC), then the device slug, then the event id. Each device keeps its HLC above each HLC that it merged, so clock skew cannot put an answer before its question. The merge holds back an HLC more than 24 h ahead of the local clock (`phase-1.md` 3.6).
@@ -194,7 +194,7 @@ systemd user manager (linger: starts at boot, no login) · macOS laptop: LaunchA
 5. **Scans**: after each own write, awd calls a targeted REST scan (about 1.3 s to the other device on a LAN). "Sync now" always starts with a scan. A busy log file can lag up to 8 s.
 6. **Sync before implement**: the `knowledge` and `secure` folders must be complete on a device before an agent implements there. The task shows "Waiting for sync: knowledge 92 %". The `tasks` folder is not checked, because agents write to it all the time. Terminal output never goes through file sync (4.10).
 7. **Presence**: each awd writes a heartbeat event every 30 s. A device is offline for the others after 90 s with no new heartbeat. The Syncthing connection state is only a hint: a frozen laptop still showed as connected for 2 min.
-8. **Reconnect interval**: 5 s during pairing and while the phone app is open, else 60 s on computers and 20 s on the phone (VS1, VM6).
+8. **Reconnect interval**: 5 s during pairing and while the phone app is open, else 60 s on computers and 20 s on the phone (VS1, VM6). A dial through a relay comes again after 1 min.
 
 ### 4.5 Agents and sessions
 1. **Terminal mode** (P1, works with a plan): AW starts the user's own `claude` in the session host through the fixed launcher (4.6.2). The user signs in on Anthropic's own page. Launch: `claude --session-id <uuid> -n <task-key> --plugin-dir <aw-plugin> --settings <session-settings> --permission-mode <mode> --allowedTools "Bash(aw ask *)" ... "Bash(aw thread *)" "mcp__plugin_aw_aw__*" -- "<first input>"` (one `Bash` rule per agent command, `phase-1.md` 9.1.6).
@@ -317,6 +317,11 @@ AW writes no `continue_cap` pause any more (`decisions/2026-11-29-agent-session-
 1. Humans can edit the files with any editor. The file watcher records each change as an `edit` event by `human@<device>`. A PreToolUse rule denies agents Edit and Write on the knowledge folder with "Use `aw learn`".
 2. Link plugins fetch GitHub content (P1), and Google Drive and Linear content (P2). Link content is untrusted data in prompts.
 
+#### 4.8.5 Linked folders
+1. A person links a local folder as knowledge (`decisions/2026-12-31-linked-folders.md`). A card in `knowledge/` names it for all computers, and `~/.aw/config.yaml` has its path on this computer.
+2. Each linked folder is one more folder of the sync engine, for computers only. Its files are not in the history store, in the index or in the approval rules.
+3. The rules of `.gitignore` and `.awignore` apply before the first scan. The preview, the search and the sync use the same rules (`phase-1.md` 5.11).
+
 ### 4.9 Push
 1. **P1: the owner device sends standard Web Push** (RFC 8030, 8291, 8292). Push is required in P1 (task-model decision §5.4). Each computer has its own VAPID key. The phone registers one UnifiedPush instance per computer, so no device shares a push key.
 2. **Push path**: the official build uses the UnifiedPush embedded FCM distributor. FCM accepts Web Push with VAPID, so no AW service is in the path. Fully owned: the person's own ntfy server (decision D12, spike S1).
@@ -373,6 +378,7 @@ interface SyncTransport {
   addPeer(record: PeerRecord): Promise<void>;            // {device, sync_id, role, addresses}, from a signed device record
   removePeer(device: string): Promise<void>;             // revoke
   addFolder(f: { workspace: string; kind: "tasks" | "knowledge" | "secure"; path: string; ignore: string[] }): Promise<void>;
+  setLinkedFolders?(workspace: string, folders: LinkedFolderSpec[]): Promise<void>;  // all linked folders of a workspace (4.8.5)
   wrote(paths: string[], workspace?: string): void;      // targeted scan after a write
   syncNow(o: { timeoutMs: number }): Promise<SyncResult>;
   pause(): Promise<void>; resume(): Promise<void>;
@@ -459,6 +465,7 @@ The install steps are in `prd.md` 7.1 and 7.2. The feature matrix is `prd.md` 8.
 | ADR-20 (D21) | The desktop app talks to awd only from its main process over `awd.sock`. The renderer uses a preload bridge. | A TCP port; a socket in the renderer | P1 | This document, 6.3 |
 | ADR-21 (D19) | P1 ships and tests `host-tmux` (default) and `host-orca` (optional plugin, per device). | Orca in the core; Orca only after P1 | P1 | `decisions/2026-11-22-modules.md` |
 | ADR-22 | Each Inbox topic selects its computer and its agent session. The session is a normal agent session: the agent does the work of the instruction with the tools of the user. | A task that AW creates from each message; an AW tool that posts to the source | P1 | `decisions/2026-12-30-inbox-topic-agent.md` |
+| ADR-23 | A linked folder of knowledge is a card in `knowledge/` plus one more engine folder outside the workspace folder. Each computer has its own path. | A copy in `knowledge/`: the history and the context get each file. A symbolic link: the engine does not sync its files | P1 | `decisions/2026-12-31-linked-folders.md`, 4.8.5 |
 
 ## 10. Risks
 The product risks are in `prd.md` 11. This table adds the architecture risks.

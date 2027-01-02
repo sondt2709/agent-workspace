@@ -125,6 +125,65 @@ describe("buildContext", () => {
     expect(ctx.warnings).toEqual([expect.objectContaining({ code: "text_limit" })]);
   });
 
+  it("lists the items of people first, then the learned items, the newest first", () => {
+    const learned = Array.from({ length: 120 }, (_, i) =>
+      file(
+        `projects/billing-api/learned/item-${String(i).padStart(3, "0")}.md`,
+        50,
+        {
+          apply: "auto",
+          description: `Learned item number ${i} about the invoice tests and the test database`,
+          learned_at: new Date(Date.UTC(2026, 10, 1) + i * 86_400_000).toISOString(),
+        },
+        { learned: true },
+      ),
+    );
+    const ctx = buildContext({
+      folder: "/w/knowledge",
+      task,
+      files: [...learned, file("shared/zoo-guide.md", 10, { apply: "auto" })],
+    });
+    const at = (path: string) => ctx.text.indexOf(`- ${path}`);
+    expect(at("shared/zoo-guide.md")).toBeGreaterThan(0);
+    expect(at("shared/zoo-guide.md")).toBeLessThan(at("projects/billing-api/learned/item-119.md"));
+    expect(at("projects/billing-api/learned/item-119.md")).toBeLessThan(
+      at("projects/billing-api/learned/item-118.md"),
+    );
+    expect(at("projects/billing-api/learned/item-000.md")).toBe(-1);
+  });
+
+  it("gives the path of a linked folder on this computer, and its state", () => {
+    const path = "shared/team-notes.md";
+    const card = {
+      path,
+      scope: "shared" as const,
+      project: null,
+      id: "0193a7c2-5b1e-7c3a-9f20-6d1e2a4b8c77",
+      name: "team-notes",
+      description: "Decisions and plans of the team.",
+      start: "README.md",
+      clean: null,
+    };
+    const lineOf = (folder: string | null, state: "ready" | "syncing" | "missing") =>
+      buildContext({
+        folder: "/w/knowledge",
+        task,
+        files: [file(path, 10, { apply: "always" })],
+        linked: [{ card, folder, state }],
+      }).text;
+    const at = "/srv/aw/acme-linked/team-notes";
+    const ready = lineOf(at, "ready");
+    expect(ready).toContain(
+      `## Read when relevant\n- team-notes (linked folder): Decisions and plans of the team. Path: ${at}. Start with README.md.`,
+    );
+    expect(ready).toContain("name its files as `<folder name>/<file>`");
+    expect(ready).not.toContain("syncing");
+    expect(lineOf(at, "syncing")).toContain("still syncing, some files are missing");
+    expect(lineOf(at, "missing")).toContain("not available on this computer now");
+    expect(lineOf(at, "missing")).not.toContain(at);
+    expect(lineOf(null, "syncing")).toContain("not available on this computer now");
+  });
+
   it("warns about a bad front matter", () => {
     const ctx = buildContext({
       folder: "/w/knowledge",

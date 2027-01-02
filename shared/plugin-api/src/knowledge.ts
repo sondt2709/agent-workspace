@@ -149,6 +149,39 @@ export interface SearchHit {
   score: number;
   line: number;
   snippet: string;
+  /** The absolute path on this computer, for a file of a linked folder. */
+  absolute_path?: string;
+}
+
+/** The card of a linked folder: a knowledge file with `type: folder` (knowledge-linked-folders). */
+export interface FolderCard {
+  /** The knowledge path of the card. */
+  path: KnowledgePath;
+  scope: "shared" | "project";
+  project: string | null;
+  id: string;
+  /** The name, safe as a folder name. */
+  name: string;
+  description: string | null;
+  /** The file that an agent reads first, relative to the folder. */
+  start: string | null;
+  /** The time of the last "Delete copies", or null. */
+  clean: string | null;
+}
+
+/** A card that AW does not use. */
+export interface FolderCardProblem {
+  path: KnowledgePath;
+  message: string;
+}
+
+/** A linked folder for the session context and the search on this computer. */
+export interface LinkedFolderView {
+  card: FolderCard;
+  /** The absolute path on this computer, or null when it has none yet. */
+  folder: string | null;
+  /** `ready`, or the reason why files are missing. */
+  state: "ready" | "syncing" | "missing";
 }
 
 export interface Digest {

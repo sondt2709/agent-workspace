@@ -64,6 +64,20 @@ describe("route access", () => {
     ]) {
       expect(access.get(route), route).toBe("person");
     }
+    // Only a person links a folder, edits it, changes its path, deletes copies or unlinks it (openspec
+    // knowledge-linked-folders). An agent reads the list.
+    const folders = "/v1/workspaces/:ws/knowledge/folders";
+    expect(access.get(`GET ${folders}`)).toBe("read");
+    for (const route of [
+      `POST ${folders}/preview`,
+      `POST ${folders}`,
+      `PATCH ${folders}/:id`,
+      `POST ${folders}/:id/preview`,
+      `POST ${folders}/:id/clean`,
+      `DELETE ${folders}/:id`,
+    ]) {
+      expect(access.get(route), route).toBe("person");
+    }
     // The desktop routes (integrate-ui) are person routes, also the reads.
     for (const route of [
       "GET /v1/workspaces/:ws/presence",

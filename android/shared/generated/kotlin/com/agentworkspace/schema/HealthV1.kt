@@ -22,6 +22,7 @@ private val VALUES_8 = setOf("running", "waiting", "paused", "stopped", "crashed
 private val PATTERN_9 = Regex("^[a-z][a-z0-9_]*\\z")
 private val PATTERN_10 = Regex("^[a-z][a-z0-9-]*\\z")
 private val VALUES_11 = setOf("boolean", "choice")
+private val VALUES_12 = setOf("synced", "syncing", "missing", "paused", "error", "off")
 
 /** AW health.yaml. */
 @Serializable
@@ -42,6 +43,7 @@ data class HealthV1(
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("inbox") val inbox: Inbox? = null,
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("agents") val agents: List<AgentsItem>? = null,
     @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("hosts") val hosts: List<HostsItem>? = null,
+    @AwOptional @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("linked_folders") val linkedFolders: List<LinkedFoldersItem>? = null,
 ) {
     init {
         AwChecks.equal(kind, "health", "kind")
@@ -364,6 +366,29 @@ data class HealthV1(
                 AwChecks.maxLength(key, 64, "key")
                 AwChecks.minLength(label, 1, "label")
                 AwChecks.maxLength(label, 100, "label")
+            }
+        }
+    }
+
+    @Serializable
+    data class LinkedFoldersItem(
+        @SerialName("id") val id: String,
+        @SerialName("name") val name: String,
+        @SerialName("state") val state: String,
+        @SerialName("ignored_copies") val ignoredCopies: Long = 0L,
+        @SerialName("ignored_paths") val ignoredPaths: List<String> = emptyList(),
+    ) {
+        init {
+            AwChecks.pattern(id, PATTERN_3, "id")
+            AwChecks.minLength(name, 1, "name")
+            AwChecks.maxLength(name, 100, "name")
+            AwChecks.oneOf(state, VALUES_12, "state")
+            AwChecks.atLeast(ignoredCopies, 0L, "ignored_copies")
+            AwChecks.atMost(ignoredCopies, 9007199254740991L, "ignored_copies")
+            AwChecks.maxItems(ignoredPaths, 20, "ignored_paths")
+            ignoredPaths.forEachIndexed { index, item ->
+                AwChecks.minLength(item, 1, "ignored_paths" + "." + index)
+                AwChecks.maxLength(item, 4096, "ignored_paths" + "." + index)
             }
         }
     }

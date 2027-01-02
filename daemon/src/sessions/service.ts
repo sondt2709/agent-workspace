@@ -3,7 +3,7 @@
 import { assigneeDevice, type Clock } from "@aw/core";
 import type { AgentInfo, HostInfo } from "@aw/plugin-api";
 import type { FetchLike } from "@aw/push-webpush";
-import type { HealthInbox } from "@aw/schema";
+import type { HealthInbox, HealthLinkedFolder } from "@aw/schema";
 import { readFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
@@ -27,6 +27,8 @@ export interface SessionServiceOptions {
   clock: Clock;
   /** The `inbox` part of health.yaml of a workspace (openspec inbox-mattermost). */
   inboxHealth?: (workspace: string) => HealthInbox | null;
+  /** The linked folders of health.yaml (openspec knowledge-linked-folders). */
+  linkedHealth?: (workspace: string) => HealthLinkedFolder[];
   /** The wait of the permission hook. Default 120 s (tests give a short one). */
   permissionTimeoutMs?: number;
   /** The wait before AW looks again for a missing host or agent. Default PREPARE_RETRY_MS. */
@@ -61,6 +63,7 @@ export class SessionService {
   readonly #prepareRetryMs: number;
   readonly #managers = new Map<string, SessionManager>();
   readonly #inboxHealth: ((workspace: string) => HealthInbox | null) | undefined;
+  readonly #linkedHealth: ((workspace: string) => HealthLinkedFolder[]) | undefined;
   /** The session tokens of this device (add-mcp-server, decision 3). */
   readonly tokens: SessionTokens;
   /** Open workspaces with no manager: the host or the agent was missing at the open. */
@@ -96,6 +99,7 @@ export class SessionService {
     this.#prepareRetryMs = options.prepareRetryMs ?? PREPARE_RETRY_MS;
     this.tokens = new SessionTokens(options.settings.home);
     this.#inboxHealth = options.inboxHealth;
+    this.#linkedHealth = options.linkedHealth;
     // The session tokens are secrets of the redaction of each workspace (architecture.md 6.4.2).
     this.tokens.onChange(() => {
       for (const service of this.#services()) this.#redactTokens(service);
@@ -241,6 +245,7 @@ export class SessionService {
       auth: () => auth.state,
       bootMs: this.#bootMs,
       inboxHealth: () => this.#inboxHealth?.(service.id) ?? null,
+      linkedHealth: () => this.#linkedHealth?.(service.id) ?? [],
       // The guard and the "Other folder" check protect each workspace folder of this device.
       workspaceFolders: () => this.workspaceFolders(),
       ...(this.#slotTtlMs === undefined ? {} : { slotTtlMs: this.#slotTtlMs }),
