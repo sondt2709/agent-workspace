@@ -91,6 +91,9 @@ object EngineConfig {
     /** The reconnect interval while the app is open. */
     const val OPEN_RECONNECT_S = 5
 
+    /** The minutes to the next dial through a relay after a failed one (the engine default is 10). */
+    const val RELAY_RECONNECT_M = 1
+
     /** The config version when `generate` wrote none. */
     const val DEFAULT_VERSION = "52"
 

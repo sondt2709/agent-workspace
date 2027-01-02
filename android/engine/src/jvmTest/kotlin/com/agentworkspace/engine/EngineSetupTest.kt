@@ -168,6 +168,7 @@ class EngineSetupTest {
                 val s = setup(paths, networks = emptyList())
                 s.apply(api.client(), Ids.PHONE)
                 assertEquals("20", api.options["reconnectionIntervalS"]!!.jsonPrimitive.content)
+                assertEquals("1", api.options["relayReconnectIntervalM"]!!.jsonPrimitive.content)
                 assertEquals("false", api.options["globalAnnounceEnabled"]!!.jsonPrimitive.content)
                 assertEquals("false", api.options["relaysEnabled"]!!.jsonPrimitive.content)
                 s.appOpen = true
