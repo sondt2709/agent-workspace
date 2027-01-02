@@ -49,6 +49,17 @@ object Texts {
             "custom" to "Decision",
         )
 
+    /** The states of `linked_folders` in `health.yaml`: the same texts as the desktop app. */
+    private val LINKED_FOLDER_STATE =
+        mapOf(
+            "synced" to "Synced",
+            "syncing" to "Syncing",
+            "missing" to "Folder missing",
+            "paused" to "Paused",
+            "error" to "Error",
+            "off" to "Sync is off",
+        )
+
     private val ROLE_LABEL = mapOf("local" to "Local", "remote" to "Remote", "mobile" to "Mobile")
 
     private const val TITLE_MAX = 120
@@ -59,6 +70,8 @@ object Texts {
     fun pauseText(cause: String): String = PAUSE_TEXT[cause] ?: cause.replace('_', ' ')
 
     fun gateLabel(kind: String): String = GATE_LABEL[kind] ?: kind.replace('_', ' ')
+
+    fun linkedFolderState(state: String): String = LINKED_FOLDER_STATE[state] ?: state.replace('_', ' ')
 
     fun roleLabel(role: String?): String = role?.let { ROLE_LABEL[it] ?: it } ?: "Unknown role"
 

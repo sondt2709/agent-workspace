@@ -116,6 +116,23 @@ const credentialName = z
   .max(128);
 /** A knowledge path: shared/… or projects/<project>/… */
 const kbPath = z.string().min(1).max(1024);
+/** An absolute path of this computer, from the folder picker. */
+const absolutePath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((p) => p.startsWith("/"), "an absolute path");
+/** The text of `.awignore` of a linked folder. */
+const ignoreText = z.string().max(256 * 1024);
+const folderIgnore = z
+  .object({
+    text: ignoreText,
+    base: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .nullable(),
+  })
+  .strict();
 /** A path from the workspace root. */
 const wsPath = z.string().min(1).max(1024);
 const ws = { ws: id };
@@ -338,6 +355,61 @@ export const callRequest = z.discriminatedUnion("method", [
       })
       .strict(),
   ),
+  call("kbFolders", z.object(ws).strict()),
+  call(
+    "previewFolder",
+    z.object({ ...ws, path: absolutePath, ignore: ignoreText.optional() }).strict(),
+  ),
+  call(
+    "previewLinkedFolder",
+    z
+      .object({
+        ...ws,
+        folder: id,
+        path: absolutePath.optional(),
+        ignore: ignoreText.optional(),
+      })
+      .strict(),
+  ),
+  call(
+    "linkFolder",
+    z
+      .object({
+        ...ws,
+        body: z
+          .object({
+            path: absolutePath,
+            name: z.string().trim().min(1).max(100),
+            description: z.string().max(500).optional(),
+            start: z.string().max(500).nullable().optional(),
+            project: slug.nullable().optional(),
+            ignore: folderIgnore.optional(),
+          })
+          .strict(),
+      })
+      .strict(),
+  ),
+  call(
+    "editFolder",
+    z
+      .object({
+        ...ws,
+        folder: id,
+        body: z
+          .object({
+            name: z.string().trim().min(1).max(100).optional(),
+            description: z.string().max(500).optional(),
+            start: z.string().max(500).nullable().optional(),
+            project: slug.nullable().optional(),
+            path: absolutePath.optional(),
+            ignore: folderIgnore.optional(),
+          })
+          .strict(),
+      })
+      .strict(),
+  ),
+  call("cleanFolder", z.object({ ...ws, folder: id }).strict()),
+  call("unlinkFolder", z.object({ ...ws, folder: id }).strict()),
   // ---- Files and issues ----
   call("issues", z.object(ws).strict()),
   call("restoreDocument", z.object({ ...ws, path: wsPath }).strict()),
@@ -379,13 +451,8 @@ export const callRequest = z.discriminatedUnion("method", [
     "chooseFolder",
     z
       .object({
-        purpose: z.enum(["checkout", "workspace", "session"]),
-        default_path: z
-          .string()
-          .min(1)
-          .max(4096)
-          .refine((p) => p.startsWith("/"), "an absolute path")
-          .optional(),
+        purpose: z.enum(["checkout", "workspace", "session", "knowledge"]),
+        default_path: absolutePath.optional(),
       })
       .strict(),
   ),

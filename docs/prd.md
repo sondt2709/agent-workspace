@@ -307,6 +307,7 @@ Phase: P1, P2 or P3 (section 10). "Must" means required for the release of that 
 | KB-13 | Each computer must keep the full knowledge history outside the AW folder, with no `.git` folder in a synced folder (decision D16). The history holds the changes from other devices and the device's own edits: AW copies a file before it writes it. The user undoes any change from the desktop and the phone. | P1 |
 | KB-15 | A new computer must get all knowledge and history from a paired computer at pairing (P1). Restore from your storage with the recovery phrase comes in P2. | P1 / P2 |
 | KB-16, KB-17 | Agents must get knowledge from links: GitHub (P1), Google Drive and Linear (P2). The task shows the linked items that the agent read. The AW skill must tell the agent to search the knowledge first. Each question card has "Already in knowledge" with a link to the file. | P1 / P2 |
+| KB-18 | A person must be able to link a local folder as knowledge, for all projects or for one project. AW syncs it to the other computers with the rules of `.gitignore` and `.awignore`, and each agent gets its path on its own computer. The phone shows the state only. | P1 |
 | KB-10 | Knowledge storage must be a plugin. Files is the default. Vector and graph storage come in P3. | P1 / P3 |
 
 ### 8.9 Rules, skill, CLI and plugins

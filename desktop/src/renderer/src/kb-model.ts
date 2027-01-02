@@ -1,6 +1,11 @@
 // The logic of the knowledge and files screens that does not need React
 // (add-desktop-devices-knowledge).
-import type { HistoryEntry, KnowledgeFile, TaskFileEntry } from "../../shared/channels.ts";
+import type {
+  HistoryEntry,
+  KnowledgeFile,
+  LinkedFolder,
+  TaskFileEntry,
+} from "../../shared/channels.ts";
 
 export type KbGroup = "Rules" | "Knowledge" | "Learned";
 export const KB_GROUPS: KbGroup[] = ["Rules", "Knowledge", "Learned"];
@@ -69,9 +74,34 @@ export function depthOf(entry: TaskFileEntry): number {
   return entry.name.split("/").length - 1;
 }
 
-/** "12 KB", "1.2 MB". */
+/** "12 KB", "1.2 MB", "3.9 GB". */
 export function sizeText(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** The state of a linked folder on a computer; null: the computer wrote no state yet. */
+export const FOLDER_STATE: Record<LinkedFolder["state"], string> = {
+  synced: "Synced",
+  syncing: "Syncing",
+  missing: "Folder missing",
+  paused: "Paused",
+  error: "Error",
+  off: "Sync is off",
+};
+
+/** "1 file", "12 files". */
+export function filesText(count: number): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "file" : "files"}`;
+}
+
+/** The computers that have copies of ignored files. */
+export function computersWithCopies(
+  folder: LinkedFolder,
+): { device: string; count: number; paths: string[] }[] {
+  return folder.computers
+    .filter((c) => c.ignored_copies > 0)
+    .map((c) => ({ device: c.device, count: c.ignored_copies, paths: c.ignored_paths }));
 }

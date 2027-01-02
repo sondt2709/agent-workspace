@@ -192,6 +192,21 @@ const usageWindow = z.looseObject({
 });
 
 /** `tasks/devices/<device>/health.yaml`: at most once per 60 s (docs/architecture.md 4.6.12). */
+/** The state of a linked folder on one computer (openspec knowledge-linked-folders). */
+export const linkedFolderState = z.enum(["synced", "syncing", "missing", "paused", "error", "off"]);
+
+/** A linked folder on this device. It has no absolute path: that is personal data. */
+export const healthLinkedFolder = z.looseObject({
+  id: uuidv7,
+  name: z.string().min(1).max(100),
+  state: linkedFolderState,
+  /** The files that synced before and that a rule ignores now. */
+  ignored_copies: z.int().min(0).default(0),
+  /** At most 20 of these files, relative to the folder. */
+  ignored_paths: z.array(z.string().min(1).max(4096)).max(20).default([]),
+});
+export type HealthLinkedFolder = z.infer<typeof healthLinkedFolder>;
+
 export const healthV1 = z.looseObject({
   kind: z.literal("health"),
   schema: z.literal(1),
@@ -262,6 +277,8 @@ export const healthV1 = z.looseObject({
    */
   agents: z.array(agentDescription).max(20).optional(),
   hosts: z.array(hostDescription).max(20).optional(),
+  /** The linked folders of this device. Absent in files of an older awd. */
+  linked_folders: z.array(healthLinkedFolder).optional(),
 });
 export type HealthDocument = z.infer<typeof healthV1>;
 

@@ -317,6 +317,57 @@ describe("calls of the devices, knowledge and files screens", () => {
     expect(accept).toHaveBeenCalledWith("-", "s1", { force: true, comment: "ok" });
   });
 
+  it("sends the actions of a linked folder, and refuses a relative path and other fields", async () => {
+    const editFolder = vi.fn(() => Promise.resolve({}));
+    const linkFolder = vi.fn(() => Promise.resolve({}));
+    const previewFolder = vi.fn(() => Promise.resolve({}));
+    const previewLinkedFolder = vi.fn(() => Promise.resolve({}));
+    const d = deps(
+      {},
+      {
+        knowledge: {
+          editFolder,
+          linkFolder,
+          previewFolder,
+          previewLinkedFolder,
+        } as unknown as Partial<KnowledgeCallClient>,
+      },
+    );
+    const send = async (method: string, args: unknown) =>
+      (await dispatchCall({ method, args }, d)).ok;
+    const fields = {
+      description: "Notes",
+      start: null,
+      project: "billing-api",
+      path: "/data/new",
+      ignore: { text: "/docs/\n", base: null },
+    };
+    expect(await send("editFolder", { ws: "-", folder: "f1", body: fields })).toBe(true);
+    expect(editFolder).toHaveBeenCalledWith("-", "f1", fields);
+    for (const bad of [
+      { path: "notes" },
+      { name: " " },
+      { project: "../x" },
+      { clean: true },
+      { ignore: { text: "", base: "../x" } },
+    ]) {
+      expect(await send("editFolder", { ws: "-", folder: "f1", body: bad })).toBe(false);
+    }
+    const ignore = { text: "/docs/\n", base: null };
+    const body = { path: "/data/notes", name: "team-notes", project: null, ignore };
+    expect(await send("linkFolder", { ws: "-", body })).toBe(true);
+    expect(linkFolder).toHaveBeenCalledWith("-", body);
+    expect(await send("previewFolder", { ws: "-", path: "../notes" })).toBe(false);
+    expect(await send("linkFolder", { ws: "-", body: { ...body, clean: true } })).toBe(false);
+    const rules = { ws: "-", ignore: "/docs/\n" };
+    expect(await send("previewFolder", { ...rules, path: "/data/notes" })).toBe(true);
+    expect(previewFolder).toHaveBeenCalledWith("-", "/data/notes", "/docs/\n");
+    const at = { path: "/data/new", ignore: "/docs/\n" };
+    expect(await send("previewLinkedFolder", { ws: "-", folder: "f1", ...at })).toBe(true);
+    expect(previewLinkedFolder).toHaveBeenCalledWith("-", "f1", at);
+    expect(await send("previewLinkedFolder", { ws: "-", folder: "f1", path: "x" })).toBe(false);
+  });
+
   it("reads the instructions file of a project, or null when it does not exist", async () => {
     const read = vi.fn((_ws: string, path: string) =>
       path.startsWith("projects/billing-api/")

@@ -9,6 +9,8 @@ import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "n
 import { parse } from "yaml";
 import { ServiceError } from "./errors.ts";
 
+export { folderName } from "@aw/core";
+
 /** The entries that a workspace folder may have before its `tasks/workspace.yaml` arrives. */
 export const WORKSPACE_ENTRIES = new Set(["tasks", "knowledge", "secure", ".DS_Store"]);
 /** The last suffix that the rule tries: `<name>-aw99`. */
@@ -22,6 +24,8 @@ export interface FolderContext {
   registered: { id: string; path: string }[];
   /** The checkouts of this device, from its bindings in each open workspace. */
   checkouts: string[];
+  /** The linked folders of this device (openspec knowledge-linked-folders). */
+  linked?: string[];
   /** The folders of the joins that run now, with the workspace id of each join. */
   reserved: { id: string; path: string }[];
 }
@@ -34,20 +38,6 @@ export interface FolderChoice {
   root: string;
   /** One sentence when the rule skipped a taken name, else null. */
   note: string | null;
-}
-
-/**
- * A safe folder name from the free-text workspace name: no path separator, no dot segment, no
- * control character. It falls back to `fallback`.
- */
-export function folderName(name: string, fallback: string): string {
-  const clean = [...name]
-    .map((ch) => (ch.charCodeAt(0) < 0x20 || '/\\:*?"<>|'.includes(ch) ? "-" : ch))
-    .join("")
-    .replace(/^[.\s-]+/, "")
-    .replace(/[.\s]+$/, "")
-    .slice(0, 100);
-  return clean.length > 0 ? clean : fallback;
 }
 
 /** The fields of `<root>/tasks/workspace.yaml`: null when there is no file, `{}` when it is bad. */
@@ -222,6 +212,14 @@ export async function checkFolderSafety(
       throw new ServiceError(
         "conflict",
         `${root} is in the project checkout ${checkout} or holds it: choose a folder outside it`,
+      );
+    }
+  }
+  for (const linked of context.linked ?? []) {
+    if (around(await realOf(linked))) {
+      throw new ServiceError(
+        "conflict",
+        `${root} is in the linked folder ${linked} or holds it: choose a folder outside it`,
       );
     }
   }

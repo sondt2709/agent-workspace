@@ -1,7 +1,13 @@
 // The context builder: the knowledge of a session by scope and apply mode, with the size budget
 // and a warning for each dropped file (docs/architecture.md 4.8.1, prd KB-09, design decision 11).
 // The agent reads the files itself: the text is a short header and a list, below the hook limit.
-import type { ContextFile, ContextWarning, KnowledgeFile, SessionContext } from "@aw/plugin-api";
+import type {
+  ContextFile,
+  ContextWarning,
+  KnowledgeFile,
+  LinkedFolderView,
+  SessionContext,
+} from "@aw/plugin-api";
 import { instructionsPath } from "@aw/schema";
 import { matchesGlob } from "node:path";
 
@@ -14,7 +20,7 @@ const DESCRIPTION_LIMIT = 200;
 export type ContextSource = Pick<
   KnowledgeFile,
   "path" | "scope" | "project" | "size" | "rule" | "title" | "front_matter" | "front_matter_error"
->;
+> & { learned?: boolean };
 
 export interface ContextTask {
   id: string;
@@ -36,7 +42,15 @@ export interface ContextInput {
   folder: string;
   load_limit?: number;
   text_limit?: number;
+  /** The linked folders of the workspace on this computer (openspec knowledge-linked-folders). */
+  linked?: LinkedFolderView[];
 }
+
+const LINKED_STATE = {
+  ready: "",
+  syncing: " It is still syncing, some files are missing.",
+  missing: " It is not available on this computer now.",
+} as const;
 
 const number = (n: number) => n.toLocaleString("en-US");
 
@@ -92,6 +106,7 @@ export function buildContext(input: ContextInput): SessionContext {
     .filter((f) => f.scope === "shared" || f.project === task.project)
     .filter((f) => f.path.normalize("NFKC").toLowerCase() !== instructions)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const linked = new Map((input.linked ?? []).map((view) => [view.card.path, view]));
   const warnings: ContextWarning[] = [];
   const candidates: Candidate[] = [];
   const out: ContextFile[] = [];
@@ -108,7 +123,9 @@ export function buildContext(input: ContextInput): SessionContext {
     }
     const project = file.scope === "project";
     const mode = file.front_matter.apply;
-    if (file.rule) {
+    if (linked.has(file.path)) {
+      add(file, "relevant", "linked folder");
+    } else if (file.rule) {
       candidates.push({ file, priority: project ? 0 : 1, reason: "rule" });
     } else if (mode === "always") {
       candidates.push({ file, priority: project ? 2 : 3, reason: "always" });
@@ -152,8 +169,21 @@ export function buildContext(input: ContextInput): SessionContext {
     `The files are in ${input.folder}. Read each file of "Read now" before you act. Read the other files when their condition applies. Search with \`aw kb search <terms>\`.`,
     `Budget: ${number(used)} of ${number(loadLimit)} characters in "Read now".`,
   ];
+  if (out.some((f) => linked.has(f.path))) {
+    header.push(
+      "A linked folder has another path on each computer. In a text for another computer, name its files as `<folder name>/<file>`.",
+    );
+  }
   const describe = (f: ContextFile): string => {
     const file = files.find((x) => x.path === f.path)!;
+    const view = linked.get(f.path);
+    if (view) {
+      const { card, folder, state } = view;
+      const about = oneLine(card.description ?? "no description").replace(/\.$/, "");
+      const where = folder === null || state === "missing" ? "" : ` Path: ${folder}.`;
+      const start = card.start === null || where === "" ? "" : ` Start with ${card.start}.`;
+      return `- ${card.name} (linked folder): ${about}.${where}${start}${LINKED_STATE[folder === null ? "missing" : state]}`;
+    }
     switch (f.section) {
       case "read_now":
         return `- ${f.path} (${number(f.size)} characters; ${f.reason})`;
@@ -173,8 +203,22 @@ export function buildContext(input: ContextInput): SessionContext {
     { title: "## Read when relevant", section: "relevant" },
     { title: "## Read before you change matching files", section: "matching" },
   ];
+  // The items of people by path, then the learned items, the newest first: a list that is too long
+  // loses the oldest learned items (openspec knowledge-linked-folders).
+  const learnedAt = new Map(
+    files.filter((f) => f.learned).map((f) => [f.path, f.front_matter.learned_at ?? ""]),
+  );
+  const byAge = (a: ContextFile, b: ContextFile) => {
+    const [x, y] = [learnedAt.get(a.path), learnedAt.get(b.path)];
+    if (x === undefined || y === undefined)
+      return Number(x !== undefined) - Number(y !== undefined);
+    return x === y ? 0 : x < y ? 1 : -1;
+  };
   const lines = new Map(
-    sections.map((s) => [s.section, out.filter((f) => f.section === s.section).map(describe)]),
+    sections.map((s) => {
+      const list = out.filter((f) => f.section === s.section);
+      return [s.section, (s.section === "relevant" ? list.sort(byAge) : list).map(describe)];
+    }),
   );
   const notListed = out.filter((f) => f.section === "not_listed").length;
   let omitted = 0;

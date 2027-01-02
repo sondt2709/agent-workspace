@@ -13,6 +13,13 @@ import type {
   InboxSourceStatus,
   SourceInput,
 } from "@aw/client/inbox-api";
+import type {
+  FolderEditInput,
+  FolderLinkInput,
+  LinkedFolder,
+  LinkedFolderList,
+  LinkedFolderPreview,
+} from "@aw/client/knowledge";
 import type { QueuesReply } from "@aw/client/queues";
 import type { TerminalReply } from "@aw/client/terminal";
 import type {
@@ -73,6 +80,14 @@ export type {
   InboxSourceStatus,
   SourceInput,
 } from "@aw/client/inbox-api";
+export type {
+  FolderEditInput,
+  FolderIgnoreInput,
+  FolderLinkInput,
+  LinkedFolder,
+  LinkedFolderList,
+  LinkedFolderPreview,
+} from "@aw/client/knowledge";
 export type * from "@aw/client/queues";
 export type * from "@aw/client/terminal";
 export type * from "@aw/client/types";
@@ -100,7 +115,7 @@ export interface LoginItemState {
 export type Appearance = "system" | "light" | "dark";
 
 /** What the person picks a folder for (openspec create-flows). */
-export type FolderPurpose = "checkout" | "workspace" | "session";
+export type FolderPurpose = "checkout" | "workspace" | "session" | "knowledge";
 
 /** The folder of the native picker: `path` null on cancel; `git` true when it has `.git`. */
 export interface ChosenFolder {
@@ -260,6 +275,17 @@ export interface CallMap extends SetupCallMap {
   };
   kbReject: { args: Ws & { suggestion: string; comment?: string }; result: Suggestion };
   kbDigest: { args: Ws & { date?: string }; result: Digest };
+  /** The linked folders (openspec knowledge-linked-folders). */
+  kbFolders: { args: Ws; result: LinkedFolderList };
+  previewFolder: { args: Ws & { path: string; ignore?: string }; result: LinkedFolderPreview };
+  previewLinkedFolder: {
+    args: Ws & { folder: string; path?: string; ignore?: string };
+    result: LinkedFolderPreview;
+  };
+  linkFolder: { args: Ws & { body: FolderLinkInput }; result: LinkedFolder };
+  editFolder: { args: Ws & { folder: string; body: FolderEditInput }; result: LinkedFolder };
+  cleanFolder: { args: Ws & { folder: string }; result: LinkedFolder };
+  unlinkFolder: { args: Ws & { folder: string }; result: LinkedFolder };
   // ---- Files and issues ----
   issues: { args: Ws; result: Issue[] };
   restoreDocument: { args: Ws & { path: string }; result: RestoreReply };

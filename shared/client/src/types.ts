@@ -366,7 +366,7 @@ export type SyncEngineState =
 export interface SyncFolderStatus {
   folder: string;
   workspace: string;
-  kind: "tasks" | "knowledge" | "secure";
+  kind: "tasks" | "knowledge" | "secure" | "linked";
   needItems: number;
   needBytes: number;
   remoteState: string;

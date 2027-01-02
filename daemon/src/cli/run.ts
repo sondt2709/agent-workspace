@@ -661,6 +661,7 @@ export async function run(argv: string[], io: CliIo, deps: CliDeps = {}): Promis
     wsName,
     print,
     readText,
+    cwd,
     inputError: (message) => new InputError(message),
     notApplied: (message) => {
       io.stderr(`${message}\n`);

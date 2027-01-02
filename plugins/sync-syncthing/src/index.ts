@@ -4,6 +4,7 @@ export const packageName = "@aw/sync-syncthing";
 export * from "./config.ts";
 export * from "./engine-log.ts";
 export * from "./journal.ts";
+export * from "./linked.ts";
 export * from "./network.ts";
 export * from "./peers.ts";
 export * from "./pins.ts";

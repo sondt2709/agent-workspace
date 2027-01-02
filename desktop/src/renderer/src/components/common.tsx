@@ -360,11 +360,14 @@ export function InfoLabel({ label, info }: { label: string; info: string }) {
   return (
     <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
       {label}
-      <Tooltip title={info}>
+      <Tooltip title={info} enterDelay={0}>
         <Box
           component="span"
           role="img"
           tabIndex={0}
+          // The icon is in the label of a field. A click on a label moves the focus to the field,
+          // and the explanation closes.
+          onClick={(event) => event.preventDefault()}
           sx={{ display: "inline-flex", pointerEvents: "auto", cursor: "help" }}
         >
           <InfoOutlined sx={{ fontSize: 14 }} />

@@ -18,6 +18,7 @@ Phase 1 is complete. The repository has these parts:
 - The setup check (`aw doctor`, `GET /v1/doctor`) in `daemon/src/service/doctor.ts`.
 - The continuity rules in `daemon/src/continuity/`: a stop with its cause and the resume of a person, pauses, usage limits from `aw-statusline`, sign-in state, agent queue, watchdog, test slots, wake branch, device health, self-update with the rollback launcher.
 - The npm package build (`daemon/scripts/build.ts`) and `THIRD_PARTY_NOTICES` (with a copy in the APK).
+- The linked folders in `daemon/src/service/linked-folders.ts`: local folders as knowledge, with their ignore rules in `shared/core/src/ignore/`.
 - `plugins/kb-files` (the knowledge store) and `plugins/sync-syncthing` (the sync engine, its pins and the conflict resolver).
 - `plugins/host-tmux` and `plugins/host-orca` (the optional Orca session host and its fake CLI).
 - `plugins/agent-claude`: the AW plugin for Claude Code with its `.mcp.json`, and the fake agent.

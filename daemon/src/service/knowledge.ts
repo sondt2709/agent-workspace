@@ -11,6 +11,9 @@ import {
   KnowledgeError,
   parseKnowledgePath,
   readFrontMatter,
+  sameFolder,
+  searchFolders,
+  sortHits,
   type ReconcileResult,
 } from "@aw/kb-files";
 import type {
@@ -20,6 +23,7 @@ import type {
   KnowledgeFile,
   KnowledgeScope,
   KnowledgeVersion,
+  LinkedFolderView,
   SearchHit,
   SessionContext,
   Suggestion,
@@ -101,6 +105,16 @@ function personOnly(what: string, caller: NonNullable<KnowledgeCaller>): Service
   );
 }
 
+/** What the linked folder service gives to the knowledge (openspec knowledge-linked-folders). */
+export interface LinkedSource {
+  /** A knowledge file changed: a card can be new, changed or gone. */
+  changed(): void;
+  /** The linked folders on this computer, with their state now. */
+  views(): Promise<LinkedFolderView[]>;
+  /** The paths for one project and for all projects. With no argument: all paths. */
+  paths(project?: string | null): string[];
+}
+
 export interface LearnRequest {
   task: TaskView;
   title: string;
@@ -117,6 +131,7 @@ export class KnowledgeService {
   readonly #clock: Clock;
   readonly #log: Logger;
   #watcher: TreeWatcher | null = null;
+  #linked: LinkedSource | null = null;
   /** The clock time of the next planned reconcile, or null. */
   #due: number | null = null;
   #closed = false;
@@ -132,6 +147,24 @@ export class KnowledgeService {
       clock: options.clock,
       taskKey: options.taskKey,
     });
+  }
+
+  connectLinked(source: LinkedSource): void {
+    this.#linked = source;
+  }
+
+  /** The paths of the linked folders that a session of a project can read. */
+  linkedPaths(project?: string | null): string[] {
+    return this.#linked?.paths(project) ?? [];
+  }
+
+  /**
+   * An agent can change the text of a card. The link itself, "Delete copies" and the unlink are
+   * actions of a person.
+   */
+  #checkCard(caller: KnowledgeCaller, before: string | null, after: string | null): void {
+    if (caller && !sameFolder(before, after))
+      throw personOnly("A change of a linked folder", caller);
   }
 
   get #human(): string {
@@ -198,6 +231,7 @@ export class KnowledgeService {
     if (result.next_check_at !== null) {
       this.#schedule(result.next_check_at - this.#clock.now());
     }
+    this.#linked?.changed();
     return result;
   }
 
@@ -263,14 +297,30 @@ export class KnowledgeService {
         );
       }
     }
-    return mapped(() =>
-      this.store.write({
+    return mapped(async () => {
+      if (caller) {
+        const now = await this.store.read(input.path).catch((error: unknown) => {
+          if (error instanceof KnowledgeError && error.code === "not_found") return null;
+          throw error;
+        });
+        this.#checkCard(caller, now?.content ?? null, input.content);
+      }
+      const result = await this.store.write({
         path: input.path,
         content: input.content,
         ...(input.base !== undefined ? { base: input.base } : {}),
         author: caller?.agent ?? this.#human,
         kind: "edit",
-      }),
+      });
+      this.#linked?.changed();
+      return result;
+    });
+  }
+
+  /** Deletes a knowledge file as the person. Undo gives it back. */
+  remove(path: string): Promise<ChangeResult> {
+    return mapped(() =>
+      this.store.write({ path, content: null, author: this.#human, kind: "delete" }),
     );
   }
 
@@ -280,11 +330,32 @@ export class KnowledgeService {
 
   /** Undo by the human, or by the agent of a session (the approval rules apply to the agent). */
   undo(change: string, caller: KnowledgeCaller = null): Promise<ChangeResult> {
-    return mapped(() => this.store.undo(change, caller?.agent ?? this.#human));
+    return mapped(async () => {
+      const result = await this.store.undo(
+        change,
+        caller?.agent ?? this.#human,
+        (_path, before, after) => this.#checkCard(caller, before, after),
+      );
+      this.#linked?.changed();
+      return result;
+    });
   }
 
-  search(q: string, scope: KnowledgeScope, limit?: number): Promise<SearchHit[]> {
-    return mapped(() => this.store.search(q, { scope, ...(limit ? { limit } : {}) }));
+  /** The knowledge files, and the text files of the linked folders on this computer. */
+  search(q: string, scope: KnowledgeScope, limit = 20): Promise<SearchHit[]> {
+    return mapped(async () => {
+      const folders = ((await this.#linked?.views()) ?? []).filter(
+        ({ card }) =>
+          scope.kind === "all" ||
+          (scope.kind === "shared" ? card.scope === "shared" : card.project === scope.project),
+      );
+      const [files, linked] = await Promise.all([
+        this.store.search(q, { scope, limit }),
+        // Not in the queue of the store: a large folder must not hold a write.
+        searchFolders(folders, q, limit),
+      ]);
+      return sortHits([...files, ...linked], limit);
+    });
   }
 
   /**
@@ -389,7 +460,7 @@ export class KnowledgeService {
     if (!task.project) {
       throw new ServiceError("invalid_input", `The task ${task.key ?? task.id} has no project`);
     }
-    return mapped(() =>
+    return mapped(async () =>
       this.store.context(
         {
           id: task.id,
@@ -399,7 +470,10 @@ export class KnowledgeService {
           first_message: task.first_message ?? "",
           ...(options.paths ? { paths: options.paths } : {}),
         },
-        options.load_limit ? { load_limit: options.load_limit } : {},
+        {
+          linked: (await this.#linked?.views()) ?? [],
+          ...(options.load_limit ? { load_limit: options.load_limit } : {}),
+        },
       ),
     );
   }

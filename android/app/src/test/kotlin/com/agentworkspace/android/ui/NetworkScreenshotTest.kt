@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.agentworkspace.control.LinkedFolderRow
 import com.agentworkspace.control.NetworkTexts
 import com.agentworkspace.control.PushState
 import com.agentworkspace.engine.EngineState
@@ -37,6 +38,7 @@ class NetworkScreenshotTest {
     private fun devices(
         name: String,
         network: WorkspaceNetwork,
+        linkedFolders: List<LinkedFolderRow> = emptyList(),
     ) {
         compose.setContent {
             AwTheme {
@@ -55,6 +57,7 @@ class NetworkScreenshotTest {
                         onAddCredential = {},
                         onPair = {},
                         network = network,
+                        linkedFolders = linkedFolders,
                     )
                 }
             }
@@ -72,6 +75,19 @@ class NetworkScreenshotTest {
         devices(
             "devices-network-own-412dp",
             WorkspaceNetwork(NetworkChoice.OWN, NetworkChoice.OWN, "https://203.0.113.10:8443/"),
+        )
+
+    /** The section "Linked folders" (openspec knowledge-linked-folders). */
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h900dp-night-xxhdpi")
+    fun devicesWithLinkedFolders() =
+        devices(
+            "devices-linked-folders-412dp",
+            WorkspaceNetwork(),
+            listOf(
+                LinkedFolderRow("a", "team-notes", listOf("macbook-pro: Synced", "ubuntu-01: Syncing")),
+                LinkedFolderRow("b", "runbooks", listOf("macbook-pro: Folder missing", "ubuntu-01: Synced")),
+            ),
         )
 
     @Test

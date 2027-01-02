@@ -34,6 +34,7 @@ const log = { info() {}, warn() {}, error() {}, child: () => log } as unknown as
 
 interface Extra {
   withImages?: boolean;
+  linked?: string[];
   /** The session choices of the topic (openspec inbox-topic-agent). */
   session?: Partial<TopicSession>;
   useOrca?: boolean;
@@ -78,6 +79,7 @@ async function startSession(projects: string[], checkouts: string[], extra: Extr
     stateDir: join(home, "inbox", "ws-1"),
     knowledgeDir: knowledge,
     ...(extra.withImages ? { imagesDir: images } : {}),
+    linkedDirs: () => extra.linked ?? [],
     checkouts: () => Promise.resolve(checkouts),
     session: "01a20400-0000-7000-8000-00000000aa01",
     key: projects.length === 0 ? "direct" : "api-platform",
@@ -162,13 +164,15 @@ describe("Topic session launch", () => {
     expect(write(join(home, "inbox", "ws-1", "state.json"))).not.toBeNull();
   });
 
-  it("reads the knowledge, the images of the asks and the checkouts of its projects", async () => {
+  it("reads the knowledge, the linked folders, the images of the asks and the checkouts of its projects", async () => {
     const checkout = "/srv/code/billing-api";
+    const linked = "/srv/notes/team-notes";
     const { triage, knowledge, images } = await startSession(["billing-api", "web"], [checkout], {
       withImages: true,
+      linked: [linked],
     });
     expect(await readsOf(triage.id)).toEqual(
-      [knowledge, images, checkout].map((dir) => `Read(/${dir}/**)`),
+      [knowledge, linked, images, checkout].map((dir) => `Read(/${dir}/**)`),
     );
     const guide = await readFile(sessionPaths(home!, triage.id).context, "utf8");
     expect(guide).toContain("one project of `billing-api`, `web` that fits the messages, or null");
