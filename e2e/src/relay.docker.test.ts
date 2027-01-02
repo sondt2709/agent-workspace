@@ -69,6 +69,16 @@ async function connectionType(device: Device, peerSyncId: string): Promise<strin
   return peer?.connected ? (peer.type ?? "") : null;
 }
 
+/** The time and the error of the last dial of an address by the engine of a device. */
+async function lastDial(device: Device, address: string) {
+  const result = await exec(device, ["node", "-e", ENGINE_GET, "/rest/system/status"]);
+  if (result.code !== 0) return null;
+  const { lastDialStatus } = JSON.parse(result.stdout) as {
+    lastDialStatus: Record<string, { when: string; error: string | null }>;
+  };
+  return lastDialStatus[address] ?? null;
+}
+
 let relayAddress = "";
 
 beforeAll(async () => {
@@ -101,6 +111,39 @@ afterAll(async () => {
 describe("sync through an own relay", () => {
   let idA = "";
   let idB = "";
+
+  const relayConnection = () =>
+    waitFor(
+      async () => {
+        const type = await connectionType(A, idB);
+        return type?.startsWith("relay") ? type : null;
+      },
+      240_000,
+      "a relay connection from A to B",
+      2000,
+    );
+
+  /** Makes a task on B and waits for it on A. Returns its key. */
+  async function syncTask(title: string): Promise<string> {
+    const { task } = await awJson<{ task: { id: string; key: string } }>(B, [
+      "task",
+      "create",
+      "--project",
+      "demo-api",
+      "--title",
+      title,
+      "--first-message",
+      "This task syncs through the relay.",
+    ]);
+    await waitFor(
+      async () =>
+        (await exec(A, ["test", "-f", `${WORKSPACE}/tasks/${task.id}/task.yaml`])).code === 0,
+      120_000,
+      "the task of B on A",
+      2000,
+    );
+    return task.key;
+  }
 
   it("1. pairs ubuntu-01 with macbook-pro on the LAN", async () => {
     expect((await aw(A, ["workspace", "init", WORKSPACE, "--name", "demo"])).code).toBe(0);
@@ -229,34 +272,34 @@ describe("sync through an own relay", () => {
       expect((await aw(device, ["sync", "pause"])).code).toBe(0);
       expect((await aw(device, ["sync", "resume"])).code).toBe(0);
     }
-    const type = await waitFor(
-      async () => {
-        const t = await connectionType(A, idB);
-        return t?.startsWith("relay") ? t : null;
-      },
-      240_000,
-      "a relay connection from A to B",
-      2000,
-    );
+    const type = await relayConnection();
     evidence("relay-connection", { from: A, to: B, type });
-    const created = await awJson<{ task: { id: string; key: string } }>(B, [
-      "task",
-      "create",
-      "--project",
-      "demo-api",
-      "--title",
-      "Through the relay",
-      "--first-message",
-      "This task syncs through the relay.",
-    ]);
-    await waitFor(
-      async () =>
-        (await exec(A, ["test", "-f", `${WORKSPACE}/tasks/${created.task.id}/task.yaml`])).code ===
-        0,
-      120_000,
-      "the task of B on A",
-      2000,
-    );
-    evidence("task-through-relay", { task: created.task.key, type });
+    const key = await syncTask("Through the relay");
+    evidence("task-through-relay", { task: key, type });
   });
+
+  // Openspec sync-relay-reconnect: with the engine default, the next dial comes after 10 minutes.
+  it("4. connects and syncs again after a restart of the relay", async () => {
+    expect((await composeRelay(["stop", "-t", "1", "relay"])).code).toBe(0);
+    for (const [device, peer] of [
+      [A, idB],
+      [B, idA],
+    ] as const) {
+      await waitFor(
+        async () => (await connectionType(device, peer)) === null,
+        30_000,
+        `${device} lost the relay connection`,
+      );
+    }
+    // The engines dial at once after the lost connection. The relay stays away for these dials.
+    await new Promise((resolve) => setTimeout(resolve, 20_000));
+    for (const device of [A, B]) {
+      evidence("last-dial", { device, dial: await lastDial(device, relayAddress) });
+    }
+    expect((await composeRelay(["start", "relay"])).code).toBe(0);
+    const started = Date.now();
+    await relayConnection();
+    evidence("relay-restart", { seconds: Math.round((Date.now() - started) / 1000) });
+    await syncTask("After the relay restart");
+  }, 600_000);
 });

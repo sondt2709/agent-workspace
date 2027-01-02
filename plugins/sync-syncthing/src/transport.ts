@@ -61,6 +61,9 @@ import { EngineSupervisor, type EngineState, type SyncLogger } from "./superviso
 /** The reconnect interval while a new peer is not connected yet, and after (docs/phase-1.md 6.2). */
 export const PAIRING_RECONNECT_S = 5;
 export const NORMAL_RECONNECT_S = 60;
+/** The time to the next dial through a relay after a failed one. The engine default is 10 minutes:
+ * a short stop of the relay then stops the sync that long (openspec sync-relay-reconnect). */
+export const RELAY_RECONNECT_M = 1;
 /** A connection that lasts this long ends the short interval (a peer that does not know this
  * device yet, or a paused peer, closes the connection at once). */
 export const PAIRING_STABLE_MS = 5000;
@@ -324,6 +327,7 @@ export class SyncthingTransport implements SyncTransport {
     await this.#patchChanged(rest, {
       ...this.networkOptions,
       reconnectionIntervalS: this.#pairing.size > 0 ? PAIRING_RECONNECT_S : NORMAL_RECONNECT_S,
+      relayReconnectIntervalM: RELAY_RECONNECT_M,
     });
     const me = this.#supervisor.deviceId!;
     const devices = await rest.devices();

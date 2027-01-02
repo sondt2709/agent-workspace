@@ -194,7 +194,7 @@ systemd user manager (linger: starts at boot, no login) · macOS laptop: LaunchA
 5. **Scans**: after each own write, awd calls a targeted REST scan (about 1.3 s to the other device on a LAN). "Sync now" always starts with a scan. A busy log file can lag up to 8 s.
 6. **Sync before implement**: the `knowledge` and `secure` folders must be complete on a device before an agent implements there. The task shows "Waiting for sync: knowledge 92 %". The `tasks` folder is not checked, because agents write to it all the time. Terminal output never goes through file sync (4.10).
 7. **Presence**: each awd writes a heartbeat event every 30 s. A device is offline for the others after 90 s with no new heartbeat. The Syncthing connection state is only a hint: a frozen laptop still showed as connected for 2 min.
-8. **Reconnect interval**: 5 s during pairing and while the phone app is open, else 60 s on computers and 20 s on the phone (VS1, VM6).
+8. **Reconnect interval**: 5 s during pairing and while the phone app is open, else 60 s on computers and 20 s on the phone (VS1, VM6). A dial through a relay comes again after 1 min.
 
 ### 4.5 Agents and sessions
 1. **Terminal mode** (P1, works with a plan): AW starts the user's own `claude` in the session host through the fixed launcher (4.6.2). The user signs in on Anthropic's own page. Launch: `claude --session-id <uuid> -n <task-key> --plugin-dir <aw-plugin> --settings <session-settings> --permission-mode <mode> --allowedTools "Bash(aw ask *)" ... "Bash(aw thread *)" "mcp__plugin_aw_aw__*" -- "<first input>"` (one `Bash` rule per agent command, `phase-1.md` 9.1.6).

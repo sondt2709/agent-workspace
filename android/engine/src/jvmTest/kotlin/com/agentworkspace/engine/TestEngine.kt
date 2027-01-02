@@ -190,6 +190,7 @@ class FakeEngineApi(
             put("natEnabled", false)
             put("announceLANAddresses", false)
             put("reconnectionIntervalS", EngineConfig.PHONE_RECONNECT_S)
+            put("relayReconnectIntervalM", 10)
             put("listenAddresses", JsonArray(listOf(JsonPrimitive(EngineConfig.DEFAULT_LISTEN))))
         }
     val devices: MutableMap<String, JsonObject> = ConcurrentHashMap()

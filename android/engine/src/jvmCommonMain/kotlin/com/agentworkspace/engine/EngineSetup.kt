@@ -50,7 +50,10 @@ class EngineSetup(
     fun wantedOptions(): JsonObject =
         JsonObject(
             Network.options(engineSettings().listen, setupSettings().networks) +
-                ("reconnectionIntervalS" to JsonPrimitive(reconnectS())),
+                mapOf(
+                    "reconnectionIntervalS" to JsonPrimitive(reconnectS()),
+                    "relayReconnectIntervalM" to JsonPrimitive(EngineConfig.RELAY_RECONNECT_M),
+                ),
         )
 
     /** Sends the options that differ from [current]; true when it sent a change. */
