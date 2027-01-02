@@ -16,5 +16,5 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Run the relay test 20 times with the fix. Each run passes.
-- [ ] 5.2 Run the checks of all folders, `task android:check` and the full Docker suite.
+- [x] 5.1 Run the relay test 20 times with the fix. Each run passes.
+- [x] 5.2 Run the checks of all folders, `task android:check` and the full Docker suite.

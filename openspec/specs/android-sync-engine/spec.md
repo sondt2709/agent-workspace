@@ -140,3 +140,11 @@ The ignore list of the `tasks` folder on the phone SHALL have `!/*/artifacts/<ph
 #### Scenario: Ignore list of Pixel 9
 - **WHEN** the engine of pixel-9 starts with no download request
 - **THEN** the ignore list has `!/*/artifacts/pixel-9`, `!/inbox/artifacts/pixel-9` and then `/*/artifacts`
+
+### Requirement: Relay reconnect interval on the phone
+The app SHALL set the engine option `relayReconnectIntervalM` to 1 in its config step, while the app is open and while it is closed.
+
+#### Scenario: Existing config on the phone
+- **WHEN** the engine starts with `relayReconnectIntervalM` 10
+- **THEN** the app sends the value 1
+
