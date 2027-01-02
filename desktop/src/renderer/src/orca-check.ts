@@ -16,21 +16,24 @@ export function useOrcaCheck(ws: string, scope: string | null = null) {
   const [state, setState] = useState<{
     scope: string | null;
     checking: boolean;
+    passed: boolean;
     problem: string | null;
-  }>({ scope, checking: false, problem: null });
+  }>({ scope, checking: false, passed: false, problem: null });
   const current = state.scope === scope;
   return {
     checking: current && state.checking,
+    /** The last check found Orca: a later update of the health does not change the selection. */
+    passed: current && state.passed,
     /** The cause of the last check that failed, or null. */
     problem: current ? state.problem : null,
     clear: () => {
       newest.current += 1;
-      setState({ scope, checking: false, problem: null });
+      setState({ scope, checking: false, passed: false, problem: null });
     },
     /** Checks Orca on `device`, and calls `onMissing` when a new session cannot run in it. */
     check: async (device: string, projectDevices: readonly string[], onMissing: () => void) => {
       const id = ++newest.current;
-      setState({ scope, checking: true, problem: null });
+      setState({ scope, checking: true, passed: false, problem: null });
       const reply = await hosts.refetch();
       if (id !== newest.current) return;
       const problem =
@@ -38,7 +41,7 @@ export function useOrcaCheck(ws: string, scope: string | null = null) {
           ? `Orca is not available on ${device}: ${errorText(reply.error)}`
           : orcaProblem(reply.data, device, projectDevices);
       if (problem !== null) onMissing();
-      setState({ scope, checking: false, problem });
+      setState({ scope, checking: false, passed: problem === null, problem });
     },
   };
 }

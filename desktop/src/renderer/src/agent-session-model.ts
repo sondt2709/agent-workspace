@@ -190,8 +190,8 @@ export function resolveForm(
     devices: readonly string[];
     defaultAgent: string;
     worktreeBlocked: (device: string) => boolean;
-    /** The check of a selected Orca runs: Orca stays selected until its result. */
-    checkingOrca?: boolean;
+    /** The check of a selected Orca runs or passed: Orca stays selected. */
+    keepOrca?: boolean;
   },
 ): ResolvedSession {
   const device = input.devices.includes(form.device) ? form.device : (input.devices[0] ?? "");
@@ -199,7 +199,7 @@ export function resolveForm(
   const agent = offer.agents.find((a) => a.name === form.agent) ?? offer.agents[0]!;
   const usable =
     form.host === "orca"
-      ? input.checkingOrca === true || orcaProblem(input.hosts, device, input.devices) === null
+      ? input.keepOrca === true || orcaProblem(input.hosts, device, input.devices) === null
       : offer.hosts.some((h) => h.name === form.host);
   const host = usable ? form.host : offer.hosts[0]!.name;
   const agentOptions =

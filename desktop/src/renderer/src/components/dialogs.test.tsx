@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionChoices } from "../../../shared/channels.ts";
+import { keys } from "../queries.ts";
 import {
   CHOICES,
   installBridge,
@@ -118,6 +119,8 @@ function newTask(choices: Partial<SessionChoices> = {}, more: Handlers = {}) {
 
 /** A part of the screen: `screen` or `within(element)`. */
 type Area = Pick<typeof screen, "getByRole">;
+
+const createButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Create task" });
 
 const combo = (area: Area, name: string) => area.getByRole("combobox", { name }).textContent;
 
@@ -241,6 +244,22 @@ describe("New task with the section Agent session (agent-session-link)", () => {
     expect(radio(section(), "Orca").checked).toBe(true);
   });
 
+  it("keeps a checked Orca when a later update says that it is not available", async () => {
+    let up = true;
+    const { section, client } = newTask({}, { sessionHosts: () => liveOrca(up, null) });
+    await ready(section, "macbook-pro");
+    await userEvent.click(radio(section(), "Orca"));
+    await waitFor(() => expect(createButton().disabled).toBe(false));
+    up = false;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: keys.sessionHosts("ws-1") });
+      // The query client tells the form in a later timer.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(radio(section(), "Orca").checked).toBe(true);
+    expect(section().queryByText(/Orca is not available/)).toBeNull();
+  });
+
   it("goes back to tmux when the newly selected device has no Orca", async () => {
     const { section } = newTask({ session_host: "orca" });
     await waitFor(() => expect(radio(section(), "Orca").checked).toBe(true));
@@ -266,7 +285,7 @@ describe("New task with the section Agent session (agent-session-link)", () => {
       },
     );
     await ready(section, "macbook-pro");
-    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Create task" });
+    const button = createButton();
     await waitFor(() => expect(button.disabled).toBe(false));
     await userEvent.click(radio(section(), "Orca"));
     expect(radio(section(), "Orca").checked).toBe(true);

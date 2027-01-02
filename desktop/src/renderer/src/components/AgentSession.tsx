@@ -102,7 +102,7 @@ export function useAgentSession(ws: string, project: string | null) {
       devices: current?.devices ?? [],
       defaultAgent: current?.default_agent ?? "claude",
       worktreeBlocked: blocked,
-      checkingOrca: orca.checking,
+      keepOrca: orca.checking || orca.passed,
     },
   );
   const set = (patch: Partial<AgentSessionForm>) =>
@@ -146,8 +146,8 @@ export type AgentSession = ReturnType<typeof useAgentSession>;
 
 /**
  * Agent, Device, Runs in, Work in, Permissions and the options of the agent plugin. Only complex
- * items have a text: the cause of an Orca that is not available, the skip warning, the checkout warning, a checkout with no commit, a device
- * with no checkout, and a device with no recent health.
+ * items have a text: the cause of an Orca that is not available, the skip warning, the checkout
+ * warning, a checkout with no commit, a device with no checkout, and a device with no recent health.
  */
 export function AgentSessionFields(props: {
   ws: string;

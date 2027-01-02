@@ -25,4 +25,4 @@
 - [x] 4.3 Check the desktop with the real Orca: available and not available. Take screenshots before and after.
 - [x] 4.4 Start one session in the real Orca with the fake agent, then remove it.
 - [x] 4.5 Check the phone form on an emulator, and take screenshots.
-- [ ] 4.6 Run `task check` and `task leakcheck`.
+- [x] 4.6 Run `task check` and `task leakcheck`.

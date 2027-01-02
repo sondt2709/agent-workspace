@@ -27,6 +27,7 @@ None.
 - `local-api`: the session-hosts route checks Orca again after 5 s.
 - `workspace-schemas`: the meaning of `use_orca`.
 - `desktop-devices`: the label "Use Orca by default" on the device card.
+- `workspace-setup`: the same label in the Settings page of a project.
 
 ## Impact
 

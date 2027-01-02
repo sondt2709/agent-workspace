@@ -1,7 +1,7 @@
 // The Settings page of a project (openspec gap-setup, prd WS-05 to WS-07, DEV-05, DEV-06, AGT-19):
 // the shared settings in project.yaml (General, Devices, Test servers), and the bindings of this
-// device (checkout, session host with where a session works, test slots, Use Orca by default), in sections
-// (openspec screens-align), then Archive and Remove (openspec project-remove).
+// device (checkout, session host with where a session works, test slots, Use Orca by default), in
+// sections (openspec screens-align), then Archive and Remove (openspec project-remove).
 import { INSTRUCTIONS_LIMIT } from "@aw/client/instructions";
 import ArrowDownward from "@mui/icons-material/ArrowDownwardOutlined";
 import ArrowUpward from "@mui/icons-material/ArrowUpwardOutlined";
