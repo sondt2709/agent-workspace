@@ -1,0 +1,71 @@
+{
+  "description": "The time of a card and of a message (openspec inbox-mark-read): the date and the time in the time zone of the device. The desktop (shared/client/src/inbox.ts cardTime, fullTime) and the phone (android/control CardTexts) run the same cases. Synthetic data, written by hand on 2026-12-31.",
+  "now": "2026-12-31T03:00:00.000Z",
+  "cases": [
+    {
+      "name": "today",
+      "at": "2026-12-31T02:41:05.000Z",
+      "zone": "Asia/Ho_Chi_Minh",
+      "text": "Today 09:41",
+      "full": "Thu 31 Dec 2026, 09:41:05 GMT+7"
+    },
+    {
+      "name": "today in the device zone, yesterday in UTC",
+      "at": "2026-12-30T17:05:00.000Z",
+      "zone": "Asia/Ho_Chi_Minh",
+      "text": "Today 00:05",
+      "full": "Thu 31 Dec 2026, 00:05:00 GMT+7"
+    },
+    {
+      "name": "yesterday",
+      "at": "2026-12-30T16:59:59.000Z",
+      "zone": "Asia/Ho_Chi_Minh",
+      "text": "Yesterday 23:59",
+      "full": "Wed 30 Dec 2026, 23:59:59 GMT+7"
+    },
+    {
+      "name": "the next day in the device zone",
+      "at": "2026-12-02T17:30:00.000Z",
+      "zone": "Asia/Ho_Chi_Minh",
+      "text": "3 Dec 00:30",
+      "full": "Thu 3 Dec 2026, 00:30:00 GMT+7"
+    },
+    {
+      "name": "another year",
+      "at": "2025-12-28T03:41:05.000Z",
+      "zone": "UTC",
+      "text": "28 Dec 2025 03:41",
+      "full": "Sun 28 Dec 2025, 03:41:05 GMT"
+    },
+    {
+      "name": "September, a zone west of UTC with summer time",
+      "at": "2026-09-05T03:41:05.000Z",
+      "zone": "America/New_York",
+      "text": "4 Sep 23:41",
+      "full": "Fri 4 Sep 2026, 23:41:05 GMT-4"
+    },
+    {
+      "name": "a zone with minutes",
+      "at": "2026-12-28T10:00:00.000Z",
+      "zone": "Asia/Kolkata",
+      "text": "28 Dec 15:30",
+      "full": "Mon 28 Dec 2026, 15:30:00 GMT+5:30"
+    }
+  ],
+  "days": [
+    {
+      "name": "yesterday, when today has 25 hours",
+      "now": "2026-11-02T04:30:00.000Z",
+      "at": "2026-10-31T16:00:00.000Z",
+      "zone": "America/New_York",
+      "text": "Yesterday 12:00"
+    },
+    {
+      "name": "yesterday, when yesterday has 23 hours",
+      "now": "2026-03-09T04:30:00.000Z",
+      "at": "2026-03-08T16:00:00.000Z",
+      "zone": "America/New_York",
+      "text": "Yesterday 12:00"
+    }
+  ]
+}

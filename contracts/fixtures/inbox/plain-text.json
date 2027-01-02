@@ -1,0 +1,100 @@
+{
+  "description": "The text of a title or a quoted message with no Markdown marks (openspec inbox-mark-read). The desktop, the CLI and the push (shared/client/src/inbox.ts plainText) and the phone (android/control CardTexts.plain) run the same cases. Synthetic data, written by hand on 2026-12-31.",
+  "cases": [
+    {
+      "name": "bold, link and code",
+      "text": "**Review** [ACME-12](https://example.com/12) in `main`",
+      "plain": "Review ACME-12 in main"
+    },
+    {
+      "name": "italic and strikethrough",
+      "text": "*Now* or _later_, ~~never~~ __soon__, *today*.",
+      "plain": "Now or later, never soon, today."
+    },
+    {
+      "name": "bold and italic",
+      "text": "***Urgent*** fix",
+      "plain": "Urgent fix"
+    },
+    {
+      "name": "bold link",
+      "text": "**[ACME-12](https://example.com/12)** waits",
+      "plain": "ACME-12 waits"
+    },
+    {
+      "name": "bold with code",
+      "text": "**Run `aw doctor`** first",
+      "plain": "Run aw doctor first"
+    },
+    {
+      "name": "heading",
+      "text": "## Release 1.2",
+      "plain": "Release 1.2"
+    },
+    {
+      "name": "quote and lines",
+      "text": "> First line\n> **second** line",
+      "plain": "First line\nsecond line"
+    },
+    {
+      "name": "image",
+      "text": "See ![the chart](https://example.com/a.png)",
+      "plain": "See the chart"
+    },
+    {
+      "name": "link with brackets in the address",
+      "text": "See [Node](https://example.com/Node_(js)) now",
+      "plain": "See Node now"
+    },
+    {
+      "name": "link with a title",
+      "text": "See [the runbook](https://example.com/r \"Runbook\").",
+      "plain": "See the runbook."
+    },
+    {
+      "name": "link that the source cut",
+      "text": "the restart ([ACME-6764](https://linear.exa",
+      "plain": "the restart (ACME-6764"
+    },
+    {
+      "name": "a bracket that stays open before the last line is no cut link",
+      "text": "Compare [a](b and\nthe next line",
+      "plain": "Compare [a](b and\nthe next line"
+    },
+    {
+      "name": "link address in marks",
+      "text": "See <https://example.com/a>",
+      "plain": "See https://example.com/a"
+    },
+    {
+      "name": "escaped marks",
+      "text": "2 \\* 3 \\_x\\_",
+      "plain": "2 * 3 _x_"
+    },
+    {
+      "name": "code keeps its characters",
+      "text": "Set `**kwargs` and `__init__`",
+      "plain": "Set **kwargs and __init__"
+    },
+    {
+      "name": "no Markdown: names and numbers",
+      "text": "#407 renames user_id_map in ~billing",
+      "plain": "#407 renames user_id_map in ~billing"
+    },
+    {
+      "name": "no Markdown: multiplication and a list of files",
+      "text": "2 * 3 * 4 and *.ts, *.kt",
+      "plain": "2 * 3 * 4 and *.ts, *.kt"
+    },
+    {
+      "name": "no Markdown: brackets",
+      "text": "[urgent] close it (today)",
+      "plain": "[urgent] close it (today)"
+    },
+    {
+      "name": "a comparison",
+      "text": "a < b > c",
+      "plain": "a < b > c"
+    }
+  ]
+}

@@ -16,8 +16,10 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -56,6 +58,7 @@ import com.agentworkspace.control.WidthClass
 import com.agentworkspace.control.WorkspaceSnapshot
 import com.agentworkspace.control.pane
 import com.agentworkspace.engine.EngineState
+import kotlinx.coroutines.flow.collectLatest
 
 /** The width of the Inbox and Tasks list pane next to a detail (docs/design.md 8.4). */
 private const val LIST_PANE_DP = 320
@@ -97,6 +100,14 @@ fun AwApp(vm: AppViewModel) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    // "Mark read" of the Inbox selection: Undo changes back only the changed cards (openspec inbox-mark-read).
+    LaunchedEffect(vm) {
+        vm.markedRead.collectLatest { cards ->
+            val text = "${cards.size} ${if (cards.size == 1) "card" else "cards"} marked read"
+            val result = snackbar.showSnackbar(text, actionLabel = "Undo", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) vm.undoRead(cards)
+        }
+    }
     val tab = vm.navigator.tab
     // The Inbox badge counts the unread open cards; the Tasks badge counts the tasks that need you
     // (openspec inbox-mattermost, spec inbox-cards "Phone Inbox").
@@ -289,6 +300,7 @@ private fun Panes(
                             onOpen = { vm.navigator.open(Route.Card(it)) },
                             onRun = vm::runInbox,
                             onResumeTopic = vm::resumeTopic,
+                            onMarkRead = vm::markRead,
                         )
                     }
                     // A card of the Inbox, next to the list from medium width (openspec inbox-mattermost).

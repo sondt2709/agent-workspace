@@ -60,6 +60,7 @@ describe("route access", () => {
       "POST /v1/workspaces/:ws/tasks/:task/sessions/resume",
       "GET /v1/workspaces/:ws/projects/:project/session-choices",
       "POST /v1/workspaces/:ws/inbox/sources/:source/topics/:topic/resume",
+      "POST /v1/workspaces/:ws/inbox/cards/read",
     ]) {
       expect(access.get(route), route).toBe("person");
     }

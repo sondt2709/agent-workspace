@@ -6,6 +6,8 @@ import {
   cardListQuery,
   cardParams,
   cardReplyBody,
+  cardsReadBody,
+  cardsReadReply,
   cardStateBody,
   cardTaskBody,
   cardTaskReply,
@@ -35,6 +37,7 @@ import {
   replyCard,
   requestRun,
   requestTopicResume,
+  setCardsRead,
   setCardState,
   showCard,
   triageHealth,
@@ -99,6 +102,22 @@ export function registerInboxRoutes(api: ZodApi, daemon: Daemon): void {
     },
     async (request) =>
       (await setCardState(ws(request.params.ws), request.params.card, request.body)) as never,
+  );
+
+  api.post(
+    "/v1/workspaces/:ws/inbox/cards/read",
+    {
+      config: person,
+      schema: {
+        tags: ["inbox"],
+        operationId: "setInboxCardsRead",
+        summary: "Mark many cards read or unread: one event for each changed card, one merge",
+        params: inboxParams,
+        body: cardsReadBody,
+        response: { 200: cardsReadReply, ...errorReplies },
+      },
+    },
+    async (request) => setCardsRead(ws(request.params.ws), request.body.cards, request.body.read),
   );
 
   api.post(

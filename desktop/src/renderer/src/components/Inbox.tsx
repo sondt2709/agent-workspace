@@ -5,8 +5,11 @@
 import {
   cardCounts,
   cardRows,
+  cardTime,
   DEFAULT_CARD_FILTER,
+  fullTime,
   isInvalid,
+  plainText,
   type CardCategory,
   type CardFilter,
 } from "@aw/client/inbox";
@@ -20,6 +23,7 @@ import {
   Box,
   Button,
   ButtonBase,
+  Checkbox,
   Chip,
   IconButton,
   Stack,
@@ -41,6 +45,7 @@ import {
 } from "../queries.ts";
 import { CardDialog } from "./CardDialog.tsx";
 import { Empty, LoadingRows } from "./common.tsx";
+import { SelectAll, SelectionBar, useInboxSelection, useMarkRead } from "./InboxSelection.tsx";
 import { ProjectFilter, useProjectFilter } from "./ProjectFilter.tsx";
 import { parseTopics, TopicFilter, topicName, topicsOf } from "./TopicFilter.tsx";
 
@@ -102,16 +107,20 @@ export function UrgencyBars({ urgency }: { urgency: InboxCard["urgency"] }) {
   );
 }
 
-/** "10:41" today, "Yesterday", else the date. */
-export function cardTime(iso: string, now: number): string {
-  const date = new Date(iso);
-  const today = new Date(now);
-  if (date.toDateString() === today.toDateString()) {
-    return date.toTimeString().slice(0, 5);
-  }
-  const yesterday = new Date(now - 24 * 60 * 60_000);
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return date.toISOString().slice(0, 10);
+/** The date and the time of a card on one line; the pointer over it shows the full time. */
+export function CardTime({ iso, now }: { iso: string; now: number }) {
+  return (
+    <Tooltip title={fullTime(iso)} describeChild>
+      <Typography
+        component="span"
+        variant="caption"
+        color="text.secondary"
+        sx={{ whiteSpace: "nowrap" }}
+      >
+        {cardTime(iso, now)}
+      </Typography>
+    </Tooltip>
+  );
 }
 
 /** "1 min ago", "3 h ago". */
@@ -232,68 +241,100 @@ function CardRow(props: {
   topic: string | null;
   project: string | null;
   now: number;
+  selected: boolean;
+  onSelect: () => void;
   onOpen: () => void;
 }) {
   const { card } = props;
   const where = [props.topic, props.project, card.conversation.name].filter(Boolean).join(" · ");
+  const title = plainText(card.title);
+  // Below `md` the time is on a second line under the title: the title keeps its width.
+  const bothLines = { gridRow: { xs: "1 / span 2", md: "auto" } };
   return (
-    <ButtonBase
-      data-row
-      onClick={props.onOpen}
-      aria-label={`${categoryLabel(card.category)}: ${card.title}${card.read ? "" : ", unread"}${isInvalid(card) ? ", invalid" : ""}`}
+    <Stack
+      direction="row"
+      spacing={2.5}
       sx={{
-        display: "grid",
-        gridTemplateColumns: {
-          xs: "8px 24px minmax(0,1fr) 56px",
-          md: "8px 24px minmax(0,1fr) auto 24px 64px",
-        },
-        columnGap: 2.5,
         alignItems: "center",
         px: 4,
-        minHeight: 44,
-        width: "100%",
-        textAlign: "left",
         borderBottom: 1,
         borderColor: "divider",
-        opacity: card.done || isInvalid(card) ? 0.55 : 1,
-        "&:hover": { bgcolor: "aw.hover" },
-        "&:focus-visible": { bgcolor: "aw.selected" },
+        bgcolor: props.selected ? "aw.selected" : undefined,
+        "&:hover": { bgcolor: props.selected ? "aw.selected" : "aw.hover" },
+        "&:has(> [data-row]:focus-visible)": { bgcolor: "aw.selected" },
       }}
     >
-      <Box
-        sx={{
-          width: 7,
-          height: 7,
-          borderRadius: "50%",
-          bgcolor: card.read ? "transparent" : "primary.main",
-        }}
+      <Checkbox
+        size="small"
+        sx={{ p: 0 }}
+        checked={props.selected}
+        onChange={props.onSelect}
+        slotProps={{ input: { "aria-label": `Select ${title}` } }}
       />
-      <CategoryIcon category={card.category} />
-      <Typography
-        noWrap
+      <ButtonBase
+        data-row
+        onClick={props.onOpen}
+        aria-label={`${categoryLabel(card.category)}: ${title}${card.read ? "" : ", unread"}${isInvalid(card) ? ", invalid" : ""}`}
         sx={{
-          fontWeight: card.read ? "fontWeightRegular" : "fontWeightBold",
-          color: card.read ? "aw.text2" : "text.primary",
-          textDecoration: isInvalid(card) ? "line-through" : undefined,
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "8px 24px minmax(0,1fr)",
+            md: "8px 24px minmax(0,1fr) auto 24px 112px",
+          },
+          columnGap: 2.5,
+          alignItems: "center",
+          minHeight: 44,
+          py: { xs: 1, md: 0 },
+          flex: 1,
+          minWidth: 0,
+          textAlign: "left",
+          opacity: card.done || isInvalid(card) ? 0.55 : 1,
         }}
       >
-        {card.title}
-      </Typography>
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        noWrap
-        sx={{ display: { xs: "none", md: "block" }, maxWidth: 320 }}
-      >
-        {where}
-      </Typography>
-      <Box sx={{ display: { xs: "none", md: "flex" }, justifyContent: "flex-end" }}>
-        <UrgencyBars urgency={card.urgency} />
-      </Box>
-      <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right" }}>
-        {cardTime(card.last_message_at, props.now)}
-      </Typography>
-    </ButtonBase>
+        <Box
+          sx={{
+            ...bothLines,
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            bgcolor: card.read ? "transparent" : "primary.main",
+          }}
+        />
+        <Box sx={bothLines}>
+          <CategoryIcon category={card.category} />
+        </Box>
+        <Typography
+          noWrap
+          sx={{
+            fontWeight: card.read ? "fontWeightRegular" : "fontWeightBold",
+            color: card.read ? "aw.text2" : "text.primary",
+            textDecoration: isInvalid(card) ? "line-through" : undefined,
+          }}
+        >
+          {title}
+        </Typography>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          noWrap
+          sx={{ display: { xs: "none", md: "block" }, maxWidth: 320 }}
+        >
+          {where}
+        </Typography>
+        <Box sx={{ display: { xs: "none", md: "flex" }, justifyContent: "flex-end" }}>
+          <UrgencyBars urgency={card.urgency} />
+        </Box>
+        <Box
+          sx={{
+            gridColumn: { xs: 3, md: "auto" },
+            justifySelf: { xs: "start", md: "end" },
+            display: "flex",
+          }}
+        >
+          <CardTime iso={card.last_message_at} now={props.now} />
+        </Box>
+      </ButtonBase>
+    </Stack>
   );
 }
 
@@ -308,6 +349,11 @@ export function Inbox() {
   const now = useNow(60_000);
   const { filter, set } = useCardFilter();
   const run = useInboxWrite(ws, () => call("inboxRun", { ws }));
+  const all = [...(cards.data ?? []), ...invalid];
+  const rows = cardRows(all, filter);
+  const selection = useInboxSelection(rows);
+  const markRead = useMarkRead(ws, selection);
+  const selecting = selection.cards.length > 0;
   const collecting = (sources.data ?? []).some((s) => !s.removed && s.collector !== null);
   // ⇧⌘R (Shift+Ctrl+R): Run now (spec inbox-cards "Desktop Inbox"). ⌘R stays "Sync now" of the
   // app menu. Only when a device collects and no card or other dialog is open.
@@ -333,8 +379,6 @@ export function Inbox() {
   }
   const live = (sources.data ?? []).filter((s) => !s.removed);
   const topics = topicsOf(live);
-  const all = [...cards.data, ...invalid];
-  const rows = cardRows(all, filter);
   const counts = cardCounts(cards.data);
   const open = params.get("card");
   const name = (slug: string | null) =>
@@ -359,53 +403,63 @@ export function Inbox() {
     <Box sx={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column" }}>
       <Stack
         direction="row"
-        spacing={1}
-        useFlexGap
-        sx={{
-          flex: "none",
-          px: 4,
-          py: 1.5,
-          borderBottom: 1,
-          borderColor: "divider",
-          alignItems: "center",
-          flexWrap: "wrap",
-        }}
+        spacing={2.5}
+        sx={{ flex: "none", px: 4, alignItems: "center", borderBottom: 1, borderColor: "divider" }}
       >
-        {chip("all", "All")}
-        {chip("action", "Action", counts.action)}
-        {chip("question", "Question", counts.question)}
-        {chip("info", "Info", counts.info)}
-        <Box sx={{ flex: 1 }} />
-        <TopicFilter topics={topics} cards={all} />
-        <ProjectFilter allowNone />
-        <Chip
-          size="small"
-          label={counts.unread > 0 ? `Unread ${counts.unread}` : "Unread"}
-          variant={filter.unread ? "filled" : "outlined"}
-          onClick={() => set("unread", filter.unread ? null : "1")}
-          aria-pressed={filter.unread}
-        />
-        <Chip
-          size="small"
-          label="Done"
-          variant={filter.done ? "filled" : "outlined"}
-          onClick={() => set("done", filter.done ? null : "1")}
-          aria-pressed={filter.done}
-        />
-        <Chip
-          size="small"
-          label="Invalid"
-          variant={filter.invalid ? "filled" : "outlined"}
-          onClick={() => set("invalid", filter.invalid ? null : "1")}
-          aria-pressed={filter.invalid}
-        />
-        <Chip
-          size="small"
-          label={filter.sort === "urgency" ? "Urgency ↓" : "Newest ↓"}
-          variant="outlined"
-          onClick={() => set("sort", filter.sort === "urgency" ? "newest" : null)}
-        />
-        <SourceLine ws={ws} />
+        <SelectAll selection={selection} total={rows.length} />
+        {/* The selection bar lies over the filter bar, which keeps its space: no row moves. */}
+        <Box sx={{ position: "relative", flex: 1, minWidth: 0 }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            useFlexGap
+            sx={{
+              py: 1.5,
+              alignItems: "center",
+              flexWrap: "wrap",
+              visibility: selecting ? "hidden" : undefined,
+            }}
+          >
+            {chip("all", "All")}
+            {chip("action", "Action", counts.action)}
+            {chip("question", "Question", counts.question)}
+            {chip("info", "Info", counts.info)}
+            <Box sx={{ flex: 1 }} />
+            <TopicFilter topics={topics} cards={all} />
+            <ProjectFilter allowNone />
+            <Chip
+              size="small"
+              label={counts.unread > 0 ? `Unread ${counts.unread}` : "Unread"}
+              variant={filter.unread ? "filled" : "outlined"}
+              onClick={() => set("unread", filter.unread ? null : "1")}
+              aria-pressed={filter.unread}
+            />
+            <Chip
+              size="small"
+              label="Done"
+              variant={filter.done ? "filled" : "outlined"}
+              onClick={() => set("done", filter.done ? null : "1")}
+              aria-pressed={filter.done}
+            />
+            <Chip
+              size="small"
+              label="Invalid"
+              variant={filter.invalid ? "filled" : "outlined"}
+              onClick={() => set("invalid", filter.invalid ? null : "1")}
+              aria-pressed={filter.invalid}
+            />
+            <Chip
+              size="small"
+              label={filter.sort === "urgency" ? "Urgency ↓" : "Newest ↓"}
+              variant="outlined"
+              onClick={() => set("sort", filter.sort === "urgency" ? "newest" : null)}
+            />
+            <SourceLine ws={ws} />
+          </Stack>
+          {selecting && (
+            <SelectionBar selection={selection} pending={markRead.pending} onRead={markRead.run} />
+          )}
+        </Box>
       </Stack>
       <StoppedSessions ws={ws} source={live[0]?.source} topics={topics} />
       <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
@@ -430,11 +484,15 @@ export function Inbox() {
               topic={topicName(topics, card.topic)}
               project={name(card.project)}
               now={now}
+              selected={selection.has(card.card)}
+              onSelect={() => selection.toggle(card.card)}
               onOpen={() => select(card.card)}
             />
           ))
         )}
       </Box>
+      {/* The notice would cover the buttons of an open card. */}
+      {!open && markRead.notice}
       {open && (
         <CardDialog
           ws={ws}

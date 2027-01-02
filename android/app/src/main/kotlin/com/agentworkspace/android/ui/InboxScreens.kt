@@ -1,7 +1,7 @@
 package com.agentworkspace.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -36,18 +35,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.agentworkspace.control.AgentSessionDraft
 import com.agentworkspace.control.AgentSessionForm
 import com.agentworkspace.control.AttachmentWriter
 import com.agentworkspace.control.CardFilter
+import com.agentworkspace.control.CardTexts
 import com.agentworkspace.control.InboxCard
 import com.agentworkspace.control.InboxCards
 import com.agentworkspace.control.LastSessionChoices
@@ -67,11 +66,9 @@ val ProjectView.label: String get() = (document["name"] as? JsonPrimitive)?.cont
 private val CATEGORY_LABEL = mapOf("action" to "Action", "question" to "Question", "info" to "Info")
 private val CATEGORY_MARK = mapOf("action" to "✓", "question" to "?", "info" to "i")
 
-private const val TIME_START = 11
-private const val TIME_END = 16
-
-/** The `HH:MM` of an ISO 8601 time (UTC). */
-private fun clockTime(iso: String): String = if (iso.length >= TIME_END) iso.substring(TIME_START, TIME_END) else iso
+/** The date and the time of a card or a message in the time zone of the phone (openspec inbox-mark-read). */
+@Composable
+internal fun cardTime(iso: String): String = CardTexts.time(iso, LocalNowMs.current)
 
 /** The category in a fixed 24 dp box: each title starts at the same place (spec inbox-cards). */
 @Composable
@@ -105,6 +102,7 @@ fun InboxScreen(
     onOpen: (String) -> Unit,
     onRun: (String) -> Unit,
     onResumeTopic: (source: String, topic: String) -> Unit = { _, _ -> },
+    onMarkRead: (List<String>) -> Unit = {},
 ) {
     var category by rememberSaveable { mutableStateOf("all") }
     var unread by rememberSaveable { mutableStateOf(false) }
@@ -119,28 +117,42 @@ fun InboxScreen(
             snapshot.cards,
             CardFilter(category, projects, unread, done, if (newest) "newest" else "urgency", topics, invalid),
         )
+    // The selection (openspec inbox-mark-read): a card that leaves the list leaves the selection.
+    var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val selection = rows.filter { it.card in picked }
+    LaunchedEffect(selection.size, picked.size) {
+        if (selection.size != picked.size) picked = selection.map { it.card }
+    }
+    val toggle = { card: String -> picked = if (card in picked) picked - card else picked + card }
+    BackHandler(enabled = selection.isNotEmpty()) { picked = emptyList() }
     val source = snapshot.sources.firstOrNull()
     val sourceId = source?.let { (it["source"] as? JsonPrimitive)?.contentOrNull }
     val stopped = source?.let { TopicSessions.stopped(it, snapshot) }.orEmpty()
     Column(Modifier.fillMaxSize()) {
-        // "Inbox" and "Run now" on one line, as the title row of Tasks: Run now is never out of view.
+        // One row of one height: the title with "Run now", or the actions of the selection. No row moves.
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                .heightIn(min = ControlHeight),
+            horizontalArrangement = Arrangement.spacedBy(if (selection.isEmpty()) 12.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                buildAnnotatedString {
-                    append("Inbox ")
-                    withStyle(SpanStyle(color = muted(), fontWeight = FontWeight.Normal)) {
-                        append("${counts.getValue("unread")} unread")
-                    }
-                },
-                style = AwType.title,
-                modifier = Modifier.weight(1f),
-            )
-            if (sourceId != null) {
-                OutlinedButton(onClick = { onRun(sourceId) }) { Text("Run now", maxLines = 1, softWrap = false) }
+            if (selection.isEmpty()) {
+                InboxTitle(counts.getValue("unread"), Modifier.weight(1f))
+                if (sourceId != null) {
+                    OutlinedButton(onClick = { onRun(sourceId) }) { Text("Run now", maxLines = 1, softWrap = false) }
+                }
+            } else {
+                SelectionActions(
+                    selection,
+                    onAll = { picked = rows.map { it.card } },
+                    onRead = {
+                        onMarkRead(selection.map { it.card })
+                        picked = emptyList()
+                    },
+                    onClear = { picked = emptyList() },
+                )
             }
         }
         for (session in stopped) {
@@ -184,10 +196,33 @@ fun InboxScreen(
             items(
                 rows,
                 key = { it.card },
-            ) { card -> CardRow(card, snapshot, card.card == openCard) { onOpen(card.card) } }
+            ) { card ->
+                CardRow(
+                    card,
+                    snapshot,
+                    open = card.card == openCard,
+                    selected = if (selection.isEmpty()) null else card.card in picked,
+                    onOpen = { onOpen(card.card) },
+                    onSelect = { toggle(card.card) },
+                )
+            }
         }
     }
 }
+
+/** "Inbox" and the number of unread cards. */
+@Composable
+private fun InboxTitle(
+    unread: Int,
+    modifier: Modifier,
+) = Text(
+    buildAnnotatedString {
+        append("Inbox ")
+        withStyle(SpanStyle(color = muted(), fontWeight = FontWeight.Normal)) { append("$unread unread") }
+    },
+    style = AwType.title,
+    modifier = modifier,
+)
 
 /** The project chip and its menu with a search field: many projects, and "No project" in the Inbox. */
 @Composable
@@ -230,59 +265,6 @@ fun ProjectChips(
     }
 }
 
-@Composable
-private fun CardRow(
-    card: InboxCard,
-    snapshot: WorkspaceSnapshot,
-    selected: Boolean,
-    onOpen: () -> Unit,
-) {
-    val project = card.project?.let { slug -> snapshot.projects.firstOrNull { it.slug == slug }?.label ?: slug }
-    val topic = topicLabel(snapshot, card)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .background(
-                    if (card.read) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primary,
-                    CircleShape,
-                ),
-        )
-        CategoryBox(card.category)
-        Column(Modifier.weight(1f)) {
-            Text(
-                card.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = if (card.read) FontWeight.Normal else FontWeight.Bold,
-                textDecoration = if (card.invalid == null) null else TextDecoration.LineThrough,
-            )
-            Text(
-                listOfNotNull(
-                    topic,
-                    project,
-                    card.conversationName,
-                    card.urgency.takeIf { it == "high" }?.let { "high urgency" },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(clockTime(card.lastMessageAt), style = MaterialTheme.typography.bodySmall)
-    }
-}
-
 /** A card as its own screen (spec inbox-cards "Phone Inbox"): the parts and actions of the desktop dialog. */
 @Composable
 fun CardScreen(
@@ -322,7 +304,11 @@ fun CardScreen(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             CategoryBox(card.category)
-            Text(card.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(
+                CardTexts.plain(card.title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
@@ -357,7 +343,7 @@ fun CardScreen(
                 "${card.urgency} urgency",
                 topicLabel(snapshot, card),
                 card.conversationName,
-                clockTime(card.lastMessageAt),
+                cardTime(card.lastMessageAt),
             ).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = muted(),
@@ -378,8 +364,8 @@ fun CardScreen(
         CardSection("Messages")
         for (m in card.messages) {
             Column {
-                Text("${m.author}  ${clockTime(m.at)}", style = MaterialTheme.typography.labelMedium)
-                m.quote?.let { Text("> $it", style = MaterialTheme.typography.bodySmall) }
+                Text("${m.author}  ${cardTime(m.at)}", style = MaterialTheme.typography.labelMedium)
+                m.quote?.let { Text("> ${CardTexts.plain(it)}", style = MaterialTheme.typography.bodySmall) }
                 Text(m.text)
             }
         }
@@ -430,7 +416,7 @@ private fun TaskPart(
         val key = snapshot.task(task)?.key
         TextButton(onClick = { onOpenTask(task) }) { Text("${key ?: "Task"} created · Open task") }
     }
-    val suggested = card.taskTitle
+    val suggested = card.taskTitle?.let(CardTexts::plain)
     if (card.tasks.isNotEmpty() || suggested == null) return
     var form by rememberSaveable(card.card) { mutableStateOf(false) }
     var title by rememberSaveable(card.card) { mutableStateOf(suggested) }

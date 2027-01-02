@@ -4,7 +4,7 @@
 // the size, not each awd rule.
 import { ATTACHMENT_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "@aw/client/attachments";
 import { PROPOSAL_TEXT } from "@aw/client/gates";
-import { cardStateBody, cardTaskBody, sourceBody } from "@aw/client/inbox-api";
+import { cardsReadBody, cardStateBody, cardTaskBody, sourceBody } from "@aw/client/inbox-api";
 import { z } from "zod";
 import type { CallMethod } from "./channels.ts";
 import { setupCalls } from "./setup-contract.ts";
@@ -225,6 +225,7 @@ export const callRequest = z.discriminatedUnion("method", [
   ),
   call("inboxCard", z.object({ ...ws, card: id }).strict()),
   call("setCardState", z.object({ ...ws, card: id, body: cardStateBody }).strict()),
+  call("setCardsRead", cardsReadBody.extend(ws).strict()),
   call(
     "askCard",
     z

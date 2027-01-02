@@ -4,7 +4,7 @@
 import { RUN_AGAIN_TEXT } from "@aw/client/inbox";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InboxCard } from "../../../shared/channels.ts";
 import {
   cardsByState,
@@ -597,5 +597,161 @@ describe("Run now key", () => {
     expect(call).not.toHaveBeenCalledWith("inboxRun", expect.anything());
     await userEvent.keyboard("{Meta>}{Shift>}R{/Shift}{/Meta}");
     await waitFor(() => expect(call).toHaveBeenCalledWith("inboxRun", { ws: "ws-1" }));
+  });
+});
+
+// Openspec inbox-mark-read: the times in the time zone of the device, the plain titles, the layout.
+describe("Inbox times and titles", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const link = "[ACME-12](https://example.com/12)";
+  const old = card({
+    card: "c9",
+    category: "action",
+    title: `**Review** ${link} in \`main\``,
+    task: { title: `Review ${link}`, project: "billing-api", first_message: "Do it." },
+    answer: null,
+    last_message_at: "2025-12-02T17:30:00.000Z",
+    messages: [
+      {
+        id: "m9",
+        author: "minh.tran",
+        at: "2025-12-02T17:30:00.000Z",
+        text: "Please **review** it.",
+        url: null,
+        quote: "The restart ([ACME-6764](https://linear.exa",
+      },
+    ],
+  });
+
+  it("shows the day of the device time zone with the time, on one line", async () => {
+    vi.stubEnv("TZ", "Asia/Ho_Chi_Minh");
+    show({}, undefined, [old]);
+    const time = await screen.findByText("3 Dec 2025 00:30");
+    expect(getComputedStyle(time).whiteSpace).toBe("nowrap");
+  });
+
+  it("shows the title, the suggested task and the quote with no Markdown marks", async () => {
+    show({}, "/w/ws-1/inbox?card=c9", [old]);
+    const dialog = await screen.findByRole("dialog", { name: "Review ACME-12 in main" });
+    expect(within(dialog).getByText("Review ACME-12")).toBeTruthy();
+    expect(within(dialog).getByText("The restart (ACME-6764")).toBeTruthy();
+    expect(within(dialog).getByText("review").tagName).toBe("STRONG");
+    expect(document.body.textContent).not.toContain("](");
+  });
+
+  it("starts the line under the title at the same place as the title", async () => {
+    show({}, "/w/ws-1/inbox?card=c9", [old]);
+    const title = await screen.findByRole("heading", { level: 2 });
+    // The icon of 24 px and the space of 8 px before the title.
+    const meta = title.parentElement!.nextElementSibling!;
+    expect(getComputedStyle(meta).paddingLeft).toBe("32px");
+  });
+});
+
+// Openspec inbox-mark-read: the selection of the list, "Mark read" and "Undo".
+describe("Inbox selection", () => {
+  const setup = (url?: string, fail = false) => {
+    const cards = [
+      card({}),
+      card({ card: "c4", title: "Second question" }),
+      { ...ACTION },
+      { ...INFO },
+    ];
+    const app = show(
+      {
+        inboxCards: cardsByState(() => cards),
+        setCardsRead: (args: { cards: string[]; read: boolean }) => {
+          if (fail) throw new Error("No card c4");
+          const changed = cards.filter((c) => args.cards.includes(c.card) && c.read !== args.read);
+          for (const c of changed) c.read = args.read;
+          return { changed: changed.map((c) => c.card) };
+        },
+      },
+      url,
+      cards,
+    );
+    const unread = () => cards.filter((c) => !c.read).map((c) => c.card);
+    return { ...app, cards, unread };
+  };
+  const box = (name: string) => screen.findByRole("checkbox", { name });
+  const button = (name: string) => screen.findByRole("button", { name });
+
+  it("marks only the selected cards read, clears the selection, and Undo changes only them", async () => {
+    const { call, unread, router } = setup();
+    await userEvent.click(await box("Select Second question"));
+    await userEvent.click(await box(`Select ${INFO.title}`));
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    // A click on the checkbox opens no card.
+    expect(router.state.location.search).toBe("");
+    await userEvent.click(await button("Mark read"));
+    await screen.findByText("1 card marked read");
+    expect(unread()).toEqual(["c1", "c2"]);
+    expect(screen.queryByRole("toolbar", { name: "Selected cards" })).toBeNull();
+    await screen.findByRole("button", { name: "Unread 2" });
+    await userEvent.click(await button("Undo"));
+    await waitFor(() => expect(unread()).toEqual(["c1", "c4", "c2"]));
+    expect(call).toHaveBeenCalledWith("setCardsRead", { ws: "ws-1", cards: ["c4"], read: false });
+  });
+
+  it("selects all cards of the filter, and no other card", async () => {
+    const { unread } = setup("/w/ws-1/inbox?cat=question");
+    await userEvent.click(await box("Select all"));
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    await userEvent.click(await button("Mark read"));
+    await screen.findByText("2 cards marked read");
+    expect(unread()).toEqual(["c2"]);
+  });
+
+  it("does not select a card that arrives after Select all", async () => {
+    const { cards, client, unread } = setup("/w/ws-1/inbox?cat=question");
+    await userEvent.click(await box("Select all"));
+    cards.push(card({ card: "c5", title: "Late question" }));
+    await client.invalidateQueries();
+    expect(((await box("Select Late question")) as HTMLInputElement).checked).toBe(false);
+    await userEvent.click(await button("Mark read"));
+    await screen.findByText("2 cards marked read");
+    expect(unread()).toEqual(["c2", "c5"]);
+  });
+
+  it("drops a card from the selection when it leaves the list", async () => {
+    const { cards, client } = setup("/w/ws-1/inbox?unread=1");
+    await userEvent.click(await box("Select all"));
+    expect(screen.getByText("3 selected")).toBeTruthy();
+    cards[0] = { ...cards[0]!, read: true };
+    await client.invalidateQueries();
+    await screen.findByText("2 selected");
+    // The card comes back to the list with no selection.
+    cards[0] = { ...cards[0], read: false };
+    await client.invalidateQueries();
+    const back = await box(`Select ${cards[0].title}`);
+    expect((back as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText("2 selected")).toBeTruthy();
+  });
+
+  it("disables Mark read for read cards, and Clear selection shows the filters again", async () => {
+    setup();
+    await userEvent.click(await box(`Select ${INFO.title}`));
+    expect((await button("Mark read")).hasAttribute("disabled")).toBe(true);
+    await userEvent.click(await button("Clear selection"));
+    expect(await button("Done")).toBeTruthy();
+    expect(screen.queryByText("1 selected")).toBeNull();
+  });
+
+  it("keeps the selection and shows the error when the write fails", async () => {
+    const { unread } = setup(undefined, true);
+    await userEvent.click(await box("Select Second question"));
+    await userEvent.click(await button("Mark read"));
+    await screen.findByText(/No card c4/);
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(unread()).toEqual(["c1", "c4", "c2"]);
+  });
+
+  it("shows the full time in a tooltip", async () => {
+    vi.stubEnv("TZ", "Asia/Ho_Chi_Minh");
+    show({}, undefined, [card({ last_message_at: "2025-12-02T17:30:05.000Z" })]);
+    await userEvent.hover(await screen.findByText("3 Dec 2025 00:30"));
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.textContent).toBe("Wed 3 Dec 2025, 00:30:05 GMT+7");
+    vi.unstubAllEnvs();
   });
 });

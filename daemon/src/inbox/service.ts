@@ -295,6 +295,31 @@ export async function setCardState(
   return showCard(service, card.card);
 }
 
+/**
+ * Sets the read state of many cards (openspec inbox-mark-read): one event for each card whose state
+ * is different, then one merge. An unknown card throws before the first write.
+ */
+export async function setCardsRead(
+  service: WorkspaceService,
+  refs: readonly string[],
+  read: boolean,
+): Promise<{ changed: string[] }> {
+  const ids = new Set<string>();
+  for (const ref of refs) {
+    const card = showCard(service, ref);
+    if (card.read !== read) ids.add(card.card);
+  }
+  const changed = [...ids];
+  if (changed.length > 0) {
+    const path = logPath(service);
+    await service.write(async (files) => {
+      for (const card of changed)
+        await files.writeEvent(path, "inbox.card_set", { card, read }, { by: person(service) });
+    }, path);
+  }
+  return { changed };
+}
+
 export async function askCard(
   service: WorkspaceService,
   ref: string,

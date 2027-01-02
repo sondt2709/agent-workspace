@@ -83,6 +83,59 @@ class InboxActionsTest {
             }
         }
 
+    /** Openspec inbox-mark-read: one event for each changed card, and an unknown card writes nothing. */
+    @Test
+    fun manyCardsAreMarkedReadInOneStepAndBack() =
+        runTest {
+            TestWorkspace().use { ws ->
+                val second = card.dropLast(1) + "2"
+                val third = card.dropLast(1) + "3"
+                ws.appendRaw("tasks/log/macbook-pro.jsonl", sourceLine)
+                for ((n, id) in listOf(card, second, third).withIndex()) {
+                    ws.appendRaw("tasks/log/ubuntu-01.jsonl", cardLine.replace(card, id).replace("c001", "c00${n + 1}"))
+                }
+                ws.refresh()
+                val model = ws.model(backgroundScope)
+                model.reload()
+                val actions = ws.actions(model)
+                ws.clock.time += 1_000
+                assertIs<ActionResult.Done>(actions.setCard(second, read = true))
+                ws.refresh()
+                model.reload()
+                assertIs<ActionResult.Refused>(actions.setCardsRead(listOf(card, "no-card"), true))
+                assertIs<ActionResult.Refused>(actions.setCardsRead(listOf(second), true))
+                var changed = emptyList<String>()
+                ws.written.clear()
+                ws.clock.time += 1_000
+                val all = listOf(card, second, third)
+                assertIs<ActionResult.Done>(actions.setCardsRead(all, true) { changed = it })
+                assertEquals(listOf(card, third), changed)
+                // One scan and one refresh for all cards.
+                assertEquals(listOf("tasks/log/pixel-9.jsonl"), ws.written)
+                ws.refresh()
+                assertEquals(
+                    all.toSet(),
+                    model
+                        .reload()
+                        .cards
+                        .filter { it.read }
+                        .map { it.card }
+                        .toSet(),
+                )
+                ws.clock.time += 1_000
+                assertIs<ActionResult.Done>(actions.setCardsRead(changed, false))
+                ws.refresh()
+                assertEquals(
+                    listOf(second),
+                    model
+                        .reload()
+                        .cards
+                        .filter { it.read }
+                        .map { it.card },
+                )
+            }
+        }
+
     @Test
     fun aReadOnThePhoneKeepsTheProjectThatAnotherDeviceSet() =
         runTest {

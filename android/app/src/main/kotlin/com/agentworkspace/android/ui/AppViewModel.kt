@@ -371,6 +371,16 @@ class AppViewModel(
         category: String? = null,
     ) = act(null, { it.actions.setCard(card, read, done, category) })
 
+    private val markedReadFlow = MutableSharedFlow<List<String>>(extraBufferCapacity = 1)
+
+    /** The cards that "Mark read" of the selection changed, for the notice with "Undo". */
+    val markedRead: SharedFlow<List<String>> = markedReadFlow.asSharedFlow()
+
+    fun markRead(cards: List<String>) =
+        act(null, { it.actions.setCardsRead(cards, true) { changed -> markedReadFlow.tryEmit(changed) } })
+
+    fun undoRead(cards: List<String>) = act(null, { it.actions.setCardsRead(cards, false) })
+
     fun askCard(
         card: String,
         text: String,

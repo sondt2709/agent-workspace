@@ -12,6 +12,7 @@ import {
   listCards,
   replyCard,
   requestTopicResume,
+  setCardsRead,
   setCardState,
   triageHealth,
 } from "./service.ts";
@@ -74,6 +75,31 @@ describe("Inbox service: person actions", () => {
       { type: "inbox.card_set", data: { card: CARD, read: true } },
       { type: "inbox.card_project", data: { card: CARD, project: null } },
     ]);
+  });
+
+  it("sets the read state of many cards with one write and one event for each changed card", async () => {
+    const id = (n: number) => `01a20400-0000-7000-8000-00000000090${n}`;
+    const { service, written } = fakeService({
+      cards: [card({ card: id(1) }), card({ card: id(2), read: true }), card({ card: id(3) })],
+    });
+    const write = vi.spyOn(service, "write");
+    // A card that the person names two times gets one event.
+    const reply = await setCardsRead(service, [id(1), id(2), id(3), id(1)], true);
+    expect(reply).toEqual({ changed: [id(1), id(3)] });
+    expect(written).toEqual([
+      { type: "inbox.card_set", data: { card: id(1), read: true } },
+      { type: "inbox.card_set", data: { card: id(3), read: true } },
+    ]);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing when one of the cards is unknown or no card changes", async () => {
+    const { service, written } = fakeService({ cards: [card()] });
+    await expect(setCardsRead(service, [CARD, "unknown-card"], true)).rejects.toThrow(
+      "Card unknown-card",
+    );
+    expect(await setCardsRead(service, [CARD], false)).toEqual({ changed: [] });
+    expect(written).toEqual([]);
   });
 
   it("starts the session of a card task with the host and the session options of the person", async () => {

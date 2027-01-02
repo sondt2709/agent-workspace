@@ -144,6 +144,29 @@ class PhoneActions(
         return writeWorkspace { path -> writer.write(path, "inbox.card_set", InboxCardSetV1.serializer(), data) }
     }
 
+    /**
+     * Marks many cards read or unread (openspec inbox-mark-read): one `inbox.card_set` for each card
+     * whose state is different, then one refresh. [onChanged] gets the ids of these cards.
+     */
+    suspend fun setCardsRead(
+        cards: List<String>,
+        read: Boolean,
+        onChanged: (List<String>) -> Unit = {},
+    ): ActionResult {
+        val known = snapshot().cards.associateBy { it.card }
+        if (cards.any { it !in known }) return ActionResult.Refused(NO_CARD)
+        val changed = cards.distinct().filter { known.getValue(it).read != read }
+        if (changed.isEmpty()) return ActionResult.Refused(if (read) ALL_READ else ALL_UNREAD)
+        val result =
+            writeWorkspace { path ->
+                for (card in changed) {
+                    writer.write(path, "inbox.card_set", InboxCardSetV1.serializer(), InboxCardSetV1(card, read))
+                }
+            }
+        if (result is ActionResult.Done) onChanged(changed)
+        return result
+    }
+
     /** Changes the project of a card (null: no project): `inbox.card_project`. */
     suspend fun setCardProject(
         card: String,
@@ -597,6 +620,8 @@ class PhoneActions(
         const val WORKSPACE = ""
 
         private const val NO_CARD = "The card is not on this phone."
+        private const val ALL_READ = "Each selected card is read."
+        private const val ALL_UNREAD = "Each selected card is unread."
         private const val NO_TASK = "The task is not on this phone."
 
         /** The refusal of a create before the phone has `workspace.yaml` (awd: `not_ready`). */

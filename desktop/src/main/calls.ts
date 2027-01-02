@@ -101,6 +101,7 @@ export type InboxCallClient = Pick<
   | "cards"
   | "card"
   | "setState"
+  | "setRead"
   | "ask"
   | "reply"
   | "createTask"
@@ -324,6 +325,10 @@ async function run(request: CallRequest, deps: CallDeps): Promise<unknown> {
       return deps.inbox.card(request.args.ws, request.args.card);
     case "setCardState":
       return deps.inbox.setState(request.args.ws, request.args.card, request.args.body);
+    case "setCardsRead": {
+      const { ws, ...body } = request.args;
+      return deps.inbox.setRead(ws, body);
+    }
     case "askCard":
       return deps.inbox.ask(
         request.args.ws,
